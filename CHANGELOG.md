@@ -5,6 +5,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 ## [Unreleased]
 
 ### Anadido
+- Dockerfiles multi-stage de `apps/web` y `apps/worker` (node 22, solo dependencias de produccion, usuario `node`) y `.dockerignore` reforzado para subdirectorios (#4)
 - Esqueleto del monorepo con npm workspaces (`apps/web`, `apps/worker`, `packages/db`): TypeScript estricto, ESLint, vitest, Next.js minimo y tests de humo, con los scripts raiz que usa el CI (#2)
 - Base del proyecto: reglas para agentes, hooks de proteccion de ramas, skills de issues, subagentes, plantillas de GitHub, CI y despliegue con Komodo, perfil de busqueda y decisiones de arquitectura (#1)
 - Endurecimiento del despliegue y del CI: acciones fijadas a SHA, deploy solo desde `main`, webhook firmado obligatorio, CODEOWNERS y Dependabot (#1)
