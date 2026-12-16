@@ -21,7 +21,9 @@ jobs:
       app: ${{ steps.deteccion.outputs.app }}
     steps:
       - name: Checkout del repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       # Mientras no exista package.json (repo recien creado) solo se validan los hooks.
       - name: Detectar el monorepo
@@ -38,10 +40,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout del repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Configurar Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -59,7 +63,8 @@ jobs:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: radar_test
-          POSTGRES_PASSWORD: radar_test_password
+          # Base efimera del runner, sin contrasena: no hay credencial literal (CLAUDE.md regla 8).
+          POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_DB: radar_test
         ports:
           - 5432:5432
@@ -70,10 +75,12 @@ jobs:
           --health-retries 5
     steps:
       - name: Checkout del repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Configurar Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -89,7 +96,7 @@ jobs:
 
       - name: Pruebas unitarias
         env:
-          TEST_DATABASE_URL: postgresql://radar_test:radar_test_password@localhost:5432/radar_test
+          TEST_DATABASE_URL: postgresql://radar_test@localhost:5432/radar_test
         run: npm test --if-present
 
       - name: Compilacion

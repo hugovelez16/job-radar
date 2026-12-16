@@ -14,9 +14,15 @@ env:
   REGISTRY: ghcr.io
   IMAGE_BASE: ghcr.io/${{ github.repository }}
 
+# Sin permisos por defecto: cada job declara solo los que necesita.
+permissions: {}
+
 jobs:
   detectar:
     name: Detectar imagenes a construir
+    # Solo main publica imagenes y despliega, tambien si se lanza a mano (workflow_dispatch).
+    # Los jobs siguientes dependen de este, asi que se saltan en cualquier otra rama.
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -26,7 +32,9 @@ jobs:
       etiqueta: ${{ steps.deteccion.outputs.etiqueta }}
     steps:
       - name: Checkout del repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       # Cada imagen se construye solo si existe su Dockerfile. Etiqueta: SHA corto (CLAUDE.md regla 11).
       - name: Detectar Dockerfiles y etiqueta
@@ -46,17 +54,19 @@ jobs:
       packages: write
     steps:
       - name: Checkout del repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Iniciar sesion en GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Compilar y publicar imagen web
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
           context: .
           file: ./apps/web/Dockerfile
@@ -75,17 +85,19 @@ jobs:
       packages: write
     steps:
       - name: Checkout del repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Iniciar sesion en GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Compilar y publicar imagen worker
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
           context: .
           file: ./apps/worker/Dockerfile
@@ -106,22 +118,18 @@ jobs:
           KOMODO_WEBHOOK: ${{ secrets.KOMODO_WEBHOOK }}
           KOMODO_SECRET: ${{ secrets.KOMODO_SECRET }}
         run: |
-          if [ -z "$KOMODO_WEBHOOK" ]; then
-            echo "Error: el secreto KOMODO_WEBHOOK no esta configurado en el repositorio." >&2
+          set -euo pipefail
+          if [ -z "$KOMODO_WEBHOOK" ] || [ -z "$KOMODO_SECRET" ]; then
+            echo "Error: KOMODO_WEBHOOK y KOMODO_SECRET son obligatorios (Settings, Secrets and variables, Actions)." >&2
             exit 1
           fi
 
           # Komodo valida la rama a partir de "ref"; sin ese campo descarta el webhook en silencio.
-          BODY="{\"ref\":\"${GITHUB_REF}\"}"
-          if [ -n "$KOMODO_SECRET" ]; then
-            SIGNATURE="sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$KOMODO_SECRET" | sed 's/^.* //')"
-            curl -f -s -X POST "$KOMODO_WEBHOOK" \
-              -H "Content-Type: application/json" \
-              -H "X-Hub-Signature-256: $SIGNATURE" \
-              -d "$BODY"
-          else
-            curl -f -s -X POST "$KOMODO_WEBHOOK" \
-              -H "Content-Type: application/json" \
-              -d "$BODY"
-          fi
+          BODY="$(jq -cn --arg ref "$GITHUB_REF" '{ref: $ref}')"
+          # La clave se lee del entorno y no aparece en la linea de comandos.
+          SIGNATURE="sha256=$(printf '%s' "$BODY" | python3 -c 'import hashlib, hmac, os, sys; print(hmac.new(os.environ["KOMODO_SECRET"].encode(), sys.stdin.buffer.read(), hashlib.sha256).hexdigest())')"
+          curl -f -s -X POST "$KOMODO_WEBHOOK" \
+            -H "Content-Type: application/json" \
+            -H "X-Hub-Signature-256: $SIGNATURE" \
+            -d "$BODY"
           echo "Despliegue en Komodo disparado."

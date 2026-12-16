@@ -1,7 +1,9 @@
 name: ${COMPOSE_PROJECT_NAME:-job-radar}
 
-# Stack de Komodo. Las imagenes las publica .github/workflows/deploy.yml.
-# La web no publica puertos al exterior: la expone el reverse proxy interno (ver docs/operaciones).
+# Stack de Komodo (definido en el repo homelab-stacks, komodo/stacks.toml). Las imagenes las publica
+# .github/workflows/deploy.yml en GHCR. Las variables llegan desde el Environment del stack.
+# La web publica WEB_PORT en el host para el reverse proxy interno (NPM); no se expone a internet
+# y solo la usa el propietario (CLAUDE.md, Stack).
 services:
   postgres:
     image: postgres:16-alpine

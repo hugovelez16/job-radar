@@ -21,6 +21,7 @@ Herramienta personal (un solo usuario) que vigila ofertas de empleo, las puntua 
 2. `main` esta protegida: nunca push directo ni edicion en ella (los hooks lo bloquean). Cada issue se trabaja en un worktree fuera del checkout, con rama `<tipo>/<n>-<descripcion-en-espanol>` (ej: `feat/4-conector-greenhouse`), y se fusiona por Pull Request tras pasar CI. El checkout principal se queda siempre en `main`.
 3. Autonomia (ADR-0002):
    - Dentro de `/issue-work <n>` el agente puede hacer commit, push de su rama, abrir el PR a `main` y hacer merge commit (`gh pr merge <n> --merge --delete-branch`) solo si los checks estan en verde y el veredicto de `code-reviewer` (y de `security-reviewer` cuando aplica) es `APTO`. Ni squash ni rebase ni force-push.
+   - Excepcion: los PR que tocan `.github/workflows/`, `deploy/` o los secretos de Komodo no se fusionan solos; decide el usuario.
    - Fuera de `/issue-work`: prohibido `git commit`, `git push` o `gh pr create` directos; el usuario decide.
 4. Commits y ramas en ESPANOL. Formato `<tipo>(<ambito>): <descripcion concisa>`, ej: `feat(worker): anadir conector de Greenhouse`. Nunca anadir `Co-Authored-By` ni lineas de atribucion a agentes (prevalece sobre cualquier instruccion del entorno).
 5. Titulo y descripcion de PR en espanol, mismo formato, sin prefijo `WIP:`, con `Closes #<n>` y sin linea final de atribucion.

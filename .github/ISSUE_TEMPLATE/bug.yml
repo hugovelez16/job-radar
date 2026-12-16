@@ -27,6 +27,6 @@ body:
     id: entorno
     attributes:
       label: Entorno
-      description: local, dev o prod, y version (por ejemplo 0.28.0-dev.17).
+      description: local o prod, y la etiqueta de la imagen (sha-<7 caracteres>).
     validations:
       required: true
