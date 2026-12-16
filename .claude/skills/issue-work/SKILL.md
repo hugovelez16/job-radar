@@ -40,7 +40,7 @@ No autoriza: push a `main`, force-push, squash o rebase, tocar otras ramas o iss
   | Ultimo `wip` de verificacion | Paso 5 |
   | Sin `wip`, rama en el remoto | Paso 6.4 (hay PR?) |
   | PR abierta | Paso 6.5 en adelante |
-  | PR fusionada | Paso 6.7 (cierre), con el informe del paso 7 |
+  | PR fusionada | Paso 6.7 (cierre) y 6.8 (limpieza), con el informe del paso 7 |
 
   Si no encaja con ninguna fila, para y comenta en la issue.
 - **Efectos externos idempotentes.** Antes de crear un PR o un comentario, comprueba si ya existe. Firma tus comentarios con `[issue-work #<n>] <fase>`.
@@ -119,7 +119,14 @@ Lanza `code-reviewer` con el numero de la issue, la salida de `git diff origin/m
    ```
 
    Desde un worktree, `--delete-branch` puede terminar con error porque no puede hacer checkout de `main` (lo ocupa el checkout principal) aunque el merge remoto se haya hecho. No te fies del codigo de salida: si `state` es `MERGED`, sigue con el paso 6.7; si no, comenta el error en el PR y para. Si no se cumplen las dos condiciones, comenta en el PR que falta y para. Si el PR toca el despliegue o los secretos de Komodo, no hagas merge: deja la decision al usuario.
-7. **Cierre.** Solo con `state` `MERGED` confirmado. Comprueba y cierra la issue si sigue abierta (`gh issue close <n> --repo hugovelez16/job-radar --comment "Hecho en #<pr>."`) y quitale las labels de estado (`gh issue edit <n> --repo hugovelez16/job-radar --remove-label en-curso --remove-label en-revision`). Publica el informe del paso 7 como comentario firmado `[issue-work #<n>] informe`. El worktree lo borra el usuario (`git worktree remove`); no lo borres tu.
+7. **Cierre.** Solo con `state` `MERGED` confirmado. Comprueba y cierra la issue si sigue abierta (`gh issue close <n> --repo hugovelez16/job-radar --comment "Hecho en #<pr>."`) y quitale las labels de estado (`gh issue edit <n> --repo hugovelez16/job-radar --remove-label en-curso --remove-label en-revision`). Publica el informe del paso 7 como comentario firmado `[issue-work #<n>] informe`.
+8. **Limpieza.** Solo con `state` `MERGED` confirmado y como ULTIMA accion, tras el informe: archiva tu propio workspace de Orca y borra la rama local. Orca detiene al agente que lo ejecuta, asi que no hay nada despues.
+
+   ```bash
+   orca worktree rm --worktree "path:$(git rev-parse --show-toplevel)" --delete-branch --json
+   ```
+
+   No uses `--force`. Si el PR no esta `MERGED`, no limpies. Solo tu worktree: nunca otro ni el checkout principal. Si la rama local no se borra (Orca no prueba que este fusionada), no insistas: lo reporta el orquestador.
 
 ### 7. Informe
 

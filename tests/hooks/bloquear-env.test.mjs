@@ -22,6 +22,11 @@ const casos = [
   ['Bash', { command: 'cat .env.example' }, 0],
   ['Bash', { command: 'echo hola' }, 0],
   ['Bash', { command: 'cat .env*' }, 2],
+  // Mas de dos comodines se colapsan (ReDoS) sin dejar de casar ficheros ocultos
+  ['Bash', { command: 'cat .e*n*v*' }, 2],
+  ['Bash', { command: 'cat .e*n*v*x*' }, 2],
+  ['Bash', { command: 'cat .*e*n*v*' }, 2],
+  ['Bash', { command: 'cat .[e]*n*v*' }, 2],
   ['Bash', { command: 'test -f .env && echo "existe" || echo "no existe"' }, 0],
   ['Bash', { command: "grep -c '^COMPOSE_PROJECT_NAME=' .env" }, 0],
   ['Bash', { command: "grep -m1 '^GATEWAY_PORT=' .env" }, 0],
@@ -112,6 +117,12 @@ for (const [tool_name, tool_input, codigo] of casos) {
     if (codigo === 2) assert.match(r.stderr, /\[ERROR\]/);
   });
 }
+
+test('un glob con muchos comodines no provoca backtracking exponencial (ReDoS)', () => {
+  const inicio = Date.now();
+  ejecutar({ tool_name: 'Bash', tool_input: { command: `cat ${'*a'.repeat(40)}b` } });
+  assert.ok(Date.now() - inicio < 5000, 'el hook tarda demasiado con un glob de muchos comodines');
+});
 
 test('JSON invalido se bloquea (fail-closed)', () => {
   const r = spawnSync('node', [script], { input: 'no-json', encoding: 'utf8' });

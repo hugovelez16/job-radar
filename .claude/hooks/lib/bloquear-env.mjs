@@ -22,7 +22,14 @@ export function esSensible(ruta) {
 
 // Glob de shell (por segmento, sin globstar) a expresion regular. Un segmento
 // que empieza por comodin no casa con un nombre que empieza por punto.
-function segmentoARegex(seg, { punto = false } = {}) {
+function segmentoARegex(segOriginal, { punto = false } = {}) {
+  // El prefijo se calcula con el segmento original: un segmento que empieza por
+  // punto literal debe poder casar con ficheros ocultos aunque se colapse.
+  const prefijo = !punto && /^[*?[]/.test(segOriginal) ? '(?!\\.)' : '';
+  // Mas de dos comodines (`*` o una clase) dan backtracking exponencial (ReDoS)
+  // contra nombres largos: se toma como "cualquier cosa" (superconjunto).
+  const comodines = (segOriginal.match(/\*/g) ?? []).length + (/\[.*\]/.test(segOriginal) ? 1 : 0);
+  const seg = comodines > 2 ? '*' : segOriginal;
   let r = '';
   const primero = seg.indexOf('[');
   const ultimo = seg.lastIndexOf(']');
@@ -40,7 +47,6 @@ function segmentoARegex(seg, { punto = false } = {}) {
       i = ultimo;
     } else r += c.replace(/[.+^${}()|[\]\\]/g, '\\$&'); // `[` sin `]` posterior es literal en bash
   }
-  const prefijo = !punto && /^[*?[]/.test(seg) ? '(?!\\.)' : '';
   try {
     return new RegExp(`^${prefijo}${r}$`);
   } catch {

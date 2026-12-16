@@ -25,8 +25,6 @@ const conPr = (pr, repo, resto) => [...(pr ? [pr] : []), ...(repo ? ['--repo', r
 
 const consultas = {
   ramaActual: (dir) => ejecutar('git', [...(dir ? ['-C', dir] : []), 'branch', '--show-current']),
-  baseDelPr: (pr, repo) =>
-    ejecutar('gh', ['pr', 'view', ...conPr(pr, repo, ['--json', 'baseRefName', '-q', '.baseRefName'])]),
   checksEnVerde: (pr, repo) => {
     let salida;
     try {
