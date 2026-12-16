@@ -1,5 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // El modulo se importa de forma diferida dentro de cada prueba para que el
 // fallo por modulo inexistente aparezca en cada caso (ERR_MODULE_NOT_FOUND).
@@ -203,5 +208,56 @@ describe('salidas', () => {
     assert.equal(out.build_web, 'true');
     assert.equal(out.qa_worker, 'false');
     assert.equal(out.build_worker, 'false');
+  });
+});
+
+// Ejecucion por CLI: es lo que usan ci.yml y deploy.yml (stdin, --todo y GITHUB_OUTPUT).
+describe('CLI', () => {
+  const SCRIPT = fileURLToPath(RUTA_MODULO);
+  const ejecutar = (entrada, args = [], env = {}) => {
+    const { GITHUB_OUTPUT: _omitido, ...base } = process.env;
+    return spawnSync('node', [SCRIPT, ...args], { input: entrada, encoding: 'utf8', env: { ...base, ...env } });
+  };
+  const aObjeto = (texto) =>
+    Object.fromEntries(
+      texto
+        .split('\n')
+        .filter((l) => l !== '')
+        .map((l) => l.split('=')),
+    );
+
+  it('lee los ficheros de stdin e imprime clave=valor', () => {
+    const r = ejecutar('apps/web/src/a.ts\n');
+    assert.equal(r.status, 0, r.stderr);
+    const out = aObjeto(r.stdout);
+    assert.equal(out.web, 'true');
+    assert.equal(out.qa_web, 'true');
+    assert.equal(out.qa_worker, 'false');
+    assert.deepEqual(Object.keys(out).sort(), [...FLAGS_CLASIFICAR, ...FLAGS_DERIVAR].sort());
+  });
+
+  it('--todo con stdin vacio deja todas las salidas en true', () => {
+    const r = ejecutar('', ['--todo']);
+    assert.equal(r.status, 0, r.stderr);
+    for (const v of Object.values(aObjeto(r.stdout))) assert.equal(v, 'true');
+  });
+
+  it('stdin vacio sin --todo no activa nada', () => {
+    const r = ejecutar('');
+    assert.equal(r.status, 0, r.stderr);
+    for (const v of Object.values(aObjeto(r.stdout))) assert.equal(v, 'false');
+  });
+
+  it('anade las mismas lineas al fichero de GITHUB_OUTPUT', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'detectar-'));
+    try {
+      const fichero = join(dir, 'salida');
+      const r = ejecutar('docs/a.md\n', [], { GITHUB_OUTPUT: fichero });
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(aObjeto(readFileSync(fichero, 'utf8')), aObjeto(r.stdout));
+      assert.equal(aObjeto(readFileSync(fichero, 'utf8')).docs, 'true');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

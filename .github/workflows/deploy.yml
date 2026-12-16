@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     outputs:
       web: ${{ steps.deteccion.outputs.web }}
       worker: ${{ steps.deteccion.outputs.worker }}
@@ -44,13 +45,20 @@ jobs:
         id: cambios
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
-          CERO="0000000000000000000000000000000000000000"
-          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ -z "$BEFORE" ] || [ "$BEFORE" = "$CERO" ]; then
+          # La base es el ultimo despliegue correcto, no el commit anterior del push: con
+          # `concurrency` GitHub cancela ejecuciones pendientes y un push solo de docs podria
+          # ocultar el cambio de uno anterior que nunca se construyo.
+          BASE=""
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            BASE="$(gh run list --repo "$REPO" --workflow deploy.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty' 2>/dev/null || true)"
+          fi
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             GITHUB_OUTPUT="$RUNNER_TEMP/cambios.out" node .github/scripts/detectar-cambios.mjs --todo < /dev/null
-          elif FICHEROS="$(git diff --name-only "$BEFORE" "$SHA")"; then
+          elif FICHEROS="$(git diff --name-only --no-renames "$BASE" "$SHA")"; then
             printf '%s\n' "$FICHEROS" | GITHUB_OUTPUT="$RUNNER_TEMP/cambios.out" node .github/scripts/detectar-cambios.mjs
           else
             echo "[WARNING] No se pudo calcular el diff; se construye todo."
@@ -136,7 +144,7 @@ jobs:
     name: Desplegar en Komodo
     needs: [detectar, build-web, build-worker]
     # Corre si al menos una imagen se construyo, o si cambio deploy/** (webhook sin construir), y ninguna fallo.
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.build-web.result == 'success' || needs.build-worker.result == 'success' || needs.detectar.outputs.webhook == 'true') }}
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && (needs.build-web.result == 'success' || needs.build-worker.result == 'success' || needs.detectar.outputs.webhook == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Disparar webhook de Komodo

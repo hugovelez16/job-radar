@@ -45,15 +45,21 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          # El script se toma de la base del PR para que un PR no pueda alterar su propia
+          # clasificacion. Si la base aun no lo tiene (el PR que lo introduce), se usa el del PR.
+          SCRIPT=.github/scripts/detectar-cambios.mjs
+          if [ "$EVENT_NAME" = "pull_request" ] && git show "$BASE_SHA:$SCRIPT" > "$RUNNER_TEMP/detectar-base.mjs" 2>/dev/null; then
+            SCRIPT="$RUNNER_TEMP/detectar-base.mjs"
+          fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            if FICHEROS="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"; then
-              printf '%s\n' "$FICHEROS" | node .github/scripts/detectar-cambios.mjs
+            if FICHEROS="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")"; then
+              printf '%s\n' "$FICHEROS" | node "$SCRIPT"
             else
               echo "[WARNING] No se pudo calcular el diff; se valida todo."
-              node .github/scripts/detectar-cambios.mjs --todo < /dev/null
+              node "$SCRIPT" --todo < /dev/null
             fi
           else
-            node .github/scripts/detectar-cambios.mjs --todo < /dev/null
+            node "$SCRIPT" --todo < /dev/null
           fi
 
       # Mientras no exista package.json (repo recien creado) solo se validan los hooks.
