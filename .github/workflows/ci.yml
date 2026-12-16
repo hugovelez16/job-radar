@@ -18,16 +18,53 @@ jobs:
     name: Detectar que hay que validar
     runs-on: ubuntu-latest
     outputs:
-      app: ${{ steps.deteccion.outputs.app }}
+      app: ${{ steps.monorepo.outputs.app }}
+      hooks_job: ${{ steps.deteccion.outputs.hooks_job }}
+      qa: ${{ steps.deteccion.outputs.qa }}
+      qa_web: ${{ steps.deteccion.outputs.qa_web }}
+      qa_worker: ${{ steps.deteccion.outputs.qa_worker }}
+      qa_db: ${{ steps.deteccion.outputs.qa_db }}
     steps:
       - name: Checkout del repositorio
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # Los jobs se omiten con `if` segun los ficheros cambiados (nunca `paths:` a nivel de workflow).
+      # Si no se puede calcular el diff, se valida todo (falla hacia lo seguro).
+      - name: Detectar ficheros cambiados
+        id: deteccion
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # El script se toma de la base del PR para que un PR no pueda alterar su propia
+          # clasificacion. Si la base aun no lo tiene (el PR que lo introduce), se usa el del PR.
+          SCRIPT=.github/scripts/detectar-cambios.mjs
+          if [ "$EVENT_NAME" = "pull_request" ] && git show "$BASE_SHA:$SCRIPT" > "$RUNNER_TEMP/detectar-base.mjs" 2>/dev/null; then
+            SCRIPT="$RUNNER_TEMP/detectar-base.mjs"
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if FICHEROS="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")"; then
+              printf '%s\n' "$FICHEROS" | node "$SCRIPT"
+            else
+              echo "[WARNING] No se pudo calcular el diff; se valida todo."
+              node "$SCRIPT" --todo < /dev/null
+            fi
+          else
+            node "$SCRIPT" --todo < /dev/null
+          fi
 
       # Mientras no exista package.json (repo recien creado) solo se validan los hooks.
       - name: Detectar el monorepo
-        id: deteccion
+        id: monorepo
         run: |
           if [ -f package.json ]; then
             echo "app=true" >> "$GITHUB_OUTPUT"
@@ -37,6 +74,8 @@ jobs:
 
   hooks:
     name: Hooks de agentes
+    needs: detectar
+    if: ${{ needs.detectar.outputs.hooks_job == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout del repositorio
@@ -51,12 +90,12 @@ jobs:
 
       # Sin comillas: el shell expande el glob.
       - name: Pruebas de los hooks de agentes
-        run: node --test tests/hooks/*.test.mjs
+        run: node --test tests/hooks/*.test.mjs tests/ci/*.test.mjs
 
   qa:
     name: QA (Lint, Tipos, Tests, Build)
     needs: detectar
-    if: ${{ needs.detectar.outputs.app == 'true' }}
+    if: ${{ needs.detectar.outputs.app == 'true' && needs.detectar.outputs.qa == 'true' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -88,16 +127,59 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
-      - name: Linteo
-        run: npm run lint --if-present
+      # packages/db
+      - name: Linteo (db)
+        if: ${{ needs.detectar.outputs.qa_db == 'true' }}
+        run: npm run lint --if-present -w packages/db
 
-      - name: Verificacion estricta de tipos
-        run: npm run typecheck --if-present
+      - name: Verificacion estricta de tipos (db)
+        if: ${{ needs.detectar.outputs.qa_db == 'true' }}
+        run: npm run typecheck --if-present -w packages/db
 
-      - name: Pruebas unitarias
+      - name: Pruebas unitarias (db)
+        if: ${{ needs.detectar.outputs.qa_db == 'true' }}
         env:
           TEST_DATABASE_URL: postgresql://radar_test@localhost:5432/radar_test
-        run: npm test --if-present
+        run: npm run test --if-present -w packages/db
 
-      - name: Compilacion
-        run: npm run build --if-present
+      - name: Compilacion (db)
+        if: ${{ needs.detectar.outputs.qa_db == 'true' }}
+        run: npm run build --if-present -w packages/db
+
+      # apps/web
+      - name: Linteo (web)
+        if: ${{ needs.detectar.outputs.qa_web == 'true' }}
+        run: npm run lint --if-present -w apps/web
+
+      - name: Verificacion estricta de tipos (web)
+        if: ${{ needs.detectar.outputs.qa_web == 'true' }}
+        run: npm run typecheck --if-present -w apps/web
+
+      - name: Pruebas unitarias (web)
+        if: ${{ needs.detectar.outputs.qa_web == 'true' }}
+        env:
+          TEST_DATABASE_URL: postgresql://radar_test@localhost:5432/radar_test
+        run: npm run test --if-present -w apps/web
+
+      - name: Compilacion (web)
+        if: ${{ needs.detectar.outputs.qa_web == 'true' }}
+        run: npm run build --if-present -w apps/web
+
+      # apps/worker
+      - name: Linteo (worker)
+        if: ${{ needs.detectar.outputs.qa_worker == 'true' }}
+        run: npm run lint --if-present -w apps/worker
+
+      - name: Verificacion estricta de tipos (worker)
+        if: ${{ needs.detectar.outputs.qa_worker == 'true' }}
+        run: npm run typecheck --if-present -w apps/worker
+
+      - name: Pruebas unitarias (worker)
+        if: ${{ needs.detectar.outputs.qa_worker == 'true' }}
+        env:
+          TEST_DATABASE_URL: postgresql://radar_test@localhost:5432/radar_test
+        run: npm run test --if-present -w apps/worker
+
+      - name: Compilacion (worker)
+        if: ${{ needs.detectar.outputs.qa_worker == 'true' }}
+        run: npm run build --if-present -w apps/worker

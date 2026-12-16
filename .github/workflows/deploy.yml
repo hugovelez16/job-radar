@@ -26,22 +26,56 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     outputs:
       web: ${{ steps.deteccion.outputs.web }}
       worker: ${{ steps.deteccion.outputs.worker }}
       etiqueta: ${{ steps.deteccion.outputs.etiqueta }}
+      webhook: ${{ steps.deteccion.outputs.webhook }}
     steps:
       - name: Checkout del repositorio
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
-      # Cada imagen se construye solo si existe su Dockerfile. Etiqueta: SHA corto (CLAUDE.md regla 11).
+      # Sin evento previo fiable (dispatch, primer push) o si falla el diff, se construye todo.
+      # El script escribe en un fichero temporal para no duplicar claves en $GITHUB_OUTPUT.
+      - name: Detectar ficheros cambiados
+        id: cambios
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # La base es el ultimo despliegue correcto, no el commit anterior del push: con
+          # `concurrency` GitHub cancela ejecuciones pendientes y un push solo de docs podria
+          # ocultar el cambio de uno anterior que nunca se construyo.
+          BASE=""
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            BASE="$(gh run list --repo "$REPO" --workflow deploy.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty' 2>/dev/null || true)"
+          fi
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            GITHUB_OUTPUT="$RUNNER_TEMP/cambios.out" node .github/scripts/detectar-cambios.mjs --todo < /dev/null
+          elif FICHEROS="$(git diff --name-only --no-renames "$BASE" "$SHA")"; then
+            printf '%s\n' "$FICHEROS" | GITHUB_OUTPUT="$RUNNER_TEMP/cambios.out" node .github/scripts/detectar-cambios.mjs
+          else
+            echo "[WARNING] No se pudo calcular el diff; se construye todo."
+            GITHUB_OUTPUT="$RUNNER_TEMP/cambios.out" node .github/scripts/detectar-cambios.mjs --todo < /dev/null
+          fi
+
+      # Cada imagen se construye solo si hay cambios que la afectan y existe su Dockerfile.
+      # Etiqueta: SHA corto (CLAUDE.md regla 11).
       - name: Detectar Dockerfiles y etiqueta
         id: deteccion
         run: |
-          [ -f apps/web/Dockerfile ] && echo "web=true" >> "$GITHUB_OUTPUT" || echo "web=false" >> "$GITHUB_OUTPUT"
-          [ -f apps/worker/Dockerfile ] && echo "worker=true" >> "$GITHUB_OUTPUT" || echo "worker=false" >> "$GITHUB_OUTPUT"
+          BUILD_WEB="$(grep '^build_web=' "$RUNNER_TEMP/cambios.out" | tail -n1 | cut -d= -f2)"
+          BUILD_WORKER="$(grep '^build_worker=' "$RUNNER_TEMP/cambios.out" | tail -n1 | cut -d= -f2)"
+          WEBHOOK="$(grep '^webhook=' "$RUNNER_TEMP/cambios.out" | tail -n1 | cut -d= -f2)"
+          if [ "$BUILD_WEB" = "true" ] && [ -f apps/web/Dockerfile ]; then echo "web=true" >> "$GITHUB_OUTPUT"; else echo "web=false" >> "$GITHUB_OUTPUT"; fi
+          if [ "$BUILD_WORKER" = "true" ] && [ -f apps/worker/Dockerfile ]; then echo "worker=true" >> "$GITHUB_OUTPUT"; else echo "worker=false" >> "$GITHUB_OUTPUT"; fi
+          echo "webhook=${WEBHOOK:-false}" >> "$GITHUB_OUTPUT"
           echo "etiqueta=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
   build-web:
@@ -109,8 +143,8 @@ jobs:
   deploy-komodo:
     name: Desplegar en Komodo
     needs: [detectar, build-web, build-worker]
-    # Corre si al menos una imagen se construyo y ninguna fallo.
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.build-web.result == 'success' || needs.build-worker.result == 'success') }}
+    # Corre si al menos una imagen se construyo, o si cambio deploy/** (webhook sin construir), y ninguna fallo.
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && (needs.build-web.result == 'success' || needs.build-worker.result == 'success' || needs.detectar.outputs.webhook == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Disparar webhook de Komodo
