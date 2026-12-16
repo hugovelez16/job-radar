@@ -52,11 +52,9 @@ jobs:
           # La base es el ultimo despliegue correcto, no el commit anterior del push: con
           # `concurrency` GitHub cancela ejecuciones pendientes y un push solo de docs podria
           # ocultar el cambio de uno anterior que nunca se construyo.
-          BASE=""
-          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
-            BASE="$(gh run list --repo "$REPO" --workflow deploy.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty' 2>/dev/null || true)"
-          fi
-          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+          # El script devuelve vacio en workflow_dispatch o si no hay base valida (avisa por stderr).
+          BASE="$(bash .github/scripts/base-despliegue.sh)"
+          if [ -z "$BASE" ]; then
             GITHUB_OUTPUT="$RUNNER_TEMP/cambios.out" node .github/scripts/detectar-cambios.mjs --todo < /dev/null
           elif FICHEROS="$(git diff --name-only --no-renames "$BASE" "$SHA")"; then
             printf '%s\n' "$FICHEROS" | GITHUB_OUTPUT="$RUNNER_TEMP/cambios.out" node .github/scripts/detectar-cambios.mjs
