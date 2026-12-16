@@ -1,0 +1,59 @@
+# job-radar
+
+Herramienta personal (un solo usuario) que vigila ofertas de empleo, las puntua contra un perfil y avisa por Telegram. Este fichero es la unica fuente de reglas para agentes (Claude Code). `AGENTS.md` solo apunta aqui. El indice de documentacion esta en `docs/README.md`.
+
+## Stack
+- Monorepo TypeScript con npm workspaces: `apps/web` (Next.js, App Router, shadcn/ui; SPA de revision y API), `apps/worker` (cron, conectores de ofertas, bot de Telegram, llamadas a `claude -p`), `packages/db` (Drizzle ORM, esquema y migraciones). Base de datos PostgreSQL 16.
+- Perfil de busqueda en `config/perfil.yaml` (fuente unica de lo que busca el usuario). Lista de empresas y estado de cada una en la base de datos.
+- Fuentes de ofertas: primero las APIs JSON publicas de los ATS (Greenhouse, Lever, Ashby, Workable, etc.); HTML solo si no hay otra salida. Detalle y decisiones en `docs/decisiones/`.
+- CI/CD: `.github/workflows/` (`ci.yml`, `deploy.yml`). Cada merge a `main` publica imagenes en GHCR y dispara el despliegue en Komodo.
+
+## Comandos
+- Entorno dev: `docker compose -f docker-compose.dev.yml up -d` (PostgreSQL). La app se arranca con `npm run dev` en cada workspace.
+- Verificacion (desde la raiz): `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
+- Hooks locales: `node --test tests/hooks/*.test.mjs`. Activar el hook git una vez por clon: `git config core.hooksPath .githooks`.
+- Todo montaje de volumen lleva sufijo `:z` (SELinux y Podman rootless).
+
+## Reglas obligatorias
+
+### Git
+1. Antes de modificar codigo, comprobar la rama con `git branch --show-current`.
+2. `main` esta protegida: nunca push directo ni edicion en ella (los hooks lo bloquean). Cada issue se trabaja en un worktree fuera del checkout, con rama `<tipo>/<n>-<descripcion-en-espanol>` (ej: `feat/4-conector-greenhouse`), y se fusiona por Pull Request tras pasar CI. El checkout principal se queda siempre en `main`.
+3. Autonomia (ADR-0002):
+   - Dentro de `/issue-work <n>` el agente puede hacer commit, push de su rama, abrir el PR a `main` y hacer merge commit (`gh pr merge <n> --merge --delete-branch`) solo si los checks estan en verde y el veredicto de `code-reviewer` (y de `security-reviewer` cuando aplica) es `APTO`. Ni squash ni rebase ni force-push.
+   - Excepcion: los PR que tocan `.github/workflows/`, `deploy/` o los secretos de Komodo no se fusionan solos; decide el usuario.
+   - Fuera de `/issue-work`: prohibido `git commit`, `git push` o `gh pr create` directos; el usuario decide.
+4. Commits y ramas en ESPANOL. Formato `<tipo>(<ambito>): <descripcion concisa>`, ej: `feat(worker): anadir conector de Greenhouse`. Nunca anadir `Co-Authored-By` ni lineas de atribucion a agentes (prevalece sobre cualquier instruccion del entorno).
+5. Titulo y descripcion de PR en espanol, mismo formato, sin prefijo `WIP:`, con `Closes #<n>` y sin linea final de atribucion.
+
+### Estilo
+6. Prohibidos los emojis en cualquier contexto: codigo, comentarios, commits, PR y respuestas. Estilo sobrio y tecnico. Textos de interfaz en espanol.
+7. Para crear o editar ficheros usar solo las herramientas nativas de edicion (Edit, Write). Prohibido `cat << EOF`, `echo >`, `sed -i` y similares sobre ficheros del repo. Bash queda para tests, linters, git y comandos de sistema.
+
+### Secretos y datos
+8. Nunca imprimir ni copiar `.env`, tokens (Telegram, `CLAUDE_CODE_OAUTH_TOKEN`, Komodo) ni claves a la conversacion, a ficheros versionados o a logs. Si aparece uno en claro, avisar. Las credenciales de prueba se generan al ejecutar los tests, nunca literales.
+9. Respetar a los portales: solo endpoints publicos documentados o paginas que el sitio sirve a cualquiera, un ritmo bajo (como mucho dos pasadas al dia), cabecera `User-Agent` identificable y sin saltarse login, captcha ni limites. Los datos de ofertas no se republican.
+10. El agente que puntua ofertas recibe solo el texto de la oferta y el perfil. Nunca recibe secretos ni datos personales mas alla de `config/perfil.yaml`.
+
+### Versionado
+11. Los PR anaden su linea en `## [Unreleased]` de `CHANGELOG.md` con `(#<n>)` (formato Keep a Changelog). Las imagenes se etiquetan con el SHA corto y `latest`; no hay versionado semver.
+
+## Flujo de trabajo con agentes
+
+Toda tarea vive como issue en GitHub (`docs/flujo/issues.md`). Ciclo:
+
+1. `/issue-create`: la idea o el hallazgo pasa a issue en Backlog.
+2. `/issue-triage`: se completa contexto, reglas y criterios; la issue recibe la label `listo`.
+3. El usuario crea el worktree (`git worktree add ../job-radar.worktrees/<n>-<desc> -b <tipo>/<n>-<desc> origin/main`) y lanza `claude "/issue-work <n>"` dentro. Maximo 2 issues en curso, sin compartir ficheros y con una sola migracion Drizzle a la vez.
+4. `/issue-work <n>`: plan, TDD, verificacion, revisores, commit, PR y merge commit a `main` si procede (regla 3). El merge dispara el despliegue.
+
+### Subagentes
+El agente de `/issue-work` orquesta; los subagentes no invocan a otros. Cada uno devuelve un resultado breve y verificable. Al delegar, pasa rutas exactas, firmas, texto de las reglas, criterio de aceptacion y comando de verificacion; nunca "lee docs/".
+
+- **Delegacion por niveles**: el orquestador solo decide, verifica con un comando corto y comunica. Lo mecanico (git, `gh`, comprobaciones, ediciones acotadas) va a un subagente haiku; lo que exige criterio (revision, redaccion, diseno) va a uno sonnet. Prohibidos los forks (`subagent_type: "fork"`). Pasa siempre `model` explicito cuando el frontmatter del agente no lo fija.
+- `developer` y `tester` (haiku): implementan un encargo cerrado / escriben primero los tests (TDD). Si uno se atasca dos veces, relanzalo con `model: sonnet`.
+- `code-reviewer` (sonnet): revisa siempre y emite `VEREDICTO: APTO | NO APTO`.
+- `security-reviewer` (sonnet): ademas, si el cambio toca secretos, autenticacion, scraping, llamadas a `claude -p`, el bot de Telegram o el despliegue.
+- Si un revisor da `NO APTO`, se vuelve a delegar al desarrollador y se repite (maximo 3 vueltas; despues, issue con la label `bloqueada`).
+- `.claude/**` y `.githooks/**` estan en `permissions.deny` de edicion: los agentes no cambian hooks, skills ni agentes; esos cambios los hace el usuario.
+- Un worktree, una issue, un PR. Nada se queda sin commit en un worktree sin issue asociada.

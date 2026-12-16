@@ -1,0 +1,6 @@
+# Rutas sensibles: agentes, hooks, workflows y despliegue.
+/.claude/ @hugovelez16
+/.githooks/ @hugovelez16
+/.github/ @hugovelez16
+/deploy/ @hugovelez16
+/CLAUDE.md @hugovelez16

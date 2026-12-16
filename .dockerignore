@@ -1,0 +1,13 @@
+node_modules
+.next
+dist
+coverage
+.git
+.github
+.claude
+.githooks
+docs
+tests/hooks
+.env
+.env.*
+!.env.example

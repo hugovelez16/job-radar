@@ -1,0 +1,135 @@
+name: CD Build y Deploy (Komodo)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_BASE: ghcr.io/${{ github.repository }}
+
+# Sin permisos por defecto: cada job declara solo los que necesita.
+permissions: {}
+
+jobs:
+  detectar:
+    name: Detectar imagenes a construir
+    # Solo main publica imagenes y despliega, tambien si se lanza a mano (workflow_dispatch).
+    # Los jobs siguientes dependen de este, asi que se saltan en cualquier otra rama.
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      web: ${{ steps.deteccion.outputs.web }}
+      worker: ${{ steps.deteccion.outputs.worker }}
+      etiqueta: ${{ steps.deteccion.outputs.etiqueta }}
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # Cada imagen se construye solo si existe su Dockerfile. Etiqueta: SHA corto (CLAUDE.md regla 11).
+      - name: Detectar Dockerfiles y etiqueta
+        id: deteccion
+        run: |
+          [ -f apps/web/Dockerfile ] && echo "web=true" >> "$GITHUB_OUTPUT" || echo "web=false" >> "$GITHUB_OUTPUT"
+          [ -f apps/worker/Dockerfile ] && echo "worker=true" >> "$GITHUB_OUTPUT" || echo "worker=false" >> "$GITHUB_OUTPUT"
+          echo "etiqueta=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+  build-web:
+    name: Compilar y Publicar Web
+    needs: detectar
+    if: ${{ needs.detectar.outputs.web == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Iniciar sesion en GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compilar y publicar imagen web
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
+        with:
+          context: .
+          file: ./apps/web/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_BASE }}/web:latest
+            ${{ env.IMAGE_BASE }}/web:${{ needs.detectar.outputs.etiqueta }}
+
+  build-worker:
+    name: Compilar y Publicar Worker
+    needs: detectar
+    if: ${{ needs.detectar.outputs.worker == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Iniciar sesion en GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compilar y publicar imagen worker
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
+        with:
+          context: .
+          file: ./apps/worker/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_BASE }}/worker:latest
+            ${{ env.IMAGE_BASE }}/worker:${{ needs.detectar.outputs.etiqueta }}
+
+  deploy-komodo:
+    name: Desplegar en Komodo
+    needs: [detectar, build-web, build-worker]
+    # Corre si al menos una imagen se construyo y ninguna fallo.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.build-web.result == 'success' || needs.build-worker.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Disparar webhook de Komodo
+        env:
+          KOMODO_WEBHOOK: ${{ secrets.KOMODO_WEBHOOK }}
+          KOMODO_SECRET: ${{ secrets.KOMODO_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KOMODO_WEBHOOK" ] || [ -z "$KOMODO_SECRET" ]; then
+            echo "Error: KOMODO_WEBHOOK y KOMODO_SECRET son obligatorios (Settings, Secrets and variables, Actions)." >&2
+            exit 1
+          fi
+
+          # Komodo valida la rama a partir de "ref"; sin ese campo descarta el webhook en silencio.
+          BODY="$(jq -cn --arg ref "$GITHUB_REF" '{ref: $ref}')"
+          # La clave se lee del entorno y no aparece en la linea de comandos.
+          SIGNATURE="sha256=$(printf '%s' "$BODY" | python3 -c 'import hashlib, hmac, os, sys; print(hmac.new(os.environ["KOMODO_SECRET"].encode(), sys.stdin.buffer.read(), hashlib.sha256).hexdigest())')"
+          curl -f -s -X POST "$KOMODO_WEBHOOK" \
+            -H "Content-Type: application/json" \
+            -H "X-Hub-Signature-256: $SIGNATURE" \
+            -d "$BODY"
+          echo "Despliegue en Komodo disparado."

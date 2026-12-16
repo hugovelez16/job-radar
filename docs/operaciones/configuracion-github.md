@@ -1,0 +1,55 @@
+# Configuracion de GitHub (una vez)
+
+Estos pasos los hace el usuario en la web de GitHub; los agentes no pueden cambiar ajustes del repositorio.
+
+## Proteccion de `main`
+
+Ajustes del repositorio, Rules, nuevo ruleset sobre `main`:
+
+- Exigir Pull Request antes de fusionar (0 aprobaciones: es un solo usuario).
+- Exigir que los checks `Hooks de agentes` y `QA (Lint, Tipos, Tests, Build)` pasen. Mientras no exista `package.json`, el job `QA` se salta y GitHub lo da por satisfecho.
+- Exigir rama al dia antes de fusionar.
+- Bloquear force-push y borrado de `main`.
+- Permitir solo "Merge commit" como metodo de fusion.
+- Borrar automaticamente la rama tras el merge.
+
+Los rulesets de repositorios privados requieren un plan de pago: con el repositorio publico estan disponibles. Comprueba que el ruleset esta activo antes de dar por buena la proteccion.
+
+## Secretos y variables (Settings, Secrets and variables, Actions)
+
+| Nombre | Tipo | Para que |
+|---|---|---|
+| `KOMODO_WEBHOOK` | Secret | URL del webhook de despliegue del stack `job-radar` en Komodo |
+| `KOMODO_SECRET` | Secret | Secreto para firmar el webhook (obligatorio: el workflow falla sin el) |
+
+Los tokens de Telegram y de Claude no se guardan en GitHub: son variables de Komodo (ver abajo).
+
+## Komodo
+
+El stack `job-radar` se declara en el repositorio `homelab-stacks` (`komodo/stacks.toml`), igual que el resto de stacks, y apunta a este repositorio:
+
+- Recurso `[[repo]] job-radar` con `git_provider = "github.com"`, `git_account = "hugovelez16"` y `repo = "hugovelez16/job-radar"`, rama `main`.
+- Stack con `linked_repo = "job-radar"`, `run_directory = "."`, `file_paths = ["deploy/docker-compose.prod.yml"]` y `registry_provider = "github.com"` / `registry_account = "hugovelez16"` para leer las imagenes de GHCR.
+- El campo `environment` del stack rellena las variables del compose. Las no secretas van en claro (`WEB_BASE_URL`, `OWNER_EMAIL`). Las secretas se escriben como `'[[JOB_RADAR_<NOMBRE>]]'` y su valor real vive en Komodo, Settings, Variables, marcadas como secret.
+
+| Variable de Komodo | Variable del compose |
+|---|---|
+| `JOB_RADAR_POSTGRES_PASSWORD` | `POSTGRES_PASSWORD` (hex: va dentro de `DATABASE_URL`; `openssl rand -hex 32`) |
+| `JOB_RADAR_AUTH_SECRET` | `AUTH_SECRET` |
+| `JOB_RADAR_TELEGRAM_BOT_TOKEN` | `TELEGRAM_BOT_TOKEN` |
+| `JOB_RADAR_TELEGRAM_CHAT_ID` | `TELEGRAM_CHAT_ID` |
+| `JOB_RADAR_CLAUDE_CODE_OAUTH_TOKEN` | `CLAUDE_CODE_OAUTH_TOKEN` |
+
+Despliegue automatico: en el stack se crea un webhook de tipo Deploy (Komodo, stack `job-radar`, Webhooks) y su URL y secreto van a `KOMODO_WEBHOOK` y `KOMODO_SECRET`. Cada merge a `main` publica las imagenes y dispara el despliegue.
+
+## Token de Claude
+
+En un equipo con navegador: `claude setup-token`. Copia el token a la variable `CLAUDE_CODE_OAUTH_TOKEN` del stack. Caduca al ano y requiere plan Pro o superior.
+
+## Telegram
+
+Crear el bot con BotFather, obtener el token y el `chat_id` propio (el bot solo responde a ese `chat_id`).
+
+## Labels
+
+Crear las labels de `docs/flujo/issues.md` (`gh label create` o desde la web).
