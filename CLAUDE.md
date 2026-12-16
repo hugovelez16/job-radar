@@ -45,7 +45,7 @@ Toda tarea vive como issue en GitHub (`docs/flujo/issues.md`). Ciclo:
 
 1. `/issue-create`: la idea o el hallazgo pasa a issue en Backlog.
 2. `/issue-triage`: se completa contexto, reglas y criterios; la issue recibe la label `listo`.
-3. El orquestador (agente del checkout principal, siempre en `main`) o el usuario crea el worktree (`git worktree add ../job-radar.worktrees/<n>-<desc> -b <tipo>/<n>-<desc> origin/main`, o `orca worktree create`) y lanza dentro un agente con `/issue-work <n>`. Maximo 2 issues en curso, sin compartir ficheros y con una sola migracion Drizzle a la vez.
+3. El orquestador (agente del checkout principal, siempre en `main`) o el usuario crea el worktree (`git worktree add ../job-radar.worktrees/<n>-<desc> -b <tipo>/<n>-<desc> origin/main`, o `orca worktree create`) y lanza dentro un agente con `/issue-work <n>`. El worktree y el workspace de Orca se llaman `<n>-<descripcion>`, igual que la cola de la rama; con Orca: `orca worktree create --name <n>-<descripcion> --branch <tipo>/<n>-<descripcion> --base-branch origin/main --no-parent --issue <n> --setup skip`. Ejemplo: workspace `26-ci-por-rutas` con rama `chore/26-ci-por-rutas`. Maximo 2 issues en curso, sin compartir ficheros y con una sola migracion Drizzle a la vez.
 4. `/issue-work <n>`: plan, TDD, verificacion, revisores, commit, PR, espera de CI y merge commit a `main` si procede (regla 3). El merge dispara el despliegue. Tras el merge el agente archiva su workspace de Orca y borra la rama local.
 
 ### Subagentes
