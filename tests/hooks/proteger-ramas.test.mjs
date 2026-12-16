@@ -131,3 +131,25 @@ test('Bash en una rama de trabajo permite redirigir al repo', () => {
 test('permite escribir fuera de un repo', () => {
   assert.equal(escribir(join(fuera, 'c.md')).status, 0);
 });
+
+function bashProyecto(command) {
+  return spawnSync('node', [script], {
+    input: JSON.stringify({ tool_name: 'Bash', cwd: repo, tool_input: { command } }),
+    encoding: 'utf8',
+    env: { ...process.env, CLAUDE_PROJECT_DIR: repo },
+  });
+}
+
+for (const [comando, bloquea] of [
+  ['echo x > .claude/hooks/a.mjs', true],
+  ['tee .githooks/pre-push', true],
+  ['cp a.md .claude/settings.json', true],
+  ['echo x > docs/.claude-notas.md', false],
+  ['echo x > a.md', false],
+  ['echo x > ~/.claude/memo.md', false],
+]) {
+  test(`${bloquea ? 'bloquea' : 'permite'} Bash a ruta reservada: ${comando}`, () => {
+    const r = bashProyecto(comando);
+    assert.equal(r.status !== 0, bloquea, r.stderr);
+  });
+}

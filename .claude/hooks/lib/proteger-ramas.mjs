@@ -108,6 +108,20 @@ function ficherosDe(cmd, args) {
   return [];
 }
 
+// Rutas que solo edita el usuario (CLAUDE.md, Subagentes): `.claude/` y `.githooks/`
+// de la raiz del proyecto. Con la raiz desconocida se exige el segmento tras `/`
+// o al inicio, sin tocar `~/.claude` ni `docs/.claude-notas.md`.
+const RESERVADA = /(^|\/)\.(claude|githooks)(\/|$)/;
+function esRutaReservada(ruta, cwd, vars) {
+  const e = expandirRuta(ruta, vars);
+  if (e === null) return RESERVADA.test(ruta);
+  const abs = resolve(cwd ?? process.cwd(), e);
+  const raiz = process.env.CLAUDE_PROJECT_DIR;
+  if (!raiz) return RESERVADA.test(abs);
+  const rel = abs === raiz ? '' : abs.startsWith(`${raiz}/`) ? abs.slice(raiz.length + 1) : null;
+  return rel !== null && /^\.(claude|githooks)(\/|$)/.test(rel);
+}
+
 function evaluarGit(args, dir, ramaDe) {
   let i = 0;
   while (i < args.length && args[i].startsWith('-')) {
@@ -137,6 +151,7 @@ export function evaluarBash(comando, cwdInicial, ramaDe, profundidad = 0, vistas
     const tokens = quitarPrefijos(crudo);
     for (const destino of destinosRedireccion(crudo)) {
       if (cwdDesconocido && !/^[/~$]/.test(destino)) return `redireccion a '${destino}' tras un cd sin resolver. Escribe la ruta literal`;
+      if (esRutaReservada(destino, cwd, vars)) return `redireccion a '${destino}' en ruta reservada (.claude/.githooks): la edita el usuario`;
       const r = ramaProtegidaDeRuta(destino, cwd, ramaDe, vars);
       if (r) return motivoRuta('redireccion a', destino, r);
     }
@@ -168,6 +183,7 @@ export function evaluarBash(comando, cwdInicial, ramaDe, profundidad = 0, vistas
       continue;
     }
     for (const fichero of ficherosDe(cmd, args)) {
+      if (esRutaReservada(fichero, cwd, vars)) return `${cmd} escribe '${fichero}' en ruta reservada (.claude/.githooks): la edita el usuario`;
       const r = ramaProtegidaDeRuta(fichero, cwd, ramaDe, vars);
       if (r) return motivoRuta(`${cmd} escribe`, fichero, r);
     }
