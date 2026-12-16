@@ -7,14 +7,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-function consultas({ rama = 'feat/1-x', ramas = {}, base = 'develop', verde = true, onPr } = {}) {
+function consultas({ rama = 'feat/1-x', ramas = {}, verde = true, onPr } = {}) {
   return {
     ramaActual: (dir) => (dir !== undefined && dir in ramas ? ramas[dir] : rama),
-    baseDelPr: (pr, repo) => {
+    checksEnVerde: (pr, repo) => {
       onPr?.(pr, repo);
-      return base;
+      return verde;
     },
-    checksEnVerde: () => verde,
   };
 }
 
@@ -31,12 +30,11 @@ const casos = [
   ['git push origin +feat/4-y', {}, true],
   ['echo ok && git push origin main', {}, true],
   ['git status; git push origin "main"', {}, true],
-  ['gh pr merge 5 --merge', { base: 'main' }, true],
-  ['gh pr merge 5 --merge', { base: 'develop', verde: false }, true],
-  ['gh pr merge 5 --merge', { base: 'develop', verde: true }, false],
-  ['gh pr merge 5 --squash', { base: 'develop', verde: true }, true],
-  ['gh pr merge 5 --rebase', { base: 'develop', verde: true }, true],
-  ['gh pr merge 5 -s', { base: 'develop', verde: true }, true],
+  ['gh pr merge 5 --merge', { verde: false }, true],
+  ['gh pr merge 5 --merge', { verde: true }, false],
+  ['gh pr merge 5 --squash', { verde: true }, true],
+  ['gh pr merge 5 --rebase', { verde: true }, true],
+  ['gh pr merge 5 -s', { verde: true }, true],
   ['git status', {}, false],
   ['ls', {}, false],
   ['echo "git push origin main"', {}, false],
@@ -50,8 +48,8 @@ const casos = [
   ['(git push origin main)', {}, true],
   ['bash -c "git push origin main"', {}, true],
   ["sh -c 'git push --force'", {}, true],
-  ['gh pr -R hugovelez16/saas-ski-portal merge 40', { base: 'main' }, true],
-  ['gh -R hugovelez16/saas-ski-portal pr merge 40', { base: 'main' }, true],
+  ['gh pr -R hugovelez16/saas-ski-portal merge 40', { verde: false }, true],
+  ['gh -R hugovelez16/saas-ski-portal pr merge 40', { verde: false }, true],
   // destinos y opciones de push
   ['git push origin HEAD', { rama: 'develop' }, true],
   ['git push origin @', { rama: 'main' }, true],
@@ -176,7 +174,7 @@ const heredocs = [
 ];
 for (const [comando, esperado] of heredocs) {
   test(`${esperado ? 'bloquea' : 'permite'} heredoc: ${JSON.stringify(comando)}`, () => {
-    const r = evaluarComando(comando, consultas({ base: 'main' }));
+    const r = evaluarComando(comando, consultas());
     assert.equal(r.bloquear, esperado, r.motivo);
   });
 }
