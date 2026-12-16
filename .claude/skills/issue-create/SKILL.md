@@ -1,6 +1,6 @@
 ---
 name: issue-create
-description: Registra una issue en GitHub (hugovelez16/job-radar) con la plantilla que toque (tarea-agente, bug o idea), despues de buscar duplicados, con labels tipo/area/prioridad, en Backlog (sin la label `listo`). Usar cuando el usuario pida crear una issue, apuntar algo o dejar una tarea pendiente, o cuando un agente encuentre algo fuera del alcance de su issue.
+description: Registra una issue en GitHub (hugovelez16/job-radar) con la plantilla que toque (tarea-agente, bug o idea), despues de buscar duplicados, con labels tipo/area/prioridad, en Backlog (Status nativo). Usar cuando el usuario pida crear una issue, apuntar algo o dejar una tarea pendiente, o cuando un agente encuentre algo fuera del alcance de su issue.
 ---
 
 # issue-create
@@ -52,7 +52,16 @@ gh issue create --repo hugovelez16/job-radar \
   --label "tipo/<x>" --label "area/<y>" --label "prioridad/<z>"
 ```
 
-La issue nace en Backlog (sin la label `listo`).
+La issue nace en `Backlog`, el Status por defecto. Comprueba el Status tras crearla (seccion "Status nativo" de `docs/flujo/issues.md`) y, si no es `Backlog`, fijalo con `setIssueStatus`. Si falla, avisa con `[WARNING]` y sigue.
+
+```bash
+gh api graphql -H "GraphQL-Features: issue_status" -F number=<n> -f query='
+query($number: Int!) {
+  repository(owner: "hugovelez16", name: "job-radar") {
+    issue(number: $number) { id status { name } }
+  }
+}' --jq '.data.repository.issue.status.name'
+```
 
 ### 5. Informe
 

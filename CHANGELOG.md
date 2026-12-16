@@ -18,6 +18,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 - Deteccion de cambios del CI: el despliegue avisa si no obtiene el ultimo despliegue correcto, `ci.yml` usa siempre el script de la base cuando existe (y falla si no puede leerlo) y calcula `app` contra la base del PR; la logica vive en `.github/scripts/base-despliegue.sh` y `elegir-script.sh` con pruebas en `tests/ci/` (#32)
 
 ### Cambiado
+- Flujo de agentes: el estado de las issues pasa de las labels `listo`, `en-curso` y `en-revision` al campo Status nativo de GitHub (`Backlog`, `Todo`, `In progress`, `In review`), que `docs/flujo/issues.md` y las skills `issue-create`, `issue-triage` e `issue-work` leen y escriben por GraphQL (#36)
 - CI y despliegue por rutas cambiadas: `.github/scripts/detectar-cambios.mjs` clasifica los ficheros y los jobs de `ci.yml` y `deploy.yml` se omiten o se ejecutan solo para lo afectado (#26)
 - Flujo de agentes: el agente de `/issue-work` lanzado en un worktree hace merge tras el CI y, con el PR fusionado, archiva su workspace de Orca y borra la rama local (#25)
 - Flujo de agentes: el worktree y el workspace de Orca de cada issue se llaman `<n>-<descripcion>`, igual que la cola de la rama, y se documenta el comando `orca worktree create` (#27)
