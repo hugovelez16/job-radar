@@ -12,4 +12,5 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 - Hooks: se elimina la regla de `baseDelPr`, se evita el ReDoS en los globs de `bloquear-env` y `proteger-ramas` bloquea escrituras Bash a `.claude/` y `.githooks/` (#23)
 
 ### Cambiado
+- CI y despliegue por rutas cambiadas: `.github/scripts/detectar-cambios.mjs` clasifica los ficheros y los jobs de `ci.yml` y `deploy.yml` se omiten o se ejecutan solo para lo afectado (#26)
 - Flujo de agentes: el agente de `/issue-work` lanzado en un worktree hace merge tras el CI y, con el PR fusionado, archiva su workspace de Orca y borra la rama local (#25)

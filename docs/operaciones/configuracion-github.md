@@ -7,7 +7,7 @@ Estos pasos los hace el usuario en la web de GitHub; los agentes no pueden cambi
 Ajustes del repositorio, Rules, nuevo ruleset sobre `main`:
 
 - Exigir Pull Request antes de fusionar (0 aprobaciones: es un solo usuario).
-- Exigir que los checks `Hooks de agentes` y `QA (Lint, Tipos, Tests, Build)` pasen. Mientras no exista `package.json`, el job `QA` se salta y GitHub lo da por satisfecho.
+- Exigir que los checks `Hooks de agentes` y `QA (Lint, Tipos, Tests, Build)` pasen. Ambos jobs se omiten con `if` a nivel de job segun los ficheros cambiados (`.github/scripts/detectar-cambios.mjs`), y mientras no exista `package.json` el job `QA` tambien se salta. GitHub da por satisfecho un job omitido, y por eso no se usa `paths:` a nivel de workflow: un workflow que no arranca deja el check requerido pendiente y bloquea el PR.
 - Exigir rama al dia antes de fusionar.
 - Bloquear force-push y borrado de `main`.
 - Permitir solo "Merge commit" como metodo de fusion.
