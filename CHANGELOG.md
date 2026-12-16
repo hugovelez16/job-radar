@@ -11,6 +11,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 ### Corregido
 - Hooks: se elimina la regla de `baseDelPr`, se evita el ReDoS en los globs de `bloquear-env` y `proteger-ramas` bloquea escrituras Bash a `.claude/` y `.githooks/` (#23)
 - Flujo de agentes: `issue-work` quita la label `listo` al empezar y al cerrar la issue, para que una issue cerrada no conserve labels de estado (#30)
+- CI: el job `QA` se ejecuta en el PR que introduce `package.json`; `app` es `true` si `package.json` esta en la base o en el head del PR, y un PR no puede desactivarlo borrandolo; la logica vive en `.github/scripts/detectar-monorepo.sh` con pruebas en `tests/ci/` (#35)
 
 ### Seguridad
 - Deteccion de cambios del CI: el despliegue avisa si no obtiene el ultimo despliegue correcto, `ci.yml` usa siempre el script de la base cuando existe (y falla si no puede leerlo) y calcula `app` contra la base del PR; la logica vive en `.github/scripts/base-despliegue.sh` y `elegir-script.sh` con pruebas en `tests/ci/` (#32)
