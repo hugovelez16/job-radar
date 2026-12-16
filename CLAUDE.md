@@ -20,7 +20,8 @@ Herramienta personal (un solo usuario) que vigila ofertas de empleo, las puntua 
 1. Antes de modificar codigo, comprobar la rama con `git branch --show-current`.
 2. `main` esta protegida: nunca push directo ni edicion en ella (los hooks lo bloquean). Cada issue se trabaja en un worktree fuera del checkout, con rama `<tipo>/<n>-<descripcion-en-espanol>` (ej: `feat/4-conector-greenhouse`), y se fusiona por Pull Request tras pasar CI. El checkout principal se queda siempre en `main`.
 3. Autonomia (ADR-0002):
-   - Dentro de `/issue-work <n>` el agente puede hacer commit, push de su rama, abrir el PR a `main` y hacer merge commit (`gh pr merge <n> --merge --delete-branch`) solo si los checks estan en verde y el veredicto de `code-reviewer` (y de `security-reviewer` cuando aplica) es `APTO`. Ni squash ni rebase ni force-push.
+   - Dentro de `/issue-work <n>` el agente (el que el orquestador del checkout principal lanza en el worktree de la issue) puede hacer commit, push de su rama, abrir el PR a `main`, esperar los checks y hacer merge commit (`gh pr merge <n> --merge --delete-branch`) solo si los checks estan en verde y el veredicto de `code-reviewer` (y de `security-reviewer` cuando aplica) es `APTO`. Ni squash ni rebase ni force-push.
+   - Con el PR en `MERGED`, el mismo agente archiva su workspace de Orca y borra la rama local (`orca worktree rm --worktree path:<ruta> --delete-branch`) como ultima accion. No toca otros worktrees ni el checkout principal.
    - Excepcion: los PR que tocan `.github/workflows/`, `deploy/` o los secretos de Komodo no se fusionan solos; decide el usuario.
    - Fuera de `/issue-work`: prohibido `git commit`, `git push` o `gh pr create` directos; el usuario decide.
 4. Commits y ramas en ESPANOL. Formato `<tipo>(<ambito>): <descripcion concisa>`, ej: `feat(worker): anadir conector de Greenhouse`. Nunca anadir `Co-Authored-By` ni lineas de atribucion a agentes (prevalece sobre cualquier instruccion del entorno).
@@ -44,8 +45,8 @@ Toda tarea vive como issue en GitHub (`docs/flujo/issues.md`). Ciclo:
 
 1. `/issue-create`: la idea o el hallazgo pasa a issue en Backlog.
 2. `/issue-triage`: se completa contexto, reglas y criterios; la issue recibe la label `listo`.
-3. El usuario crea el worktree (`git worktree add ../job-radar.worktrees/<n>-<desc> -b <tipo>/<n>-<desc> origin/main`) y lanza `claude "/issue-work <n>"` dentro. Maximo 2 issues en curso, sin compartir ficheros y con una sola migracion Drizzle a la vez.
-4. `/issue-work <n>`: plan, TDD, verificacion, revisores, commit, PR y merge commit a `main` si procede (regla 3). El merge dispara el despliegue.
+3. El orquestador (agente del checkout principal, siempre en `main`) o el usuario crea el worktree (`git worktree add ../job-radar.worktrees/<n>-<desc> -b <tipo>/<n>-<desc> origin/main`, o `orca worktree create`) y lanza dentro un agente con `/issue-work <n>`. Maximo 2 issues en curso, sin compartir ficheros y con una sola migracion Drizzle a la vez.
+4. `/issue-work <n>`: plan, TDD, verificacion, revisores, commit, PR, espera de CI y merge commit a `main` si procede (regla 3). El merge dispara el despliegue. Tras el merge el agente archiva su workspace de Orca y borra la rama local.
 
 ### Subagentes
 El agente de `/issue-work` orquesta; los subagentes no invocan a otros. Cada uno devuelve un resultado breve y verificable. Al delegar, pasa rutas exactas, firmas, texto de las reglas, criterio de aceptacion y comando de verificacion; nunca "lee docs/".
