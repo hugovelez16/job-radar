@@ -44,13 +44,13 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SCRIPT: .github/scripts/detectar-cambios.mjs
+          DESTINO: ${{ runner.temp }}/detectar-base.mjs
         run: |
+          set -euo pipefail
           # El script se toma de la base del PR para que un PR no pueda alterar su propia
           # clasificacion. Si la base aun no lo tiene (el PR que lo introduce), se usa el del PR.
-          SCRIPT=.github/scripts/detectar-cambios.mjs
-          if [ "$EVENT_NAME" = "pull_request" ] && git show "$BASE_SHA:$SCRIPT" > "$RUNNER_TEMP/detectar-base.mjs" 2>/dev/null; then
-            SCRIPT="$RUNNER_TEMP/detectar-base.mjs"
-          fi
+          SCRIPT="$(bash .github/scripts/elegir-script.sh)"
           if [ "$EVENT_NAME" = "pull_request" ]; then
             if FICHEROS="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")"; then
               printf '%s\n' "$FICHEROS" | node "$SCRIPT"
@@ -65,8 +65,22 @@ jobs:
       # Mientras no exista package.json (repo recien creado) solo se validan los hooks.
       - name: Detectar el monorepo
         id: monorepo
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ -f package.json ]; then
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+              echo "[ERROR] BASE_SHA no es un commit valido: '$BASE_SHA'."
+              exit 1
+            fi
+            if git cat-file -e "$BASE_SHA:package.json" 2>/dev/null; then
+              echo "app=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "app=false" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ -f package.json ]; then
             echo "app=true" >> "$GITHUB_OUTPUT"
           else
             echo "app=false" >> "$GITHUB_OUTPUT"
