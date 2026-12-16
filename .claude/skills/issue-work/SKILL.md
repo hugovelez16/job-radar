@@ -54,6 +54,7 @@ No autoriza: push a `main`, force-push, squash o rebase, tocar otras ramas o iss
 3. Comprueba que `git branch --show-current` es `<tipo>/<n>-...`. Si no, para.
 4. Si falta contexto o hay una regla ambigua: comenta la duda en la issue, quita la label `listo` (`gh issue edit <n> --remove-label listo`) y para.
 5. Si "Ficheros probables" incluye `.claude/**` o `.githooks/**`, para sin tocar nada: estan en `permissions.deny` y las cambia el usuario. Comentalo en la issue, quita `listo` y anade `bloqueada`.
+6. Marca la issue como en curso (si no lo esta): `gh issue edit <n> --repo hugovelez16/job-radar --add-label en-curso`. Ese es su estado en GitHub hasta que haya PR.
 
 ### 2. Plan
 
@@ -82,7 +83,7 @@ node --test tests/hooks/*.test.mjs   # solo si tocas .claude/hooks o .githooks
 ```
 
 - Comprueba cada criterio con su comando y guarda la salida resumida. Checkpoint: `wip(<ambito>): verificacion`.
-- Como maximo 3 vueltas de correccion. Si tras 3 sigue fallando, no hagas push: comenta en la issue que falla, anade la label `bloqueada` y para.
+- Como maximo 3 vueltas de correccion. Si tras 3 sigue fallando, no hagas push: comenta en la issue que falla, anade la label `bloqueada`, quita `en-curso` y para.
 
 ### 5. Revision
 
@@ -107,6 +108,8 @@ Lanza `code-reviewer` con el numero de la issue, la salida de `git diff origin/m
      --title "<tipo>(<ambito>): <descripcion>" --body-file <fichero>
    ```
 
+   Con el PR abierto, pasa la issue a revision: `gh issue edit <n> --repo hugovelez16/job-radar --remove-label en-curso --add-label en-revision`.
+
 5. **Checks.** `gh pr checks <pr> --watch`. Si alguno falla, diagnostica con `gh run view <id> --log-failed`, corrige, commit normal, push y vuelve a mirar. Cuenta como vuelta.
 6. **Sincronizacion y merge.** `main` exige rama al dia. Mira `gh pr view <pr> --json mergeable,mergeStateStatus`. Si es `DIRTY` o `BEHIND`: `git fetch origin && git merge origin/main`, nunca rebase ni force-push. Conflictos: en `CHANGELOG.md` conserva las dos partes en `[Unreleased]`; en `packages/db/drizzle/`, si `main` trae otra migracion, no edites la suya, regenera la tuya encima y comprueba que queda una sola cadena; en cualquier otro fichero, para y comenta en el PR. Repite la verificacion del paso 4, commit del merge, push normal y espera los checks. Solo con checks en verde y veredicto `APTO`:
 
@@ -116,7 +119,7 @@ Lanza `code-reviewer` con el numero de la issue, la salida de `git diff origin/m
    ```
 
    Desde un worktree, `--delete-branch` puede terminar con error porque no puede hacer checkout de `main` (lo ocupa el checkout principal) aunque el merge remoto se haya hecho. No te fies del codigo de salida: si `state` es `MERGED`, sigue con el paso 6.7; si no, comenta el error en el PR y para. Si no se cumplen las dos condiciones, comenta en el PR que falta y para. Si el PR toca el despliegue o los secretos de Komodo, no hagas merge: deja la decision al usuario.
-7. **Cierre.** Solo con `state` `MERGED` confirmado. Comprueba y cierra la issue si sigue abierta (`gh issue close <n> --repo hugovelez16/job-radar --comment "Hecho en #<pr>."`). Publica el informe del paso 7 como comentario firmado `[issue-work #<n>] informe`. El worktree lo borra el usuario (`git worktree remove`); no lo borres tu.
+7. **Cierre.** Solo con `state` `MERGED` confirmado. Comprueba y cierra la issue si sigue abierta (`gh issue close <n> --repo hugovelez16/job-radar --comment "Hecho en #<pr>."`) y quitale las labels de estado (`gh issue edit <n> --repo hugovelez16/job-radar --remove-label en-curso --remove-label en-revision`). Publica el informe del paso 7 como comentario firmado `[issue-work #<n>] informe`. El worktree lo borra el usuario (`git worktree remove`); no lo borres tu.
 
 ### 7. Informe
 

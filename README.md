@@ -4,7 +4,7 @@ Vigila ofertas de empleo, las puntua contra un perfil y avisa por Telegram. Herr
 
 ## Estado
 
-Base del proyecto: reglas para agentes, CI y despliegue. El codigo de la aplicacion se construye por issues (`docs/producto/backlog-inicial.md`).
+Base del proyecto: reglas para agentes, CI y despliegue. El codigo de la aplicacion se construye por issues: el backlog es la lista de issues abiertas de este repositorio.
 
 ## Documentacion
 

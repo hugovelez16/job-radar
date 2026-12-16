@@ -25,11 +25,11 @@ gh pr list --repo hugovelez16/job-radar --state open \
 git worktree list
 ```
 
-El estado se deduce (`docs/flujo/issues.md`): `listo` = "Listo para agente"; worktree en rama `<tipo>/<n>-...` o PR abierto = "En curso" / "En revision"; el resto de abiertas = Backlog. Presenta una tabla por estado y, dentro de cada uno, por prioridad:
+El estado sale de las labels (`docs/flujo/issues.md`): `listo` = "Listo para agente"; `en-curso` = "En curso"; `en-revision` = "En revision"; `bloqueada` = "Bloqueada"; el resto de abiertas = Backlog. Presenta una tabla por estado y, dentro de cada uno, por prioridad:
 
 | # | Titulo | Estado | Prioridad | Areas | Migracion |
 
-Senala issues sin `tipo/*` o sin `prioridad/*`, issues "En curso" sin actividad en 7 dias o sin worktree, worktrees sin issue asociada, issues "En revision" cuyo PR ya esta cerrado y posibles duplicados.
+Senala issues sin `tipo/*` o sin `prioridad/*`, issues `en-curso` sin actividad en 7 dias o sin worktree, worktrees sin issue asociada, issues `en-revision` cuyo PR ya esta cerrado o fusionado y posibles duplicados.
 
 ### 2. Triaje
 

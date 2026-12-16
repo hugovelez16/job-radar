@@ -18,4 +18,9 @@ job-radar avisa de ofertas de empleo que encajan con un perfil, sin automatizar 
 
 ## Fases
 
-Ver `docs/producto/backlog-inicial.md`.
+1. Avisos sin IA: base de datos, conectores de ATS, cron y resumen diario por Telegram.
+2. Puntuacion: filtro por reglas y puntuacion con Claude.
+3. Web: lista y detalle de ofertas, estados y exportacion.
+4. Descubrimiento de empresas a partir de ofertas.
+
+El detalle esta en las issues del repositorio.

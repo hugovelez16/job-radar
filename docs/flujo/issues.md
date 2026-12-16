@@ -1,17 +1,19 @@
 # Issues
 
-Toda tarea vive como issue en GitHub. No hay Project: el estado se deduce.
+Toda tarea vive como issue en GitHub y el backlog es la lista de issues abiertas: no hay copia en ficheros del repositorio. No hay Project: el estado lo marcan las labels.
 
 ## Estados
 
-| Estado | Como se reconoce |
-|---|---|
-| Backlog | Issue abierta sin la label `listo` |
-| Listo para agente | Issue abierta con la label `listo` |
-| En curso | Existe un worktree en la rama `<tipo>/<n>-...` |
-| En revision | Hay un PR abierto con `Closes #<n>` |
-| Hecha | Issue cerrada por el merge del PR |
-| Bloqueada | Label `bloqueada`; el motivo esta en un comentario |
+| Estado | Como se reconoce | Quien lo cambia |
+|---|---|---|
+| Backlog | Issue abierta sin ninguna label de estado | `issue-create` |
+| Listo para agente | Label `listo` | El usuario, con `issue-triage` |
+| En curso | Label `en-curso` | `issue-work` al empezar |
+| En revision | Label `en-revision` (hay un PR abierto con `Closes #<n>`) | `issue-work` al abrir el PR |
+| Hecha | Issue cerrada por el merge del PR | `issue-work` (quita las labels de estado) |
+| Bloqueada | Label `bloqueada`; el motivo esta en un comentario | `issue-work` o el usuario |
+
+Una issue lleva a la vez, como mucho, una de `listo`, `en-curso` y `en-revision`.
 
 ## Una issue esta lista cuando
 
@@ -25,7 +27,8 @@ Toda tarea vive como issue en GitHub. No hay Project: el estado se deduce.
 - `tipo/feat`, `tipo/fix`, `tipo/docs`, `tipo/chore`
 - `area/web`, `area/worker`, `area/db`, `area/infra`, `area/bot`, `area/scoring`
 - `prioridad/alta`, `prioridad/media`, `prioridad/baja`
-- `listo`, `bloqueada`, `migracion`, `modelo/opus`
+- Estado: `listo`, `en-curso`, `en-revision`, `bloqueada`
+- `migracion`, `modelo/opus`
 
 ## Plantillas
 
