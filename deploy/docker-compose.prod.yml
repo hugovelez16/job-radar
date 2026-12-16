@@ -1,0 +1,49 @@
+name: ${COMPOSE_PROJECT_NAME:-job-radar}
+
+# Stack de Komodo. Las imagenes las publica .github/workflows/deploy.yml.
+# La web no publica puertos al exterior: la expone el reverse proxy interno (ver docs/operaciones).
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-radar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-radar}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data:z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-radar} -d ${POSTGRES_DB:-radar}"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  web:
+    image: ${IMAGE_BASE:-ghcr.io/hugovelez16/job-radar}/web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-radar}
+      AUTH_SECRET: ${AUTH_SECRET:?define AUTH_SECRET}
+      OWNER_EMAIL: ${OWNER_EMAIL:?define OWNER_EMAIL}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+
+  worker:
+    image: ${IMAGE_BASE:-ghcr.io/hugovelez16/job-radar}/worker:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-radar}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?define TELEGRAM_BOT_TOKEN}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:?define TELEGRAM_CHAT_ID}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?define CLAUDE_CODE_OAUTH_TOKEN}
+      WEB_BASE_URL: ${WEB_BASE_URL:?define WEB_BASE_URL}
+      TZ: Europe/Madrid
+
+volumes:
+  postgres_data:

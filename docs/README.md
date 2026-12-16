@@ -1,0 +1,13 @@
+# Documentacion
+
+Que leer segun la tarea:
+
+| Tarea | Documento |
+|---|---|
+| Entender el proyecto | `docs/producto/vision.md` |
+| Stack, fuentes de ofertas, puntuacion con Claude | `docs/decisiones/ADR-0001-stack-y-arquitectura.md` |
+| Autonomia de agentes, merge y ramas | `docs/decisiones/ADR-0002-autonomia-agentes.md` |
+| Crear o preparar issues | `docs/flujo/issues.md` |
+| Siguiente trabajo previsto | `docs/producto/backlog-inicial.md` |
+| Configurar GitHub, Komodo, Telegram y el token de Claude | `docs/operaciones/configuracion-github.md` |
+| Lo que busca el usuario | `config/perfil.yaml` |

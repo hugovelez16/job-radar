@@ -1,0 +1,93 @@
+# Perfil de busqueda. Fuente unica de lo que busca el usuario (CLAUDE.md, Stack).
+# Lo lee el worker para filtrar y puntuar ofertas. Nada de datos personales aqui.
+# Resultado de la entrevista del 2026-12-16.
+
+version: 1
+
+candidato:
+  resumen: >
+    Ingenieria Informatica (UGR). Seis meses de practicas: backend Java con
+    Spring Boot (sin terminar), portal de ciclo de vida y aprovisionamiento de
+    POCs de Snowflake y dbt con Terraform, y despliegues CI/CD. Redes avanzadas
+    (routing, NAT, subnetting, firewalls, VLAN, VPN), Docker, Kubernetes
+    (aprendiendo), Linux, Proxmox, Python y TypeScript. Preparando AWS Solutions
+    Architect. Ingles B2.
+  disponibilidad: inmediata, jornada completa
+  idioma_trabajo: preferiblemente espanol; ingles diario aceptable
+
+ubicacion:
+  aceptadas:
+    - granada_presencial_o_hibrido
+    - remoto_espana
+    - remoto_fuera_de_espana
+  fuera_de_granada: solo si no es gran ciudad; con mudanza solo si el sueldo lo compensa
+  contratacion_remoto_extranjero:
+    - contrato_laboral_en_espana
+    - autonomo_facturando
+
+contrato:
+  aceptados: [indefinido, temporal_con_opcion_a_indefinido]
+  ultimo_recurso: [freelance]
+
+sueldo:
+  moneda: EUR
+  periodo: bruto_anual
+  minimo_orientativo: 20000
+  nota: >
+    Por debajo de 20.000 se valora solo en Granada o remoto. Con mudanza no.
+    Muchas ofertas no publican sueldo: la ausencia no descarta, solo resta
+    certeza.
+
+prioridad_principal: aprender   # aprender | sueldo | estabilidad | flexibilidad
+
+puestos:
+  prioritarios:
+    - DevOps
+    - Platform Engineer
+    - Cloud Engineer
+  aceptables:
+    - Network Engineer
+    - Administrador de sistemas
+    - Consultor Cloud
+    - SRE
+  baja_prioridad:
+    - Soporte tecnico N2 / N3 de infraestructura
+
+ambitos_que_suben_puntuacion:
+  - AWS y cloud
+  - Redes y ciberseguridad
+ambitos_neutros:
+  - Terraform
+  - Kubernetes
+  - CI/CD
+  - Datos (Snowflake, dbt, Databricks)
+  - IA y agentes
+
+descartes:
+  - Helpdesk de usuarios como tarea principal
+  - Mantener sistemas muy antiguos sin poder mejorarlos
+  - Desarrollo frontend a mano
+  - Equipo de desarrollo puro (backend solo si no es el centro del puesto)
+
+experiencia_pedida:
+  politica: no descartar por anos de experiencia
+  aviso_sobre_anos: 3   # por encima, marcar como senal debil, no descartar
+
+tipos_de_empresa:
+  preferidas: [consultora_o_servicios_it, banca_seguros_tech_corporativa, proveedor_cloud_msp_integrador_redes]
+  posibles: [startup]   # menos estabilidad, se valora
+
+empresas_semilla:
+  - Kyndryl
+  - BBVA
+  - Santander
+  - Mapfre
+  - Indra
+  - T-Systems
+  - Trevenque   # a confirmar que es la de Granada
+
+avisos:
+  frecuencia: resumen_diario
+  detalle_por_oferta: [puesto, empresa, ubicacion, sueldo_si_hay]
+  marcar_ofertas_muy_buenas: true
+  enlace_a_detalle: true   # enlace a la web interna con la oferta y su puntuacion

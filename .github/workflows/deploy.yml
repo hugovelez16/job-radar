@@ -1,0 +1,127 @@
+name: CD Build y Deploy (Komodo)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_BASE: ghcr.io/${{ github.repository }}
+
+jobs:
+  detectar:
+    name: Detectar imagenes a construir
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      web: ${{ steps.deteccion.outputs.web }}
+      worker: ${{ steps.deteccion.outputs.worker }}
+      etiqueta: ${{ steps.deteccion.outputs.etiqueta }}
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      # Cada imagen se construye solo si existe su Dockerfile. Etiqueta: SHA corto (CLAUDE.md regla 11).
+      - name: Detectar Dockerfiles y etiqueta
+        id: deteccion
+        run: |
+          [ -f apps/web/Dockerfile ] && echo "web=true" >> "$GITHUB_OUTPUT" || echo "web=false" >> "$GITHUB_OUTPUT"
+          [ -f apps/worker/Dockerfile ] && echo "worker=true" >> "$GITHUB_OUTPUT" || echo "worker=false" >> "$GITHUB_OUTPUT"
+          echo "etiqueta=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+  build-web:
+    name: Compilar y Publicar Web
+    needs: detectar
+    if: ${{ needs.detectar.outputs.web == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Iniciar sesion en GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compilar y publicar imagen web
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./apps/web/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_BASE }}/web:latest
+            ${{ env.IMAGE_BASE }}/web:${{ needs.detectar.outputs.etiqueta }}
+
+  build-worker:
+    name: Compilar y Publicar Worker
+    needs: detectar
+    if: ${{ needs.detectar.outputs.worker == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Iniciar sesion en GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compilar y publicar imagen worker
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./apps/worker/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_BASE }}/worker:latest
+            ${{ env.IMAGE_BASE }}/worker:${{ needs.detectar.outputs.etiqueta }}
+
+  deploy-komodo:
+    name: Desplegar en Komodo
+    needs: [detectar, build-web, build-worker]
+    # Corre si al menos una imagen se construyo y ninguna fallo.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.build-web.result == 'success' || needs.build-worker.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Disparar webhook de Komodo
+        env:
+          KOMODO_WEBHOOK: ${{ secrets.KOMODO_WEBHOOK }}
+          KOMODO_SECRET: ${{ secrets.KOMODO_SECRET }}
+        run: |
+          if [ -z "$KOMODO_WEBHOOK" ]; then
+            echo "Error: el secreto KOMODO_WEBHOOK no esta configurado en el repositorio." >&2
+            exit 1
+          fi
+
+          # Komodo valida la rama a partir de "ref"; sin ese campo descarta el webhook en silencio.
+          BODY="{\"ref\":\"${GITHUB_REF}\"}"
+          if [ -n "$KOMODO_SECRET" ]; then
+            SIGNATURE="sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$KOMODO_SECRET" | sed 's/^.* //')"
+            curl -f -s -X POST "$KOMODO_WEBHOOK" \
+              -H "Content-Type: application/json" \
+              -H "X-Hub-Signature-256: $SIGNATURE" \
+              -d "$BODY"
+          else
+            curl -f -s -X POST "$KOMODO_WEBHOOK" \
+              -H "Content-Type: application/json" \
+              -d "$BODY"
+          fi
+          echo "Despliegue en Komodo disparado."
