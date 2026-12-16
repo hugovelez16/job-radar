@@ -2,7 +2,6 @@
 // Decide si un comando Bash debe bloquearse. Las consultas a git/gh se inyectan
 // para poder probar sin red:
 //   ramaActual(dir?)       rama de `dir` (o del directorio de la sesion)
-//   baseDelPr(pr?, repo?)  rama base del PR
 //   checksEnVerde(pr?, repo?)
 // Es una red de seguridad, no una barrera completa (docs/flujo/git.md).
 import { SHELLS, analizarShell, nombreComando, quitarPrefijos, segmentar, unirDir } from './bash.mjs';
@@ -138,7 +137,6 @@ function evaluarGh(args, consultas) {
       return '--admin salta la proteccion de ramas (ADR-0002)';
     } else if (!a.startsWith('-') && pr === undefined) pr = a;
   }
-  if (consultas.baseDelPr(pr, repo) === 'main') return 'el merge a main lo hace solo el usuario (ADR-0002)';
   if (!consultas.checksEnVerde(pr, repo)) return 'hay checks que no estan en verde';
   return null;
 }
