@@ -62,29 +62,21 @@ jobs:
             node "$SCRIPT" --todo < /dev/null
           fi
 
+      # app=true si package.json esta en la base o en el head del PR; fuera de PR, si existe en el checkout.
       # Mientras no exista package.json (repo recien creado) solo se validan los hooks.
       - name: Detectar el monorepo
         id: monorepo
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SCRIPT: .github/scripts/detectar-monorepo.sh
+          DESTINO: ${{ runner.temp }}/detectar-monorepo-base.sh
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-              echo "[ERROR] BASE_SHA no es un commit valido: '$BASE_SHA'."
-              exit 1
-            fi
-            if git cat-file -e "$BASE_SHA:package.json" 2>/dev/null; then
-              echo "app=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "app=false" >> "$GITHUB_OUTPUT"
-            fi
-          elif [ -f package.json ]; then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "app=false" >> "$GITHUB_OUTPUT"
-          fi
+          # Igual que el paso de deteccion: el script se toma de la base del PR si existe alli.
+          RUTA="$(bash .github/scripts/elegir-script.sh)"
+          bash "$RUTA" >> "$GITHUB_OUTPUT"
 
   hooks:
     name: Hooks de agentes
