@@ -10,4 +10,9 @@ docs
 tests/hooks
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
+*.log
+.worktrees
