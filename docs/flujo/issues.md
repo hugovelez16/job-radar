@@ -1,19 +1,69 @@
 # Issues
 
-Toda tarea vive como issue en GitHub y el backlog es la lista de issues abiertas: no hay copia en ficheros del repositorio. No hay Project: el estado lo marcan las labels.
+Toda tarea vive como issue en GitHub y el backlog es la lista de issues abiertas: no hay copia en ficheros del repositorio. Sigue sin haber Project: el estado es el campo Status nativo de la propia issue. La unica excepcion es `bloqueada`, que es una label.
 
 ## Estados
 
-| Estado | Como se reconoce | Quien lo cambia |
-|---|---|---|
-| Backlog | Issue abierta sin ninguna label de estado | `issue-create` |
-| Listo para agente | Label `listo` | El usuario, con `issue-triage` |
-| En curso | Label `en-curso` | `issue-work` al empezar |
-| En revision | Label `en-revision` (hay un PR abierto con `Closes #<n>`) | `issue-work` al abrir el PR |
-| Hecha | Issue cerrada por el merge del PR | `issue-work` (quita las labels de estado) |
-| Bloqueada | Label `bloqueada`; el motivo esta en un comentario | `issue-work` o el usuario |
+| Estado | Status nativo | Como se reconoce | Quien lo cambia |
+|---|---|---|---|
+| Backlog | `Backlog` | Issue abierta nueva, sin estado fijado o con `Backlog` | `issue-create` |
+| Listo para agente | `Todo` | Status `Todo` | El usuario, con `issue-triage` |
+| En curso | `In progress` | Status `In progress` | `issue-work` al empezar |
+| En revision | `In review` | Status `In review` (hay un PR abierto con `Closes #<n>`) | `issue-work` al abrir el PR |
+| Hecha | `Done` | Issue cerrada por el merge del PR; `Closes #<n>` la pasa a `Done` sola | El merge del PR |
+| Bloqueada | (el que tuviera, normalmente `Backlog`) | Label `bloqueada`; el motivo esta en un comentario | `issue-work` o el usuario |
 
-Una issue lleva a la vez, como mucho, una de `listo`, `en-curso` y `en-revision`.
+Correspondencia con las labels que se usaban antes: sin `listo` = `Backlog`; `listo` = `Todo`; `en-curso` = `In progress`; `en-revision` = `In review`.
+
+## Status nativo
+
+El Status se lee y se escribe con GraphQL. La API esta en preview y exige la cabecera `GraphQL-Features: issue_status`. Los ids de estado no se fijan en codigo ni en skills: se consultan cada vez.
+
+Leer los ids de estado (nombres: Draft, Backlog, Todo, In progress, In review, Done, Not planned, Duplicate):
+
+```bash
+gh api graphql -H "GraphQL-Features: issue_status" -f query='
+query {
+  repository(owner: "hugovelez16", name: "job-radar") {
+    planningStatuses(first: 20) { nodes { id name } }
+  }
+}'
+```
+
+Leer el estado de una issue (`viewerCanSetStatus` indica si se puede escribir):
+
+```bash
+gh api graphql -H "GraphQL-Features: issue_status" -F number=<n> -f query='
+query($number: Int!) {
+  repository(owner: "hugovelez16", name: "job-radar") {
+    issue(number: $number) { id status { name } viewerCanSetStatus }
+  }
+}'
+```
+
+Escribir el estado. El id de la issue sale de `gh issue view <n> --repo hugovelez16/job-radar --json id --jq .id` y el del estado, de la primera consulta:
+
+```bash
+ISSUE_ID="$(gh issue view <n> --repo hugovelez16/job-radar --json id --jq .id)"
+STATUS_ID="$(gh api graphql -H "GraphQL-Features: issue_status" -f query='
+query { repository(owner: "hugovelez16", name: "job-radar") { planningStatuses(first: 20) { nodes { id name } } } }' \
+  --jq '.data.repository.planningStatuses.nodes[] | select(.name == "<estado>") | .id')"
+gh api graphql -H "GraphQL-Features: issue_status" -f issueId="$ISSUE_ID" -f statusId="$STATUS_ID" -f query='
+mutation($issueId: ID!, $statusId: ID!) {
+  setIssueStatus(input: { issueId: $issueId, statusId: $statusId }) {
+    issue { number status { name } }
+  }
+}'
+```
+
+`<estado>` es el nombre exacto (`Backlog`, `Todo`, `In progress`, `In review`).
+
+Si la mutacion falla, se avisa con `[WARNING]` y la issue no se queda sin estado:
+
+1. Lee el Status de la issue.
+2. Si esta sin estado o es distinto del esperado, reintenta una vez.
+3. Si sigue sin fijarse, deja el `[WARNING]` en el informe y sigue con el estado como estaba.
+4. Nunca se quita una label de estado ni se da por hecha una transicion antes de confirmar con la lectura que el Status nuevo esta puesto.
 
 ## Una issue esta lista cuando
 
@@ -27,7 +77,7 @@ Una issue lleva a la vez, como mucho, una de `listo`, `en-curso` y `en-revision`
 - `tipo/feat`, `tipo/fix`, `tipo/docs`, `tipo/chore`
 - `area/web`, `area/worker`, `area/db`, `area/infra`, `area/bot`, `area/scoring`
 - `prioridad/alta`, `prioridad/media`, `prioridad/baja`
-- Estado: `listo`, `en-curso`, `en-revision`, `bloqueada`
+- Estado por label: `bloqueada` (el resto de estados son el Status nativo)
 - `migracion`, `modelo/opus`
 
 ## Plantillas
@@ -36,4 +86,4 @@ Una issue lleva a la vez, como mucho, una de `listo`, `en-curso` y `en-revision`
 
 ## Limites
 
-Maximo 2 issues en curso, sin compartir ficheros y con una sola migracion Drizzle a la vez.
+Maximo 2 issues en curso (`In progress` mas `In review`), sin compartir ficheros y con una sola migracion Drizzle a la vez.
