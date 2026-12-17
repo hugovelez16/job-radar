@@ -5,6 +5,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 ## [Unreleased]
 
 ### Anadido
+- Conector de Greenhouse en `apps/worker`: tipo `OfertaNormalizada`, cliente HTTP con `User-Agent` identificable, timeout y hasta 3 reintentos con espera creciente, y error tipado `BoardNoEncontradoError` para boards inexistentes (404), con tests sobre respuestas grabadas sin acceso a red (#5)
 - Esquema Drizzle inicial en `packages/db` (`empresas`, `ofertas`, `puntuaciones`, `estados_oferta`, `ejecuciones`), migracion 0000 con nota de rollback, cliente `createDb` y `upsertOferta` idempotente, con tests contra PostgreSQL 16 (`TEST_DATABASE_URL`) (#3)
 - Dockerfiles multi-stage de `apps/web` y `apps/worker` (node 22, solo dependencias de produccion, usuario `node`) y `.dockerignore` reforzado para subdirectorios (#4)
 - Esqueleto del monorepo con npm workspaces (`apps/web`, `apps/worker`, `packages/db`): TypeScript estricto, ESLint, vitest, Next.js minimo y tests de humo, con los scripts raiz que usa el CI (#2)
