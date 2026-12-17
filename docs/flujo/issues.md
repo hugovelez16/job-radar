@@ -65,6 +65,32 @@ Si la mutacion falla, se avisa con `[WARNING]` y la issue no se queda sin estado
 3. Si sigue sin fijarse, deja el `[WARNING]` en el informe y sigue con el estado como estaba.
 4. Nunca se quita una label de estado ni se da por hecha una transicion antes de confirmar con la lectura que el Status nuevo esta puesto.
 
+## Lanzar el agente en el workspace de Orca
+
+Cada workspace de Orca tiene una sola pestana con el agente: se reutiliza el primer terminal que Orca abre al crear el worktree, no se abre una pestana nueva.
+
+Worktree nuevo, todo en un paso:
+
+```bash
+orca worktree create --name <n>-<descripcion> --branch <tipo>/<n>-<descripcion> \
+  --base-branch origin/main --no-parent --issue <n> --setup skip \
+  --agent claude --prompt '/issue-work <n>' --surface terminal --json
+```
+
+Worktree ya creado con un shell libre en su primer terminal: se escribe el comando en ese terminal. No se usa `orca agent launch`, que abre una pestana nueva.
+
+```bash
+orca terminal list --worktree path:<ruta> --json   # obtiene el handle del terminal
+orca terminal send --terminal <handle> --text 'claude "/issue-work <n>"' --enter
+```
+
+Comprobaciones:
+
+1. `ok: true` del lanzamiento no prueba que el agente arranque: solo dice que Orca acepto la orden. Se comprueba leyendo el terminal (`orca terminal read --terminal <handle>`) o, pasado un rato, que el Status de la issue es `In progress`.
+2. `orca terminal list --worktree path:<ruta> --json` debe devolver un solo terminal (`totalCount: 1`) con `agentIdentity` `claude`. Si hay dos, el agente se lanzo en una pestana nueva.
+
+Los terminales ya abiertos no se cierran y la eleccion Chat o CLI de Orca del usuario no se cambia: `--surface terminal` solo fija la superficie de ese lanzamiento.
+
 ## Una issue esta lista cuando
 
 1. Tiene un solo objetivo y produce un PR.
