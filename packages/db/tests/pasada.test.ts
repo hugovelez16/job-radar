@@ -1,0 +1,251 @@
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { crearRepositorioPasada } from "../src/queries/pasada";
+import { ejecuciones, estadosOferta, ofertas } from "../src/schema";
+import {
+  insertarEmpresa,
+  openTestDb,
+  truncateTables,
+  type Db,
+  type TestDb,
+} from "./helpers";
+
+// Instantes distintos y explicitos para no depender del reloj ni dormir.
+const PRIMERA_PASADA = new Date("2026-01-10T09:00:00Z");
+const SEGUNDA_PASADA = new Date("2026-02-15T09:00:00Z");
+const TERCERA_PASADA = new Date("2026-03-15T09:00:00Z");
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
+  let base: TestDb;
+  let db: Db;
+  let repo: ReturnType<typeof crearRepositorioPasada>;
+  let empresaId: number;
+
+  beforeAll(async () => {
+    base = await openTestDb();
+    db = base.db;
+  }, 60_000);
+
+  beforeEach(async () => {
+    await truncateTables(db);
+    repo = crearRepositorioPasada(db);
+    empresaId = await insertarEmpresa(db, {
+      nombre: "Acme",
+      estado: "aprobada",
+      ats: "greenhouse",
+      atsSlug: "acme",
+    });
+  });
+
+  afterAll(async () => {
+    await base.close();
+  });
+
+  function oferta(idExterno = "4455") {
+    return {
+      ats: "greenhouse",
+      atsSlug: "acme",
+      idExterno,
+      titulo: "Ingeniero backend",
+      texto: "Node.js y PostgreSQL",
+      ubicacion: "Madrid",
+      sueldo: null,
+      url: `https://example.com/ofertas/${idExterno}`,
+    };
+  }
+
+  async function leerOferta(idExterno: string) {
+    const [fila] = await db
+      .select()
+      .from(ofertas)
+      .where(and(eq(ofertas.ats, "greenhouse"), eq(ofertas.atsSlug, "acme"), eq(ofertas.idExterno, idExterno)));
+    if (!fila) {
+      throw new Error(`[ERROR] no existe la oferta ${idExterno}`);
+    }
+    return fila;
+  }
+
+  async function leerEstados(ofertaId: number) {
+    return db.select().from(estadosOferta).where(eq(estadosOferta.ofertaId, ofertaId));
+  }
+
+  describe("listarEmpresasAprobadas", () => {
+    it("devuelve solo las empresas en estado aprobada, ordenadas por id", async () => {
+      const segunda = await insertarEmpresa(db, { nombre: "Beta", estado: "aprobada", ats: "lever", atsSlug: "beta" });
+      await insertarEmpresa(db, { nombre: "Gamma", estado: "candidata", ats: "ashby", atsSlug: "gamma" });
+      await insertarEmpresa(db, { nombre: "Delta", estado: "descartada", ats: "workable", atsSlug: "delta" });
+
+      const aprobadas = await repo.listarEmpresasAprobadas();
+
+      expect(aprobadas.map((e) => e.id)).toEqual([empresaId, segunda]);
+      expect(aprobadas[0]).toMatchObject({ nombre: "Acme", ats: "greenhouse", atsSlug: "acme" });
+      expect(aprobadas[0]?.creadaEn).toBeInstanceOf(Date);
+    });
+
+    it("devuelve lista vacia si no hay empresas aprobadas", async () => {
+      await truncateTables(db);
+
+      await expect(repo.listarEmpresasAprobadas()).resolves.toEqual([]);
+    });
+  });
+
+  describe("guardarOferta", () => {
+    it("oferta nueva: devuelve creada=true y registra estado 'nueva'", async () => {
+      const resultado = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      expect(resultado).toEqual({ creada: true });
+      const fila = await leerOferta("4455");
+      const estados = await leerEstados(fila.id);
+      expect(estados).toHaveLength(1);
+      expect(estados[0]?.estado).toBe("nueva");
+    });
+
+    it("oferta repetida: devuelve creada=false y no duplica estados_oferta", async () => {
+      await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      const resultado = await repo.guardarOferta(empresaId, oferta(), SEGUNDA_PASADA);
+
+      expect(resultado).toEqual({ creada: false });
+      const fila = await leerOferta("4455");
+      await expect(leerEstados(fila.id)).resolves.toHaveLength(1);
+    });
+
+    it("oferta repetida sin estado (fallo previo): repone el estado 'nueva'", async () => {
+      await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      const fila = await leerOferta("4455");
+      await db.delete(estadosOferta).where(eq(estadosOferta.ofertaId, fila.id));
+
+      const resultado = await repo.guardarOferta(empresaId, oferta(), SEGUNDA_PASADA);
+
+      expect(resultado).toEqual({ creada: false });
+      const estados = await leerEstados(fila.id);
+      expect(estados).toHaveLength(1);
+      expect(estados[0]?.estado).toBe("nueva");
+    });
+
+    it("oferta repetida: conserva un estado modificado a mano y avanza ultimaVez", async () => {
+      await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      const antes = await leerOferta("4455");
+      await db
+        .update(estadosOferta)
+        .set({ estado: "interesa" })
+        .where(eq(estadosOferta.ofertaId, antes.id));
+
+      await repo.guardarOferta(empresaId, oferta(), SEGUNDA_PASADA);
+
+      const despues = await leerOferta("4455");
+      const estados = await leerEstados(antes.id);
+      expect(estados[0]?.estado).toBe("interesa");
+      expect(despues.ultimaVez.getTime()).toBe(SEGUNDA_PASADA.getTime());
+      expect(despues.primeraVez.getTime()).toBe(antes.primeraVez.getTime());
+    });
+
+    it("oferta que reaparece tras marcarDesaparecidas vuelve a desaparecida=false", async () => {
+      await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.marcarDesaparecidas(empresaId, SEGUNDA_PASADA);
+      const desaparecida = await leerOferta("4455");
+      expect(desaparecida.desaparecida).toBe(true);
+
+      await repo.guardarOferta(empresaId, oferta(), TERCERA_PASADA);
+
+      const fila = await leerOferta("4455");
+      expect(fila.desaparecida).toBe(false);
+      expect(fila.ultimaVez.getTime()).toBe(TERCERA_PASADA.getTime());
+    });
+  });
+
+  describe("marcarDesaparecidas", () => {
+    it("marca solo las ofertas no vistas en la pasada, sin borrar filas ni tocar otra empresa", async () => {
+      const otraEmpresaId = await insertarEmpresa(db, {
+        nombre: "Beta",
+        estado: "aprobada",
+        ats: "lever",
+        atsSlug: "beta",
+      });
+      await repo.guardarOferta(empresaId, oferta("1001"), SEGUNDA_PASADA);
+      await repo.guardarOferta(empresaId, oferta("1002"), PRIMERA_PASADA);
+      await repo.guardarOferta(otraEmpresaId, { ...oferta("2001"), ats: "lever", atsSlug: "beta" }, PRIMERA_PASADA);
+
+      const marcadas = await repo.marcarDesaparecidas(empresaId, SEGUNDA_PASADA);
+
+      expect(marcadas).toBe(1);
+      expect((await leerOferta("1001")).desaparecida).toBe(false);
+      expect((await leerOferta("1002")).desaparecida).toBe(true);
+      const filas = await db.select().from(ofertas).where(eq(ofertas.empresaId, empresaId));
+      expect(filas).toHaveLength(2);
+      const deOtra = await db.select().from(ofertas).where(eq(ofertas.empresaId, otraEmpresaId));
+      expect(deOtra[0]?.desaparecida).toBe(false);
+    });
+
+    it("una segunda llamada con la misma pasada no vuelve a contar ofertas ya desaparecidas", async () => {
+      await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.marcarDesaparecidas(empresaId, SEGUNDA_PASADA);
+
+      await expect(repo.marcarDesaparecidas(empresaId, SEGUNDA_PASADA)).resolves.toBe(0);
+    });
+
+    it("devuelve 0 si la empresa no tiene ofertas", async () => {
+      await expect(repo.marcarDesaparecidas(empresaId, SEGUNDA_PASADA)).resolves.toBe(0);
+    });
+  });
+
+  describe("ultimaVistaOferta", () => {
+    it("devuelve null si la empresa no tiene ofertas", async () => {
+      await expect(repo.ultimaVistaOferta(empresaId)).resolves.toBeNull();
+    });
+
+    it("devuelve el maximo de ultimaVez entre todas las ofertas", async () => {
+      await repo.guardarOferta(empresaId, oferta("1001"), PRIMERA_PASADA);
+      await repo.guardarOferta(empresaId, oferta("1002"), SEGUNDA_PASADA);
+
+      const ultima = await repo.ultimaVistaOferta(empresaId);
+
+      expect(ultima?.getTime()).toBe(SEGUNDA_PASADA.getTime());
+    });
+
+    it("incluye las ofertas ya marcadas como desaparecidas", async () => {
+      await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.marcarDesaparecidas(empresaId, SEGUNDA_PASADA);
+
+      const ultima = await repo.ultimaVistaOferta(empresaId);
+
+      expect((await leerOferta("4455")).desaparecida).toBe(true);
+      expect(ultima?.getTime()).toBe(PRIMERA_PASADA.getTime());
+    });
+  });
+
+  describe("ejecuciones", () => {
+    it("iniciarEjecucion crea la fila con fin, resultado null y errores vacios", async () => {
+      const id = await repo.iniciarEjecucion(PRIMERA_PASADA);
+
+      expect(id).toEqual(expect.any(Number));
+      const [fila] = await db.select().from(ejecuciones).where(eq(ejecuciones.id, id));
+      expect(fila?.inicio.getTime()).toBe(PRIMERA_PASADA.getTime());
+      expect(fila?.fin).toBeNull();
+      expect(fila?.resultado).toBeNull();
+      expect(fila?.errores).toEqual([]);
+    });
+
+    it("finalizarEjecucion persiste fin, resultado y errores", async () => {
+      const id = await repo.iniciarEjecucion(PRIMERA_PASADA);
+      const errores = [{ empresaId, mensaje: "HTTP 503 del ATS" }];
+
+      await repo.finalizarEjecucion(id, SEGUNDA_PASADA, "parcial", errores);
+
+      const [fila] = await db.select().from(ejecuciones).where(eq(ejecuciones.id, id));
+      expect(fila?.fin?.getTime()).toBe(SEGUNDA_PASADA.getTime());
+      expect(fila?.resultado).toBe("parcial");
+      expect(fila?.errores).toEqual(errores);
+    });
+
+    it("finalizarEjecucion con resultado 'ok' guarda errores vacios", async () => {
+      const id = await repo.iniciarEjecucion(PRIMERA_PASADA);
+
+      await repo.finalizarEjecucion(id, SEGUNDA_PASADA, "ok", []);
+
+      const [fila] = await db.select().from(ejecuciones).where(eq(ejecuciones.id, id));
+      expect(fila?.resultado).toBe("ok");
+      expect(fila?.errores).toEqual([]);
+    });
+  });
+});
