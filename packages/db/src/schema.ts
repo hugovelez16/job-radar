@@ -1,0 +1,122 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+} from "drizzle-orm/pg-core";
+
+export const estadoEmpresaEnum = pgEnum("estado_empresa", [
+  "candidata",
+  "aprobada",
+  "descartada",
+]);
+
+export const estadoOfertaEnum = pgEnum("estado_oferta", [
+  "nueva",
+  "interesa",
+  "aplicada",
+  "entrevista",
+  "descartada",
+]);
+
+export const resultadoEjecucionEnum = pgEnum("resultado_ejecucion", ["ok", "parcial", "error"]);
+
+// Error registrado durante una pasada del worker, asociado a una empresa.
+export interface ErrorEjecucion {
+  empresaId: number;
+  mensaje: string;
+}
+
+export const empresas = pgTable(
+  "empresas",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    nombre: text("nombre").notNull(),
+    estado: estadoEmpresaEnum("estado").notNull().default("candidata"),
+    ats: text("ats"),
+    atsSlug: text("ats_slug"),
+    urlEmpleo: text("url_empleo"),
+    creadaEn: timestamp("creada_en", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("empresas_ats_ats_slug_unico").on(t.ats, t.atsSlug)],
+);
+
+export const ofertas = pgTable(
+  "ofertas",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    empresaId: integer("empresa_id")
+      .notNull()
+      .references(() => empresas.id, { onDelete: "cascade" }),
+    ats: text("ats").notNull(),
+    atsSlug: text("ats_slug").notNull(),
+    idExterno: text("id_externo").notNull(),
+    titulo: text("titulo").notNull(),
+    texto: text("texto").notNull(),
+    ubicacion: text("ubicacion"),
+    sueldo: text("sueldo"),
+    url: text("url").notNull(),
+    primeraVez: timestamp("primera_vez", { withTimezone: true }).notNull().defaultNow(),
+    ultimaVez: timestamp("ultima_vez", { withTimezone: true }).notNull().defaultNow(),
+    desaparecida: boolean("desaparecida").notNull().default(false),
+  },
+  (t) => [
+    unique("ofertas_ats_ats_slug_id_externo_unico").on(t.ats, t.atsSlug, t.idExterno),
+    index("ofertas_empresa_id_idx").on(t.empresaId),
+  ],
+);
+
+export const puntuaciones = pgTable(
+  "puntuaciones",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    ofertaId: integer("oferta_id")
+      .notNull()
+      .references(() => ofertas.id, { onDelete: "cascade" }),
+    puntuacion: integer("puntuacion").notNull(),
+    motivo: text("motivo").notNull(),
+    modelo: text("modelo"),
+    creadaEn: timestamp("creada_en", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("puntuaciones_puntuacion_rango", sql`${t.puntuacion} BETWEEN 0 AND 100`),
+    index("puntuaciones_oferta_id_idx").on(t.ofertaId),
+  ],
+);
+
+export const estadosOferta = pgTable("estados_oferta", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  ofertaId: integer("oferta_id")
+    .notNull()
+    .unique("estados_oferta_oferta_id_unico")
+    .references(() => ofertas.id, { onDelete: "cascade" }),
+  estado: estadoOfertaEnum("estado").notNull().default("nueva"),
+  notas: text("notas"),
+  actualizadoEn: timestamp("actualizado_en", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const ejecuciones = pgTable("ejecuciones", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  inicio: timestamp("inicio", { withTimezone: true }).notNull().defaultNow(),
+  fin: timestamp("fin", { withTimezone: true }),
+  resultado: resultadoEjecucionEnum("resultado"),
+  errores: jsonb("errores").$type<ErrorEjecucion[]>().notNull().default([]),
+});
+
+export type Empresa = typeof empresas.$inferSelect;
+export type NuevaEmpresa = typeof empresas.$inferInsert;
+export type Oferta = typeof ofertas.$inferSelect;
+export type NuevaOferta = typeof ofertas.$inferInsert;
+export type Puntuacion = typeof puntuaciones.$inferSelect;
+export type NuevaPuntuacion = typeof puntuaciones.$inferInsert;
+export type EstadoOferta = typeof estadosOferta.$inferSelect;
+export type NuevoEstadoOferta = typeof estadosOferta.$inferInsert;
+export type Ejecucion = typeof ejecuciones.$inferSelect;
+export type NuevaEjecucion = typeof ejecuciones.$inferInsert;
