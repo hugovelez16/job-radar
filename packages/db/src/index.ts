@@ -1,5 +1,6 @@
 export const nombre = "db";
 
-export * from "./schema";
-export * from "./client";
-export * from "./queries/ofertas";
+export * from "./schema.js";
+export * from "./client.js";
+export * from "./queries/ofertas.js";
+export * from "./queries/pasada.js";

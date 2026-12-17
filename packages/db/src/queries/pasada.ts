@@ -1,0 +1,122 @@
+import { and, asc, eq, lt, sql } from "drizzle-orm";
+import type { Db } from "../client.js";
+import {
+  empresas,
+  estadosOferta,
+  ejecuciones,
+  ofertas,
+  resultadoEjecucionEnum,
+  type ErrorEjecucion,
+} from "../schema.js";
+import { upsertOferta, type EntradaOferta } from "./ofertas.js";
+
+export type ResultadoEjecucion = (typeof resultadoEjecucionEnum.enumValues)[number];
+
+export type OfertaPasada = Omit<EntradaOferta, "empresaId" | "visto">;
+
+export interface EmpresaAprobada {
+  id: number;
+  nombre: string;
+  ats: string | null;
+  atsSlug: string | null;
+  creadaEn: Date;
+}
+
+export interface ResultadoGuardarOferta {
+  // true si la oferta es nueva en esta pasada, false si ya existia.
+  creada: boolean;
+}
+
+// Repositorio de las consultas que usa una pasada del worker.
+export function crearRepositorioPasada(db: Db) {
+  return {
+    // Empresas con estado 'aprobada', en orden de id.
+    async listarEmpresasAprobadas(): Promise<EmpresaAprobada[]> {
+      return db
+        .select({
+          id: empresas.id,
+          nombre: empresas.nombre,
+          ats: empresas.ats,
+          atsSlug: empresas.atsSlug,
+          creadaEn: empresas.creadaEn,
+        })
+        .from(empresas)
+        .where(eq(empresas.estado, "aprobada"))
+        .orderBy(asc(empresas.id));
+    },
+
+    // Inserta o actualiza la oferta y garantiza que tenga su estado inicial 'nueva'.
+    // Un estado ya existente (p. ej. modificado a mano) no se toca.
+    async guardarOferta(
+      empresaId: number,
+      oferta: OfertaPasada,
+      visto: Date,
+    ): Promise<ResultadoGuardarOferta> {
+      const { id, creada } = await upsertOferta(db, { ...oferta, empresaId, visto });
+
+      // Se intenta siempre: si un fallo anterior dejo la oferta sin estado, la pasada
+      // siguiente lo repara. Una fila existente no se modifica.
+      await db
+        .insert(estadosOferta)
+        .values({ ofertaId: id, estado: "nueva" })
+        .onConflictDoNothing();
+
+      return { creada };
+    },
+
+    // Marca como desaparecidas las ofertas de la empresa no vistas desde la pasada indicada.
+    // Devuelve el numero de ofertas marcadas en esta llamada.
+    async marcarDesaparecidas(empresaId: number, visto: Date): Promise<number> {
+      const filas = await db
+        .update(ofertas)
+        .set({ desaparecida: true })
+        .where(
+          and(
+            eq(ofertas.empresaId, empresaId),
+            lt(ofertas.ultimaVez, visto),
+            eq(ofertas.desaparecida, false),
+          ),
+        )
+        .returning({ id: ofertas.id });
+
+      return filas.length;
+    },
+
+    // Instante de la ultima vez que se vio alguna oferta de la empresa, o null si no tiene ofertas.
+    async ultimaVistaOferta(empresaId: number): Promise<Date | null> {
+      const [fila] = await db
+        .select({
+          ultima: sql<Date | null>`max(${ofertas.ultimaVez})`.mapWith((valor: unknown) =>
+            valor === null || valor === undefined ? null : new Date(valor as string | Date),
+          ),
+        })
+        .from(ofertas)
+        .where(eq(ofertas.empresaId, empresaId));
+
+      return fila?.ultima ?? null;
+    },
+
+    // Crea el registro de una ejecucion de pasada y devuelve su id.
+    async iniciarEjecucion(inicio: Date): Promise<number> {
+      const [fila] = await db
+        .insert(ejecuciones)
+        .values({ inicio })
+        .returning({ id: ejecuciones.id });
+
+      if (!fila) {
+        throw new Error("[ERROR] iniciarEjecucion no devolvio ninguna fila");
+      }
+      return fila.id;
+    },
+
+    // Cierra una ejecucion con su instante de fin, resultado y errores por empresa.
+    async finalizarEjecucion(
+      id: number,
+      fin: Date,
+      resultado: ResultadoEjecucion,
+      errores: ErrorEjecucion[],
+    ): Promise<void> {
+      await db.update(ejecuciones).set({ fin, resultado, errores }).where(eq(ejecuciones.id, id));
+    },
+  };
+}

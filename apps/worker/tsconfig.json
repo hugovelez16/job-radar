@@ -1,7 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@job-radar/db": ["../../packages/db/src/index.ts"]
+    }
   },
   "include": ["src"]
 }

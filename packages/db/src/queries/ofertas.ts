@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
-import type { Db } from "../client";
-import { ofertas } from "../schema";
+import type { Db } from "../client.js";
+import { ofertas } from "../schema.js";
 
 export interface EntradaOferta {
   empresaId: number;
