@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// Ejecutable falso que imita la salida de `claude -p --output-format json`.
+// Solo para tests: no contacta con ningun servicio ni usa credenciales reales.
+//
+// Modo segun CLAUDE_FALSO_MODO: ok (def.), fuera_rango, sin_structured, no_json,
+// is_error, salida_1, lento.
+// Si CLAUDE_FALSO_REGISTRO existe, escribe en esa ruta { argv, stdin, envKeys }.
+
+import { writeFileSync } from "node:fs";
+
+const argv = process.argv.slice(2);
+const chunks = [];
+for await (const chunk of process.stdin) {
+  chunks.push(chunk);
+}
+const stdin = Buffer.concat(chunks).toString("utf8");
+
+const rutaRegistro = process.env.CLAUDE_FALSO_REGISTRO;
+if (rutaRegistro) {
+  writeFileSync(
+    rutaRegistro,
+    JSON.stringify({ argv, stdin, envKeys: Object.keys(process.env) }),
+    "utf8",
+  );
+}
+
+const modo = process.env.CLAUDE_FALSO_MODO ?? "ok";
+
+function responder(objeto) {
+  process.stdout.write(`${JSON.stringify(objeto)}\n`);
+  process.exit(0);
+}
+
+if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+  responder({ type: "result", is_error: true, result: "Not logged in" });
+}
+
+const resultadoOk = {
+  type: "result",
+  subtype: "success",
+  is_error: false,
+  result: "",
+  structured_output: {
+    puntuacion: 82,
+    motivos: ["Puesto DevOps", "Remoto en Espana"],
+  },
+};
+
+switch (modo) {
+  case "ok":
+    responder(resultadoOk);
+    break;
+  case "fuera_rango":
+    responder({
+      ...resultadoOk,
+      structured_output: { puntuacion: 150, motivos: ["Fuera de rango"] },
+    });
+    break;
+  case "sin_structured":
+    responder({ type: "result", subtype: "success", is_error: false, result: "" });
+    break;
+  case "no_json":
+    process.stdout.write("esto no es json\n");
+    process.exit(0);
+    break;
+  case "is_error":
+    responder({
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      result: "Credit balance is too low",
+    });
+    break;
+  case "salida_1":
+    process.stderr.write(
+      `Error de autenticacion con el token ${process.env.CLAUDE_CODE_OAUTH_TOKEN}\n`,
+    );
+    process.exit(1);
+    break;
+  case "lento":
+    setTimeout(() => responder(resultadoOk), 10_000);
+    break;
+  default:
+    process.stderr.write(`Modo desconocido: ${modo}\n`);
+    process.exit(2);
+}
