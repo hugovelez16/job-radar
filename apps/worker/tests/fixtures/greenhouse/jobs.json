@@ -1,0 +1,58 @@
+{
+  "jobs": [
+    {
+      "id": 4001,
+      "internal_job_id": 9001,
+      "title": "Ingeniero/a de backend",
+      "updated_at": "2026-03-12T10:00:00-04:00",
+      "first_published": "2026-03-10T09:00:00-04:00",
+      "requisition_id": "ACME-101",
+      "location": {
+        "name": "Madrid"
+      },
+      "absolute_url": "https://boards.greenhouse.io/acme-ejemplo/jobs/4001",
+      "content": "&lt;p&gt;Somos &lt;strong&gt;acme-ejemplo&lt;/strong&gt;, productos &amp;amp; servicios para pymes.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Python&lt;/li&gt;&lt;li&gt;SQL&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Trabajo h&amp;iacute;brido.&lt;/p&gt;",
+      "metadata": null,
+      "pay_input_ranges": [
+        {
+          "min_cents": 5000000,
+          "max_cents": 7000000,
+          "currency_type": "EUR",
+          "title": "Salario base",
+          "blurb": ""
+        }
+      ]
+    },
+    {
+      "id": 4002,
+      "internal_job_id": 9002,
+      "title": "Analista de datos",
+      "updated_at": "2026-03-11T08:30:00-04:00",
+      "first_published": "2026-03-11T08:30:00-04:00",
+      "requisition_id": "ACME-102",
+      "location": {
+        "name": "Remoto"
+      },
+      "absolute_url": "https://boards.greenhouse.io/acme-ejemplo/jobs/4002",
+      "content": "&lt;p&gt;Analisis de datos de producto.&lt;/p&gt;&lt;p&gt;Experiencia con dashboards.&lt;/p&gt;",
+      "metadata": null
+    },
+    {
+      "id": 4003,
+      "internal_job_id": 9003,
+      "title": "Responsable de operaciones",
+      "updated_at": "2026-03-13T12:00:00-04:00",
+      "requisition_id": "ACME-103",
+      "location": {
+        "name": "Barcelona"
+      },
+      "absolute_url": "https://boards.greenhouse.io/acme-ejemplo/jobs/4003",
+      "content": "&lt;p&gt;Coordinacion de equipos y procesos internos.&lt;/p&gt;",
+      "metadata": null,
+      "pay_input_ranges": []
+    }
+  ],
+  "meta": {
+    "total": 3
+  }
+}
