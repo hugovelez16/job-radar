@@ -5,6 +5,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 ## [Unreleased]
 
 ### Anadido
+- Cron de dos pasadas diarias en `apps/worker` (horas configurables con `JOB_RADAR_HORAS`, por defecto 08:00 y 20:00 en `Europe/Madrid`, maximo dos): recorre las empresas aprobadas con el conector de su ATS, deduplica con upsert (oferta nueva en estado `nueva`), marca como desaparecidas las ofertas que dejan de verse sin borrarlas, hace pausa entre empresas, aisla los fallos por empresa, registra cada ejecucion con sus errores y avisa cuando una empresa devuelve cero ofertas varios dias seguidos; repositorio `crearRepositorioPasada` en `packages/db`, sin migracion (#8)
 - Conector de Greenhouse en `apps/worker`: tipo `OfertaNormalizada`, cliente HTTP con `User-Agent` identificable, timeout y hasta 3 reintentos con espera creciente, y error tipado `BoardNoEncontradoError` para boards inexistentes (404), con tests sobre respuestas grabadas sin acceso a red (#5)
 - Detector de ATS por URL de empleo en `apps/worker` (`detectarAts`): una sola peticion con `User-Agent` identificable que busca enlaces, iframes y scripts de Greenhouse, Lever, Ashby, Workable, Recruitee, Personio y Workday y devuelve `{ ats, slug }` o `null`, con tests sobre HTML grabado y sin red (#7)
 - Esquema Drizzle inicial en `packages/db` (`empresas`, `ofertas`, `puntuaciones`, `estados_oferta`, `ejecuciones`), migracion 0000 con nota de rollback, cliente `createDb` y `upsertOferta` idempotente, con tests contra PostgreSQL 16 (`TEST_DATABASE_URL`) (#3)
