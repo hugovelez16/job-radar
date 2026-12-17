@@ -7,8 +7,9 @@ export class BoardNoEncontradoError extends Error {
   constructor(
     readonly slug: string,
     options?: { cause?: unknown },
+    ats = "Greenhouse",
   ) {
-    super(`Board de Greenhouse no encontrado: ${slug}`, options);
+    super(`Board de ${ats} no encontrado: ${slug}`, options);
     this.name = "BoardNoEncontradoError";
   }
 }
@@ -17,8 +18,9 @@ export class RespuestaInvalidaError extends Error {
   constructor(
     readonly slug: string,
     detalle: string,
+    ats = "Greenhouse",
   ) {
-    super(`Respuesta de Greenhouse no valida para ${slug}: ${detalle}`);
+    super(`Respuesta de ${ats} no valida para ${slug}: ${detalle}`);
     this.name = "RespuestaInvalidaError";
   }
 }
@@ -96,7 +98,7 @@ export function htmlATexto(html: string): string {
   return decodificarEntidades(sinEtiquetas).replace(/\s+/g, " ").trim();
 }
 
-function esRegistro(valor: unknown): valor is Record<string, unknown> {
+export function esRegistro(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === "object" && valor !== null && !Array.isArray(valor);
 }
 
@@ -115,7 +117,7 @@ function formatearSueldo(rangos: unknown): string | undefined {
   return `${min / 100}-${max / 100} ${moneda}`;
 }
 
-function parsearFecha(valor: unknown): Date | undefined {
+export function parsearFecha(valor: unknown): Date | undefined {
   if (typeof valor !== "string") {
     return undefined;
   }
