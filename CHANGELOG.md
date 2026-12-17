@@ -5,6 +5,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 ## [Unreleased]
 
 ### Anadido
+- Conectores de Lever y Ashby en `apps/worker` (`fetchLever`, `fetchAshby`): reutilizan el cliente HTTP y los errores tipados del conector de Greenhouse, y Ashby normaliza el sueldo (minimo, maximo, moneda y periodo) cuando la API lo publica, con tests sobre respuestas grabadas sin acceso a red (#6)
 - Conector de Greenhouse en `apps/worker`: tipo `OfertaNormalizada`, cliente HTTP con `User-Agent` identificable, timeout y hasta 3 reintentos con espera creciente, y error tipado `BoardNoEncontradoError` para boards inexistentes (404), con tests sobre respuestas grabadas sin acceso a red (#5)
 - Detector de ATS por URL de empleo en `apps/worker` (`detectarAts`): una sola peticion con `User-Agent` identificable que busca enlaces, iframes y scripts de Greenhouse, Lever, Ashby, Workable, Recruitee, Personio y Workday y devuelve `{ ats, slug }` o `null`, con tests sobre HTML grabado y sin red (#7)
 - Esquema Drizzle inicial en `packages/db` (`empresas`, `ofertas`, `puntuaciones`, `estados_oferta`, `ejecuciones`), migracion 0000 con nota de rollback, cliente `createDb` y `upsertOferta` idempotente, con tests contra PostgreSQL 16 (`TEST_DATABASE_URL`) (#3)
