@@ -9,6 +9,12 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "npm run build -w @job-radar/db && tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@job-radar/db": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0"
   }
 }
