@@ -3,10 +3,13 @@ import { ejecutarPasada } from "../src/run.js";
 import type {
   Conector,
   DependenciasPasada,
+  DependenciasPuntuacion,
   EmpresaAprobada,
   RepositorioPasada,
 } from "../src/run.js";
 import type { OfertaNormalizada } from "../src/connectors/types.js";
+import { TopeDiario, type ResultadoPuntuacion } from "../src/scoring/claude.js";
+import type { Perfil } from "../src/scoring/perfil.js";
 
 const INICIO = new Date("2026-06-01T10:00:00Z");
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -40,9 +43,14 @@ function repositorioFalso(
   empresas: EmpresaAprobada[],
   overrides: Partial<RepositorioPasada> = {},
 ): RepositorioPasada {
+  let ultimoId = 0;
   return {
     listarEmpresasAprobadas: vi.fn(async () => empresas),
-    guardarOferta: vi.fn(async () => ({ creada: true })),
+    guardarOferta: vi.fn(async () => {
+      ultimoId += 1;
+      return { id: ultimoId, creada: true };
+    }),
+    guardarPuntuacion: vi.fn(async () => ({ creada: true })),
     marcarDesaparecidas: vi.fn(async () => 0),
     ultimaVistaOferta: vi.fn(async () => null as Date | null),
     iniciarEjecucion: vi.fn(async () => ID_EJECUCION),
@@ -58,6 +66,7 @@ function montar(
     repo?: Partial<RepositorioPasada>;
     pausaMs?: number;
     diasCeroOfertas?: number;
+    puntuacion?: DependenciasPuntuacion;
   } = {},
 ) {
   let actual = INICIO;
@@ -75,6 +84,7 @@ function montar(
   };
   if (opciones.pausaMs !== undefined) deps.pausaMs = opciones.pausaMs;
   if (opciones.diasCeroOfertas !== undefined) deps.diasCeroOfertas = opciones.diasCeroOfertas;
+  if (opciones.puntuacion !== undefined) deps.puntuacion = opciones.puntuacion;
   return { deps, repo, sleep, log, ejecutar: () => ejecutarPasada(deps) };
 }
 
@@ -145,8 +155,8 @@ describe("ejecutarPasada", () => {
       const repo = {
         guardarOferta: vi
           .fn<RepositorioPasada["guardarOferta"]>()
-          .mockResolvedValueOnce({ creada: true })
-          .mockResolvedValueOnce({ creada: false }),
+          .mockResolvedValueOnce({ id: 1, creada: true })
+          .mockResolvedValueOnce({ id: 2, creada: false }),
       };
       const { ejecutar } = montar({
         empresas: [empresa(1)],
@@ -164,8 +174,8 @@ describe("ejecutarPasada", () => {
       const repo = {
         guardarOferta: vi
           .fn<RepositorioPasada["guardarOferta"]>()
-          .mockResolvedValueOnce({ creada: true })
-          .mockResolvedValueOnce({ creada: false }),
+          .mockResolvedValueOnce({ id: 1, creada: true })
+          .mockResolvedValueOnce({ id: 1, creada: false }),
       };
       const { ejecutar } = montar({
         empresas: [empresa(1)],
@@ -574,6 +584,350 @@ describe("ejecutarPasada", () => {
       expect(repo.finalizarEjecucion).toHaveBeenCalledWith(ID_EJECUCION, INICIO, "error", [
         { empresaId: 0, mensaje: "BD no disponible" },
       ]);
+    });
+  });
+
+  describe("puntuacion de ofertas nuevas", () => {
+    const PERFIL: Perfil = {
+      version: 1,
+      ubicacion: { aceptadas: ["remoto_espana", "granada_presencial_o_hibrido"] },
+      sueldo: { moneda: "EUR", minimo_orientativo: 30000 },
+      descartes: ["Desarrollo frontend a mano"],
+      experiencia_pedida: { aviso_sobre_anos: 5 },
+    };
+
+    // Opciones nuevas en cada llamada; el modelo no se ejecuta porque puntuarLote va simulado.
+    function opcionesPrueba() {
+      return {
+        config: {
+          ejecutable: "no-usar",
+          modelo: "sonnet",
+          maxLlamadasDia: 10,
+          timeoutMs: 1000,
+          maxTurnos: 3,
+        },
+        tope: new TopeDiario(10),
+      };
+    }
+
+    // Oferta que pasa las reglas del perfil (remoto, backend, sin sueldo).
+    function ofertaPuntuable(idExterno: string, overrides: Partial<OfertaNormalizada> = {}) {
+      return oferta(idExterno, {
+        titulo: "Ingeniero/a de backend",
+        ubicacion: "Remoto",
+        ...overrides,
+      });
+    }
+
+    function puntuada(puntuacion: number, motivos: string[] = ["encaje con backend"]): ResultadoPuntuacion {
+      return { estado: "puntuada", puntuacion, motivos, modelo: "sonnet" };
+    }
+
+    function sinPuntuar(razon: "error_api" | "tope_diario", detalle: string): ResultadoPuntuacion {
+      return { estado: "sin_puntuar", razon, detalle };
+    }
+
+    // Simula puntuarLote devolviendo un resultado por oferta del lote, en el mismo orden.
+    function loteSimulado(resultado: (oferta: OfertaNormalizada) => ResultadoPuntuacion) {
+      return vi.fn(async (ofertas: OfertaNormalizada[]) => ofertas.map(resultado));
+    }
+
+    function dependencias(puntuarLote: DependenciasPuntuacion["puntuarLote"]): DependenciasPuntuacion {
+      return { perfil: PERFIL, opciones: opcionesPrueba(), puntuarLote };
+    }
+
+    it("sin dependencias de puntuacion no puntua: el resumen cuenta las nuevas como sin puntuar", async () => {
+      const conector = vi.fn<Conector>(async () => [ofertaPuntuable("1"), ofertaPuntuable("2")]);
+      const { ejecutar, repo } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+      });
+
+      const resumen = await ejecutar();
+
+      expect(repo.guardarPuntuacion).not.toHaveBeenCalled();
+      expect(resumen).toMatchObject({
+        ofertasNuevas: 2,
+        ofertasPuntuadas: 0,
+        ofertasDescartadas: 0,
+        ofertasSinPuntuar: 2,
+      });
+      expect(resumen.errores).toEqual([]);
+    });
+
+    it("llama a puntuarLote una sola vez con las nuevas, el perfil y las opciones", async () => {
+      const puntuarLote = loteSimulado(() => puntuada(80));
+      const deps = dependencias(puntuarLote);
+      const conector = vi.fn<Conector>(async () => [ofertaPuntuable("1"), ofertaPuntuable("2")]);
+      const { ejecutar } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+        puntuacion: deps,
+      });
+
+      await ejecutar();
+
+      expect(puntuarLote).toHaveBeenCalledTimes(1);
+      expect(puntuarLote).toHaveBeenCalledWith(
+        [ofertaPuntuable("1"), ofertaPuntuable("2")],
+        PERFIL,
+        deps.opciones,
+      );
+    });
+
+    it("solo puntua las ofertas que el repositorio marca como creadas", async () => {
+      const puntuarLote = loteSimulado(() => puntuada(70));
+      const conector = vi.fn<Conector>(async () => [ofertaPuntuable("1"), ofertaPuntuable("2")]);
+      const repo: Partial<RepositorioPasada> = {
+        guardarOferta: vi
+          .fn<RepositorioPasada["guardarOferta"]>()
+          .mockResolvedValueOnce({ id: 1, creada: true })
+          .mockResolvedValueOnce({ id: 2, creada: false }),
+      };
+      const { ejecutar } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+        repo,
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      const resumen = await ejecutar();
+
+      expect(puntuarLote).toHaveBeenCalledWith([ofertaPuntuable("1")], PERFIL, expect.anything());
+      expect(resumen.ofertasPuntuadas).toBe(1);
+    });
+
+    it("descarta con las reglas las ofertas que no encajan y no las pasa a puntuarLote", async () => {
+      const puntuarLote = loteSimulado(() => puntuada(70));
+      const conector = vi.fn<Conector>(async () => [
+        ofertaPuntuable("1"),
+        ofertaPuntuable("2", { titulo: "Desarrollador frontend" }),
+        ofertaPuntuable("3", { ubicacion: "Madrid" }),
+      ]);
+      const { ejecutar, repo } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      const resumen = await ejecutar();
+
+      expect(puntuarLote).toHaveBeenCalledWith([ofertaPuntuable("1")], PERFIL, expect.anything());
+      expect(resumen).toMatchObject({
+        ofertasPuntuadas: 1,
+        ofertasDescartadas: 2,
+        ofertasSinPuntuar: 0,
+      });
+      expect(repo.guardarPuntuacion).toHaveBeenCalledTimes(1);
+    });
+
+    it("no llama a puntuarLote si ninguna nueva pasa las reglas", async () => {
+      const puntuarLote = loteSimulado(() => puntuada(70));
+      const conector = vi.fn<Conector>(async () => [
+        ofertaPuntuable("1", { titulo: "Desarrollador frontend" }),
+      ]);
+      const { ejecutar } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      const resumen = await ejecutar();
+
+      expect(puntuarLote).not.toHaveBeenCalled();
+      expect(resumen.ofertasDescartadas).toBe(1);
+    });
+
+    // Supuesto: sin candidatas no se hace ninguna llamada al modelo. No esta en el contrato
+    // explicito, pero una llamada con lista vacia gastaria tope diario sin motivo.
+    it("no llama a puntuarLote cuando la pasada no trae ofertas nuevas", async () => {
+      const puntuarLote = loteSimulado(() => puntuada(70));
+      const { ejecutar } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: vi.fn<Conector>(async () => []) },
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      const resumen = await ejecutar();
+
+      expect(puntuarLote).not.toHaveBeenCalled();
+      expect(resumen).toMatchObject({ ofertasPuntuadas: 0, ofertasSinPuntuar: 0 });
+    });
+
+    it("guarda la puntuacion con el id devuelto por guardarOferta y los motivos unidos", async () => {
+      const puntuarLote = loteSimulado(() => puntuada(82, ["encaje con backend", "remoto"]));
+      const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+      const repo: Partial<RepositorioPasada> = {
+        guardarOferta: vi.fn(async () => ({ id: 101, creada: true })),
+      };
+      const { ejecutar, repo: repoMontado } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+        repo,
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      const resumen = await ejecutar();
+
+      expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(101, {
+        puntuacion: 82,
+        motivo: "encaje con backend; remoto",
+        modelo: "sonnet",
+      });
+      expect(resumen.ofertasPuntuadas).toBe(1);
+      expect(resumen.ofertasSinPuntuar).toBe(0);
+    });
+
+    it("un sin_puntuar de error_api suma a sinPuntuar, registra error con la empresa y no cambia el resultado", async () => {
+      const puntuarLote = loteSimulado(() => sinPuntuar("error_api", "HTTP 500"));
+      const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+      const repo: Partial<RepositorioPasada> = {
+        guardarOferta: vi.fn(async () => ({ id: 101, creada: true })),
+      };
+      const { ejecutar, repo: repoMontado } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+        repo,
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      const resumen = await ejecutar();
+
+      expect(repoMontado.guardarPuntuacion).not.toHaveBeenCalled();
+      expect(resumen.ofertasSinPuntuar).toBe(1);
+      expect(resumen.resultado).toBe("ok");
+      expect(resumen.errores).toEqual([
+        expect.objectContaining({
+          empresaId: 1,
+          mensaje: expect.stringMatching(/101|9001/),
+        }),
+      ]);
+      const mensaje = resumen.errores[0]?.mensaje ?? "";
+      expect(mensaje).toContain("error_api");
+      expect(mensaje).toContain("HTTP 500");
+    });
+
+    it("agrupa los sin_puntuar por tope_diario en una sola entrada con empresaId 0", async () => {
+      const puntuarLote = loteSimulado(() => sinPuntuar("tope_diario", "Tope diario alcanzado"));
+      const conector = vi.fn<Conector>(async (slug) => [
+        ofertaPuntuable(`${slug}-1`, { slug }),
+        ofertaPuntuable(`${slug}-2`, { slug }),
+      ]);
+      const { ejecutar } = montar({
+        empresas: [empresa(1, { atsSlug: "uno" }), empresa(2, { atsSlug: "dos" })],
+        conectores: { greenhouse: conector },
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      const resumen = await ejecutar();
+
+      expect(resumen.ofertasSinPuntuar).toBe(4);
+      expect(resumen.resultado).toBe("ok");
+      expect(resumen.errores).toEqual([
+        expect.objectContaining({
+          empresaId: 0,
+          mensaje: expect.stringMatching(/Tope diario.*4|4.*Tope diario/),
+        }),
+      ]);
+    });
+
+    it("si guardarPuntuacion lanza, esa oferta cuenta como sin puntuar y las demas se siguen guardando", async () => {
+      const puntuarLote = loteSimulado(() => puntuada(70));
+      const conector = vi.fn<Conector>(async () => [ofertaPuntuable("1"), ofertaPuntuable("2")]);
+      const repo: Partial<RepositorioPasada> = {
+        guardarPuntuacion: vi
+          .fn<RepositorioPasada["guardarPuntuacion"]>()
+          .mockRejectedValueOnce(new Error("BD caida"))
+          .mockResolvedValue({ creada: true }),
+      };
+      const { ejecutar, repo: repoMontado } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+        repo,
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      const resumen = await ejecutar();
+
+      expect(repoMontado.guardarPuntuacion).toHaveBeenCalledTimes(2);
+      expect(resumen.ofertasPuntuadas).toBe(1);
+      expect(resumen.ofertasSinPuntuar).toBe(1);
+      expect(resumen.errores).toEqual([
+        expect.objectContaining({
+          empresaId: 1,
+          mensaje: expect.stringContaining("BD caida"),
+        }),
+      ]);
+      expect(resumen.resultado).toBe("ok");
+    });
+
+    it("si puntuarLote lanza, las ofertas del lote cuentan como sin puntuar y la pasada termina normal", async () => {
+      const puntuarLote = vi.fn(async () => {
+        throw new Error("Lote caido");
+      });
+      const conector = vi.fn<Conector>(async () => [ofertaPuntuable("1"), ofertaPuntuable("2")]);
+      const { ejecutar, repo } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      const resumen = await ejecutar();
+
+      expect(resumen.ofertasSinPuntuar).toBe(2);
+      expect(resumen.ofertasPuntuadas).toBe(0);
+      expect(resumen.resultado).toBe("ok");
+      expect(resumen.errores.length).toBeGreaterThanOrEqual(1);
+      expect(repo.guardarPuntuacion).not.toHaveBeenCalled();
+      expect(repo.finalizarEjecucion).toHaveBeenCalledTimes(1);
+    });
+
+    it("la puntuacion ocurre antes de finalizarEjecucion", async () => {
+      const puntuarLote = loteSimulado(() => puntuada(70));
+      const conector = vi.fn<Conector>(async () => [ofertaPuntuable("1")]);
+      const { ejecutar, repo } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      await ejecutar();
+
+      const ordenFinal = vi.mocked(repo.finalizarEjecucion).mock.invocationCallOrder[0] ?? 0;
+      const ordenLote = puntuarLote.mock.invocationCallOrder[0] ?? 0;
+      const ordenGuardado = vi.mocked(repo.guardarPuntuacion).mock.invocationCallOrder[0] ?? 0;
+      expect(ordenLote).toBeGreaterThan(0);
+      expect(ordenLote).toBeLessThan(ordenFinal);
+      expect(ordenGuardado).toBeLessThan(ordenFinal);
+    });
+
+    it("en una segunda pasada con las mismas ofertas no llama a puntuarLote ni a guardarPuntuacion", async () => {
+      let vez = 0;
+      const puntuarLote = loteSimulado(() => puntuada(70));
+      const conector = vi.fn<Conector>(async () => [ofertaPuntuable("1")]);
+      const repo: Partial<RepositorioPasada> = {
+        guardarOferta: vi.fn(async () => {
+          vez += 1;
+          return { id: 1, creada: vez === 1 };
+        }),
+      };
+      const { ejecutar, repo: repoMontado } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+        repo,
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      await ejecutar();
+      const segunda = await ejecutar();
+
+      expect(puntuarLote).toHaveBeenCalledTimes(1);
+      expect(repoMontado.guardarPuntuacion).toHaveBeenCalledTimes(1);
+      expect(segunda).toMatchObject({
+        ofertasNuevas: 0,
+        ofertasPuntuadas: 0,
+        ofertasSinPuntuar: 0,
+      });
     });
   });
 });

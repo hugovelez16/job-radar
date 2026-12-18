@@ -1,4 +1,7 @@
 import type { OfertaNormalizada } from "./connectors/types.js";
+import { puntuarLote, type OpcionesPuntuacion, type ResultadoPuntuacion } from "./scoring/claude.js";
+import type { Perfil } from "./scoring/perfil.js";
+import { evaluarOferta } from "./scoring/reglas.js";
 
 const PAUSA_POR_DEFECTO_MS = 5000;
 const DIAS_CERO_OFERTAS_POR_DEFECTO = 3;
@@ -30,13 +33,20 @@ export interface ErrorEjecucion {
 
 export type ResultadoPasada = "ok" | "parcial" | "error";
 
+export interface PuntuacionAGuardar {
+  puntuacion: number;
+  motivo: string;
+  modelo: string;
+}
+
 export interface RepositorioPasada {
   listarEmpresasAprobadas(): Promise<EmpresaAprobada[]>;
   guardarOferta(
     empresaId: number,
     oferta: OfertaAGuardar,
     visto: Date,
-  ): Promise<{ creada: boolean }>;
+  ): Promise<{ id: number; creada: boolean }>;
+  guardarPuntuacion(ofertaId: number, puntuacion: PuntuacionAGuardar): Promise<{ creada: boolean }>;
   marcarDesaparecidas(empresaId: number, visto: Date): Promise<number>;
   ultimaVistaOferta(empresaId: number): Promise<Date | null>;
   iniciarEjecucion(inicio: Date): Promise<number>;
@@ -49,6 +59,19 @@ export interface RepositorioPasada {
 }
 
 export type Conector = (atsSlug: string) => Promise<OfertaNormalizada[]>;
+
+export type FuncionPuntuarLote = (
+  ofertas: OfertaNormalizada[],
+  perfil: Perfil,
+  opciones: OpcionesPuntuacion,
+) => Promise<ResultadoPuntuacion[]>;
+
+export interface DependenciasPuntuacion {
+  perfil: Perfil;
+  opciones: OpcionesPuntuacion;
+  // Por defecto, la puntuacion real con claude -p.
+  puntuarLote?: FuncionPuntuarLote;
+}
 
 export interface Logger {
   info(mensaje: string): void;
@@ -64,6 +87,8 @@ export interface DependenciasPasada {
   log?: Logger;
   pausaMs?: number;
   diasCeroOfertas?: number;
+  // Sin esta dependencia la pasada no puntua: las ofertas nuevas cuentan como sin puntuar.
+  puntuacion?: DependenciasPuntuacion;
 }
 
 export interface ResumenPasada {
@@ -72,7 +97,17 @@ export interface ResumenPasada {
   empresas: number;
   ofertasNuevas: number;
   ofertasDesaparecidas: number;
+  ofertasPuntuadas: number;
+  ofertasDescartadas: number;
+  ofertasSinPuntuar: number;
   errores: ErrorEjecucion[];
+}
+
+// Oferta nueva de esta pasada, pendiente de puntuar.
+interface CandidataPuntuar {
+  ofertaId: number;
+  empresaId: number;
+  oferta: OfertaNormalizada;
 }
 
 const logPorDefecto: Logger = {
@@ -109,6 +144,9 @@ function calcularResultado(fallos: number, totalEmpresas: number): ResultadoPasa
  * Ejecuta una pasada completa: lista las empresas aprobadas, consulta el conector
  * de cada ATS, guarda las ofertas y marca como desaparecidas las que ya no aparecen.
  * Un fallo en una empresa no detiene a las demas.
+ * Si se indica `puntuacion`, al terminar el bucle puntua las ofertas nuevas que pasan
+ * las reglas del perfil, en una sola llamada al lote. Los fallos de puntuacion se
+ * registran como errores, pero no cambian el resultado de la pasada.
  */
 export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenPasada> {
   const { repositorio: repo, conectores, sleep, ahora } = deps;
@@ -130,14 +168,24 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
   }
 
   const errores: ErrorEjecucion[] = [];
+  const candidatas: CandidataPuntuar[] = [];
   let fallos = 0;
   let ofertasNuevas = 0;
   let ofertasDesaparecidas = 0;
+  let ofertasPuntuadas = 0;
+  let ofertasDescartadas = 0;
+  let ofertasSinPuntuar = 0;
 
   function registrarFallo(empresaId: number, mensaje: string): void {
     fallos++;
     errores.push({ empresaId, mensaje });
     log.error(`[ERROR] Empresa ${empresaId}: ${mensaje}`);
+  }
+
+  // Un fallo de puntuacion no cuenta como fallo de la pasada.
+  function registrarErrorPuntuacion(empresaId: number, mensaje: string): void {
+    errores.push({ empresaId, mensaje });
+    log.error(`[ERROR] ${mensaje}`);
   }
 
   async function avisarSinOfertas(empresa: EmpresaAprobada): Promise<void> {
@@ -151,6 +199,101 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     // Un aviso no cuenta como fallo de la pasada.
     errores.push({ empresaId: empresa.id, mensaje });
     log.warn(`${mensaje} (empresa ${empresa.id})`);
+  }
+
+  // Puntua las candidatas: reglas, una sola llamada al lote y guardado por oferta.
+  async function puntuarCandidatas(): Promise<void> {
+    const dependencias = deps.puntuacion;
+    if (dependencias === undefined) {
+      ofertasSinPuntuar += candidatas.length;
+      return;
+    }
+
+    const { perfil, opciones } = dependencias;
+    const funcionLote = dependencias.puntuarLote ?? puntuarLote;
+
+    const pasan: CandidataPuntuar[] = [];
+    for (const candidata of candidatas) {
+      try {
+        const { decision } = evaluarOferta(candidata.oferta, perfil);
+        if (decision === "descartar") {
+          ofertasDescartadas++;
+        } else {
+          pasan.push(candidata);
+        }
+      } catch (error) {
+        ofertasSinPuntuar++;
+        registrarErrorPuntuacion(
+          candidata.empresaId,
+          `Oferta ${candidata.ofertaId} sin reglas evaluadas: ${mensajeDe(error)}`,
+        );
+      }
+    }
+
+    if (pasan.length === 0) {
+      return;
+    }
+
+    let resultados: ResultadoPuntuacion[];
+    try {
+      resultados = await funcionLote(
+        pasan.map((candidata) => candidata.oferta),
+        perfil,
+        opciones,
+      );
+    } catch (error) {
+      for (const candidata of pasan) {
+        ofertasSinPuntuar++;
+        registrarErrorPuntuacion(
+          candidata.empresaId,
+          `Oferta ${candidata.ofertaId} sin puntuar: ${mensajeDe(error)}`,
+        );
+      }
+      return;
+    }
+
+    let topeAlcanzado = 0;
+    for (const [indice, candidata] of pasan.entries()) {
+      const resultado = resultados[indice];
+      if (resultado === undefined) {
+        ofertasSinPuntuar++;
+        log.warn(`[WARNING] Oferta ${candidata.ofertaId} sin resultado de puntuacion`);
+        continue;
+      }
+
+      if (resultado.estado === "puntuada") {
+        try {
+          await repo.guardarPuntuacion(candidata.ofertaId, {
+            puntuacion: resultado.puntuacion,
+            motivo: resultado.motivos.join("; "),
+            modelo: resultado.modelo,
+          });
+          ofertasPuntuadas++;
+        } catch (error) {
+          ofertasSinPuntuar++;
+          registrarErrorPuntuacion(
+            candidata.empresaId,
+            `Oferta ${candidata.ofertaId} no se pudo guardar la puntuacion: ${mensajeDe(error)}`,
+          );
+        }
+        continue;
+      }
+
+      ofertasSinPuntuar++;
+      if (resultado.razon === "tope_diario") {
+        topeAlcanzado++;
+        continue;
+      }
+      const mensaje = `[WARNING] Oferta ${candidata.ofertaId} sin puntuar (${resultado.razon}): ${resultado.detalle}`;
+      errores.push({ empresaId: candidata.empresaId, mensaje });
+      log.warn(mensaje);
+    }
+
+    if (topeAlcanzado > 0) {
+      const mensaje = `[WARNING] Tope diario de claude -p alcanzado: ${topeAlcanzado} ofertas sin puntuar`;
+      errores.push({ empresaId: 0, mensaje });
+      log.warn(mensaje);
+    }
   }
 
   log.info(`[INFO] Pasada ${ejecucionId} iniciada: ${empresas.length} empresas`);
@@ -170,13 +313,15 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     try {
       const ofertas = await conector(atsSlug);
       for (const oferta of ofertas) {
-        const { creada } = await repo.guardarOferta(
+        const { id, creada } = await repo.guardarOferta(
           empresa.id,
           mapearOferta(ats, atsSlug, oferta),
           inicio,
         );
         if (creada) {
           ofertasNuevas++;
+          // Se anade antes de cualquier fallo posterior de la empresa: sigue siendo candidata.
+          candidatas.push({ ofertaId: id, empresaId: empresa.id, oferta });
         }
       }
       if (ofertas.length === 0) {
@@ -188,10 +333,12 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     }
   }
 
+  await puntuarCandidatas();
+
   const resultado = calcularResultado(fallos, empresas.length);
   await repo.finalizarEjecucion(ejecucionId, ahora(), resultado, errores);
   log.info(
-    `[INFO] Pasada ${ejecucionId} finalizada: ${resultado}, ${ofertasNuevas} nuevas, ${ofertasDesaparecidas} desaparecidas`,
+    `[INFO] Pasada ${ejecucionId} finalizada: ${resultado}, ${ofertasNuevas} nuevas, ${ofertasPuntuadas} puntuadas, ${ofertasDescartadas} descartadas, ${ofertasSinPuntuar} sin puntuar, ${ofertasDesaparecidas} desaparecidas`,
   );
 
   return {
@@ -200,6 +347,9 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     empresas: empresas.length,
     ofertasNuevas,
     ofertasDesaparecidas,
+    ofertasPuntuadas,
+    ofertasDescartadas,
+    ofertasSinPuntuar,
     errores,
   };
 }
