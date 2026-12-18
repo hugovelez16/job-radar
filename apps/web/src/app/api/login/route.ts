@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { origenDe } from "../../../lib/auth/origen";
 import { NOMBRE_COOKIE, obtenerAcceso } from "../../../lib/auth/acceso";
+import { urlDeRedireccion } from "../../../lib/redireccion";
 
 export const dynamic = "force-dynamic";
 
@@ -29,10 +30,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (esJson) {
       return NextResponse.json({ error: MENSAJE_FALLO }, { status: 401 });
     }
-    return NextResponse.redirect(new URL("/login?error=1", request.url), 303);
+    return NextResponse.redirect(urlDeRedireccion(request, "/login?error=1"), 303);
   }
 
-  const respuesta = NextResponse.redirect(new URL("/ofertas", request.url), 303);
+  const respuesta = NextResponse.redirect(urlDeRedireccion(request, "/ofertas"), 303);
   respuesta.cookies.set(NOMBRE_COOKIE, resultado.cookie, {
     httpOnly: true,
     secure: true,
