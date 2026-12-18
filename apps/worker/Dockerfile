@@ -23,6 +23,9 @@ COPY --chown=node:node packages/db/package.json packages/db/package.json
 RUN npm ci --omit=dev -w @job-radar/worker -w @job-radar/db && npm cache clean --force && chown -R node:node /app
 COPY --from=build --chown=node:node /app/apps/worker/dist apps/worker/dist
 COPY --from=build --chown=node:node /app/packages/db/dist packages/db/dist
+# SQL y journal de Drizzle para el servicio `migrate` del compose de produccion
+# (node packages/db/dist/migrar-cli.js). Ver docs/operaciones/migraciones.md.
+COPY --from=build --chown=node:node /app/packages/db/drizzle packages/db/drizzle
 COPY --from=build --chown=node:node /app/config config
 # El CLI se autentica con CLAUDE_CODE_OAUTH_TOKEN del entorno; no se usa --bare porque ignora ese token.
 RUN npm install -g @anthropic-ai/claude-code@2.1.351 && npm cache clean --force
