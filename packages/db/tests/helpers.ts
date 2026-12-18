@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import { createDb } from "../src/client";
-import { empresas, ofertas } from "../src/schema";
+import { empresas, ofertas, puntuaciones } from "../src/schema";
 
 export type Db = Awaited<ReturnType<typeof createDb>>["db"];
 
@@ -101,6 +101,20 @@ export async function insertarOferta(
     .returning({ id: ofertas.id });
   if (!fila) {
     throw new Error("[ERROR] insertarOferta no devolvio ninguna fila");
+  }
+  return fila.id;
+}
+
+export async function insertarPuntuacion(
+  db: Db,
+  datos: Partial<typeof puntuaciones.$inferInsert> & { ofertaId: number },
+): Promise<number> {
+  const [fila] = await db
+    .insert(puntuaciones)
+    .values({ puntuacion: 50, motivo: "Motivo de prueba", ...datos })
+    .returning({ id: puntuaciones.id });
+  if (!fila) {
+    throw new Error("[ERROR] insertarPuntuacion no devolvio ninguna fila");
   }
   return fila.id;
 }
