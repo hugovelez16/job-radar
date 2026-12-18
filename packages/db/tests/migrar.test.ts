@@ -1,0 +1,273 @@
+import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sql } from "drizzle-orm";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  CARPETA_MIGRACIONES,
+  ErrorMigracion,
+  aplicarMigraciones,
+  ejecutarCli,
+  ocultarSecretos,
+  registrarComoAplicadas,
+} from "../src/migrar";
+import { openTestDb, type TestDb } from "./helpers";
+
+const TABLAS_ESPERADAS = [
+  "ejecuciones",
+  "empresas",
+  "envios",
+  "estados_oferta",
+  "ofertas",
+  "puntuaciones",
+];
+
+const ETIQUETAS = ["0000_esquema_inicial", "0001_envios"];
+
+interface Salida {
+  log: (mensaje: string) => void;
+  error: (mensaje: string) => void;
+  lineas: string[];
+  errores: string[];
+}
+
+function crearSalida(): Salida {
+  const lineas: string[] = [];
+  const errores: string[] = [];
+  return {
+    lineas,
+    errores,
+    log: (mensaje) => lineas.push(mensaje),
+    error: (mensaje) => errores.push(mensaje),
+  };
+}
+
+describe("ocultarSecretos", () => {
+  it("sustituye la URL completa y la contrasena por ***", () => {
+    const clave = `c${Math.random().toString(36).slice(2)}`;
+    const url = `postgresql://radar:${clave}@postgres:5432/radar`;
+    const texto = `fallo con ${url} y con la clave ${clave} suelta`;
+
+    const resultado = ocultarSecretos(texto, url);
+
+    expect(resultado).not.toContain(url);
+    expect(resultado).not.toContain(clave);
+    expect(resultado).toContain("***");
+  });
+
+  it("no altera el texto si la URL no es valida", () => {
+    expect(ocultarSecretos("mensaje", "no-es-una-url")).toBe("mensaje");
+  });
+});
+
+describe("ejecutarCli sin base de datos", () => {
+  it("termina con codigo distinto de cero si falta DATABASE_URL", async () => {
+    const salida = crearSalida();
+
+    const codigo = await ejecutarCli([], {}, salida);
+
+    expect(codigo).not.toBe(0);
+    expect(salida.errores.join("\n")).toContain("[ERROR] DATABASE_URL no esta definida");
+  });
+
+  it("rechaza argumentos desconocidos", async () => {
+    const salida = crearSalida();
+
+    const codigo = await ejecutarCli(["--otra-cosa"], { DATABASE_URL: "postgresql://x@y/z" }, salida);
+
+    expect(codigo).not.toBe(0);
+    expect(salida.errores.join("\n")).toContain("[ERROR]");
+  });
+});
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("migrador de produccion", () => {
+  const url = process.env.TEST_DATABASE_URL ?? "";
+  let base: TestDb;
+
+  async function vaciarBase(): Promise<void> {
+    await base.db.execute(sql`DROP SCHEMA IF EXISTS drizzle CASCADE`);
+    await base.db.execute(sql`DROP SCHEMA IF EXISTS public CASCADE`);
+    await base.db.execute(sql`CREATE SCHEMA public`);
+  }
+
+  async function tablasPublicas(): Promise<string[]> {
+    const { rows } = await base.db.execute<{ table_name: string }>(sql`
+      SELECT table_name FROM information_schema.tables
+      WHERE table_schema = 'public' ORDER BY table_name
+    `);
+    return rows.map((fila) => fila.table_name);
+  }
+
+  async function registro(): Promise<{ hash: string; created_at: string }[]> {
+    const { rows } = await base.db.execute<{ hash: string; created_at: string }>(sql`
+      SELECT hash, created_at::text AS created_at
+      FROM drizzle.__drizzle_migrations ORDER BY created_at
+    `);
+    return rows;
+  }
+
+  // Simula al propietario aplicando el SQL de una migracion a mano con psql.
+  async function aplicarAMano(etiqueta: string): Promise<void> {
+    const contenido = await readFile(join(CARPETA_MIGRACIONES, `${etiqueta}.sql`), "utf8");
+    for (const sentencia of contenido.split("--> statement-breakpoint")) {
+      await base.db.execute(sql.raw(sentencia));
+    }
+  }
+
+  beforeAll(async () => {
+    base = await openTestDb();
+  }, 60_000);
+
+  afterAll(async () => {
+    await base.close();
+  });
+
+  beforeEach(async () => {
+    await vaciarBase();
+  });
+
+  it("aplica 0000 y 0001 en orden sobre una base vacia", async () => {
+    const resultado = await aplicarMigraciones(url);
+
+    expect(resultado.aplicadas).toEqual(ETIQUETAS);
+    expect(await tablasPublicas()).toEqual(TABLAS_ESPERADAS);
+
+    const esperadas = readMigrationFiles({ migrationsFolder: CARPETA_MIGRACIONES });
+    const filas = await registro();
+    expect(filas.map((fila) => fila.hash)).toEqual(esperadas.map((m) => m.hash));
+    expect(filas.map((fila) => Number(fila.created_at))).toEqual(
+      esperadas.map((m) => m.folderMillis),
+    );
+  });
+
+  it("es idempotente: la segunda ejecucion no aplica nada ni cambia el registro", async () => {
+    await aplicarMigraciones(url);
+    const registroAntes = await registro();
+
+    const segunda = await aplicarMigraciones(url);
+
+    expect(segunda.aplicadas).toEqual([]);
+    expect(await registro()).toEqual(registroAntes);
+    expect(await tablasPublicas()).toEqual(TABLAS_ESPERADAS);
+  });
+
+  it("dos ejecuciones simultaneas no repiten migraciones", async () => {
+    const [a, b] = await Promise.all([aplicarMigraciones(url), aplicarMigraciones(url)]);
+
+    expect([...a.aplicadas, ...b.aplicadas]).toEqual(ETIQUETAS);
+    expect(await registro()).toHaveLength(2);
+  });
+
+  it("la CLI informa y termina con 0 en ambas ejecuciones", async () => {
+    const primera = crearSalida();
+    expect(await ejecutarCli([], { DATABASE_URL: url }, primera)).toBe(0);
+    expect(primera.lineas.join("\n")).toContain("0001_envios");
+
+    const segunda = crearSalida();
+    expect(await ejecutarCli([], { DATABASE_URL: url }, segunda)).toBe(0);
+    expect(segunda.lineas.join("\n")).toContain("[INFO] no hay migraciones pendientes");
+    expect(segunda.errores).toEqual([]);
+  });
+
+  it("detecta un esquema aplicado a mano sin registro de Drizzle y no lo toca", async () => {
+    await aplicarAMano("0000_esquema_inicial");
+
+    const error = await aplicarMigraciones(url).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ErrorMigracion);
+    const mensaje = (error as Error).message;
+    expect(mensaje).toContain("__drizzle_migrations");
+    expect(mensaje).toContain("--registrar-hasta");
+    expect(mensaje).not.toContain(url);
+    expect(await tablasPublicas()).not.toContain("envios");
+
+    const salida = crearSalida();
+    expect(await ejecutarCli([], { DATABASE_URL: url }, salida)).not.toBe(0);
+    expect(salida.errores.join("\n")).toContain("[ERROR]");
+  });
+
+  it("registrarComoAplicadas alinea la base hecha a mano y despues solo se aplica 0001", async () => {
+    await aplicarAMano("0000_esquema_inicial");
+
+    const registradas = await registrarComoAplicadas(url, "0000_esquema_inicial");
+    expect(registradas).toEqual(["0000_esquema_inicial"]);
+
+    // Idempotente: repetirlo no duplica la fila.
+    expect(await registrarComoAplicadas(url, "0000_esquema_inicial")).toEqual([]);
+    expect(await registro()).toHaveLength(1);
+
+    const resultado = await aplicarMigraciones(url);
+    expect(resultado.aplicadas).toEqual(["0001_envios"]);
+    expect(await tablasPublicas()).toEqual(TABLAS_ESPERADAS);
+
+    const esperadas = readMigrationFiles({ migrationsFolder: CARPETA_MIGRACIONES });
+    expect((await registro()).map((fila) => fila.hash)).toEqual(esperadas.map((m) => m.hash));
+  });
+
+  it("la CLI acepta --registrar-hasta", async () => {
+    await aplicarAMano("0000_esquema_inicial");
+    const salida = crearSalida();
+
+    const codigo = await ejecutarCli(
+      ["--registrar-hasta", "0000_esquema_inicial"],
+      { DATABASE_URL: url },
+      salida,
+    );
+
+    expect(codigo).toBe(0);
+    expect(salida.lineas.join("\n")).toContain("0000_esquema_inicial");
+    expect(await registro()).toHaveLength(1);
+  });
+
+  it("registrarComoAplicadas rechaza una etiqueta que no existe", async () => {
+    await expect(registrarComoAplicadas(url, "9999_no_existe")).rejects.toBeInstanceOf(
+      ErrorMigracion,
+    );
+  });
+
+  describe("con una migracion que falla", () => {
+    let carpeta: string;
+
+    beforeAll(async () => {
+      carpeta = await mkdtemp(join(tmpdir(), "job-radar-migrar-"));
+      await mkdir(join(carpeta, "meta"));
+      await writeFile(
+        join(carpeta, "meta", "_journal.json"),
+        JSON.stringify({
+          version: "7",
+          dialect: "postgresql",
+          entries: [
+            { idx: 0, version: "7", when: 1, tag: "0000_rota", breakpoints: true },
+          ],
+        }),
+      );
+      await writeFile(
+        join(carpeta, "0000_rota.sql"),
+        'CREATE TABLE "tabla_parcial" ("id" integer);\n--> statement-breakpoint\nSELECT * FROM "tabla_inexistente";\n',
+      );
+    });
+
+    afterAll(async () => {
+      await rm(carpeta, { recursive: true, force: true });
+    });
+
+    it("termina con codigo distinto de cero, [ERROR] sin la URL y sin cambios a medias", async () => {
+      const salida = crearSalida();
+
+      const codigo = await ejecutarCli([], { DATABASE_URL: url }, salida, { carpeta });
+
+      expect(codigo).not.toBe(0);
+      const errores = salida.errores.join("\n");
+      expect(errores).toContain("[ERROR]");
+      expect(errores).toContain("tabla_inexistente");
+      expect(errores).not.toContain(url);
+      const clave = new URL(url).password;
+      if (clave) {
+        expect(errores).not.toContain(clave);
+      }
+      expect(await tablasPublicas()).not.toContain("tabla_parcial");
+      expect(await registro()).toEqual([]);
+    });
+  });
+});

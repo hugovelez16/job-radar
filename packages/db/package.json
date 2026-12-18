@@ -11,7 +11,8 @@
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "db:migrar": "node dist/migrar-cli.js"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
