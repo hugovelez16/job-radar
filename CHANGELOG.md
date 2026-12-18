@@ -23,6 +23,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 - Endurecimiento del despliegue y del CI: acciones fijadas a SHA, deploy solo desde `main`, webhook firmado obligatorio, CODEOWNERS y Dependabot (#1)
 
 ### Corregido
+- Conector de Lever: `sueldo` incluye el periodo (`<min>-<max> <MONEDA>/<ano|mes|dia|hora>`) a partir de `salaryRange.interval`, y no inventa uno si el valor es desconocido, para que un sueldo mensual no se evalue como anual; Greenhouse no expone periodo en `pay_input_ranges` segun su documentacion publica, y queda constancia en el conector, con tests sobre respuestas grabadas sin red (#48)
 - Hooks: se elimina la regla de `baseDelPr`, se evita el ReDoS en los globs de `bloquear-env` y `proteger-ramas` bloquea escrituras Bash a `.claude/` y `.githooks/` (#23)
 - Flujo de agentes: `issue-work` quita la label `listo` al empezar y al cerrar la issue, para que una issue cerrada no conserve labels de estado (#30)
 - CI: el job `QA` se ejecuta en el PR que introduce `package.json`; `app` es `true` si `package.json` esta en la base o en el head del PR, y un PR no puede desactivarlo borrandolo; la logica vive en `.github/scripts/detectar-monorepo.sh` con pruebas en `tests/ci/` (#35)
