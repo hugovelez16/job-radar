@@ -78,14 +78,22 @@ tipos_de_empresa:
   preferidas: [consultora_o_servicios_it, banca_seguros_tech_corporativa, proveedor_cloud_msp_integrador_redes]
   posibles: [startup]   # menos estabilidad, se valora
 
+# El worker las crea en `empresas` al arrancar (docs/operaciones/primer-arranque.md).
+# Nombre solo, o objeto con nombre, ats y ats_slug (juntos) y url_empleo opcional.
 empresas_semilla:
   - Kyndryl
   - BBVA
-  - Santander
+  - nombre: Santander   # Workday (docs/producto/ats-y-candidaturas.md)
+    ats: workday
+    ats_slug: santander.wd3/SantanderCareers
+    url_empleo: https://santander.wd3.myworkdayjobs.com/es/SantanderCareers
   - Mapfre
   - Indra
   - T-Systems
-  - Airbus   # Workday: ag.wd3/Airbus (conector de Workday, #18)
+  - nombre: Airbus   # Workday (conector de Workday, #18)
+    ats: workday
+    ats_slug: ag.wd3/Airbus
+    url_empleo: https://ag.wd3.myworkdayjobs.com/en-US/Airbus
   - Trevenque   # a confirmar que es la de Granada
 
 candidaturas:   # ADR-0004: envio por correo siempre uno a uno, con aprobacion en Telegram

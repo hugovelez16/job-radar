@@ -4,7 +4,7 @@
 export const HORAS_POR_DEFECTO: readonly string[] = ["08:00", "20:00"];
 export const ZONA_POR_DEFECTO = "Europe/Madrid";
 
-const MAX_PASADAS_DIA = 2;
+export const MAX_PASADAS_DIA = 2;
 // Limite de setTimeout en Node: 2^31-1 ms. Esperas mayores se reprograman por tramos.
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const HORA_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -127,6 +127,12 @@ function instanteLocal(
   const nominal = Date.UTC(anio, mes - 1, dia, hora, minuto);
   const primera = nominal - desfaseMs(nominal, zona);
   return nominal - desfaseMs(primera, zona);
+}
+
+/** Instante UTC de las 00:00 locales del dia al que pertenece `ahora` en la zona dada. */
+export function inicioDelDia(ahora: Date, zona: string = ZONA_POR_DEFECTO): Date {
+  const local = partesEnZona(ahora.getTime(), zona);
+  return new Date(instanteLocal(local.anio, local.mes, local.dia, 0, 0, zona));
 }
 
 function parsearHora(hora: string): { hh: number; mm: number } {
