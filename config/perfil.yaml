@@ -85,6 +85,7 @@ empresas_semilla:
   - Mapfre
   - Indra
   - T-Systems
+  - Airbus   # Workday: ag.wd3/Airbus (conector de Workday, #18)
   - Trevenque   # a confirmar que es la de Granada
 
 avisos:
