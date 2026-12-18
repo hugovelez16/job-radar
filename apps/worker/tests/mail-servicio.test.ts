@@ -36,7 +36,11 @@ import {
   crearTransporteSmtp,
   iniciarServicioCorreo,
 } from "../src/mail/index.js";
-import { iniciarSmtpFalso, type ServidorSmtpFalso } from "./helpers/smtp-falso.js";
+import {
+  crearTransporteSmtpPrueba,
+  iniciarSmtpFalso,
+  type ServidorSmtpFalso,
+} from "./helpers/smtp-falso.js";
 
 // Mismo bloqueo consultivo que packages/db/tests/helpers.ts y apps/worker/tests/tope.test.ts.
 const LOCK_KEY = 42_423_001;
@@ -237,7 +241,7 @@ describe("servicio de correo SMTP (con servidor simulado)", () => {
       config,
       repositorio: repo,
       limites: { maxEnviosDia: 10, pausaMinimaMinutos: 10 },
-      transporte: crearTransporteSmtp(config, { permitirSinTlsSoloPruebas: true }),
+      transporte: crearTransporteSmtpPrueba(config),
       ahora: () => ahora,
     });
 
@@ -289,7 +293,7 @@ describe("servicio de correo SMTP (con servidor simulado)", () => {
       config,
       repositorio: repo,
       limites: { maxEnviosDia: 1, pausaMinimaMinutos: 0 },
-      transporte: crearTransporteSmtp(config, { permitirSinTlsSoloPruebas: true }),
+      transporte: crearTransporteSmtpPrueba(config),
       ahora: () => reloj,
     });
 
@@ -346,7 +350,7 @@ describe("servicio de correo SMTP (con servidor simulado)", () => {
       config,
       repositorio: repo,
       limites: { maxEnviosDia: 10, pausaMinimaMinutos: 10 },
-      transporte: crearTransporteSmtp(config, { permitirSinTlsSoloPruebas: true }),
+      transporte: crearTransporteSmtpPrueba(config),
       ahora: () => reloj,
     });
 
@@ -402,7 +406,7 @@ describe("servicio de correo SMTP (con servidor simulado)", () => {
       config,
       repositorio: repo,
       limites: { maxEnviosDia: 10, pausaMinimaMinutos: 0 },
-      transporte: crearTransporteSmtp(config, { permitirSinTlsSoloPruebas: true }),
+      transporte: crearTransporteSmtpPrueba(config),
     });
 
     await servicio.enviar({
@@ -440,7 +444,7 @@ describe("servicio de correo SMTP (con servidor simulado)", () => {
       config,
       repositorio: repo,
       limites: { maxEnviosDia: 10, pausaMinimaMinutos: 0 },
-      transporte: crearTransporteSmtp(config, { permitirSinTlsSoloPruebas: true }),
+      transporte: crearTransporteSmtpPrueba(config),
     });
 
     let capturado: unknown;
@@ -477,7 +481,7 @@ describe("servicio de correo SMTP (con servidor simulado)", () => {
       config,
       repositorio: repo,
       limites: { maxEnviosDia: 10, pausaMinimaMinutos: 0 },
-      transporte: crearTransporteSmtp(config, { permitirSinTlsSoloPruebas: true }),
+      transporte: crearTransporteSmtpPrueba(config),
     });
 
     await expect(
@@ -506,7 +510,7 @@ describe("servicio de correo SMTP (con servidor simulado)", () => {
       config,
       repositorio: repo,
       limites: { maxEnviosDia: 10, pausaMinimaMinutos: 0 },
-      transporte: crearTransporteSmtp(config, { permitirSinTlsSoloPruebas: true }),
+      transporte: crearTransporteSmtpPrueba(config),
     });
 
     await expect(
@@ -534,7 +538,7 @@ describe("servicio de correo SMTP (con servidor simulado)", () => {
       config,
       repositorio: repo,
       limites: { maxEnviosDia: 10, pausaMinimaMinutos: 0 },
-      transporte: crearTransporteSmtp(config, { permitirSinTlsSoloPruebas: true }),
+      transporte: crearTransporteSmtpPrueba(config),
     });
 
     await expect(
@@ -554,22 +558,7 @@ describe("servicio de correo SMTP (con servidor simulado)", () => {
   });
 
   describe("endurecimiento TLS y arranque", () => {
-    it("rechaza permitirSinTlsSoloPruebas con un host no-loopback", () => {
-      const config: ConfigCorreo = {
-        host: "smtp.externo.invalid",
-        port: 587,
-        user: `u-${randomUUID()}@example.invalid`,
-        pass: randomBytes(16).toString("base64url"),
-        from: `f-${randomUUID()}@example.invalid`,
-        cvPath: "/tmp/cv.pdf",
-      };
-
-      expect(() => crearTransporteSmtp(config, { permitirSinTlsSoloPruebas: true })).toThrow(
-        /loopback/i,
-      );
-    });
-
-    it("sin permitirSinTlsSoloPruebas exige STARTTLS y no envia credenciales en claro", async () => {
+    it("crearTransporteSmtp exige STARTTLS y no envia credenciales en claro", async () => {
       const cv = crearCvTemporal();
       dirTemporal = cv.dir;
       const config = crearConfigPrueba(smtp.puerto(), cv.cvPath);
@@ -613,7 +602,9 @@ describe("servicio de correo SMTP (con servidor simulado)", () => {
           },
           repositorio: repo,
           limites: { maxEnviosDia: 10, pausaMinimaMinutos: 10 },
-          opcionesTransporte: { permitirSinTlsSoloPruebas: true },
+          transporte: crearTransporteSmtpPrueba(
+            crearConfigPrueba(smtp.puerto(), `/tmp/inexistente-${randomUUID()}.pdf`),
+          ),
         }),
       ).rejects.toThrow(/JOB_RADAR_CV_PATH/);
     });
@@ -709,7 +700,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("integracion servicioCorreo + Po
       },
       repositorio: crearRepositorioEnvios(db),
       limites: { maxEnviosDia: 10, pausaMinimaMinutos: 10 },
-      opcionesTransporte: { permitirSinTlsSoloPruebas: true },
+      transporte: crearTransporteSmtpPrueba(config),
     });
 
     const res = await servicio.enviar({
@@ -749,7 +740,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("integracion servicioCorreo + Po
       config,
       repositorio: crearRepositorioEnvios(db),
       limites: { maxEnviosDia: 1, pausaMinimaMinutos: 10 },
-      transporte: crearTransporteSmtp(config, { permitirSinTlsSoloPruebas: true }),
+      transporte: crearTransporteSmtpPrueba(config),
     });
 
     const resultados = await Promise.allSettled([
@@ -791,7 +782,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("integracion servicioCorreo + Po
       config,
       repositorio: crearRepositorioEnvios(db),
       limites: { maxEnviosDia: 10, pausaMinimaMinutos: 0 },
-      transporte: crearTransporteSmtp(config, { permitirSinTlsSoloPruebas: true }),
+      transporte: crearTransporteSmtpPrueba(config),
     });
 
     await expect(

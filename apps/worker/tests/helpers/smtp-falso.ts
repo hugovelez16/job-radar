@@ -1,4 +1,8 @@
 import { createServer, type Server, type Socket } from "node:net";
+import nodemailer from "nodemailer";
+import type { ConfigCorreo } from "../../src/mail/config.js";
+import { traducirErrorSmtp } from "../../src/mail/errores.js";
+import type { MensajeSmtp, TransporteSmtp } from "../../src/mail/transporte.js";
 
 export type ModoSmtpFalso =
   | { tipo: "ok" }
@@ -287,6 +291,51 @@ export async function iniciarSmtpFalso(
       await new Promise<void>((resolve) => {
         servidor.close(() => resolve());
       });
+    },
+  };
+}
+
+/**
+ * Transporte SMTP sin TLS exclusivo para tests contra el servidor simulado en loopback.
+ */
+export function crearTransporteSmtpPrueba(config: ConfigCorreo): TransporteSmtp {
+  const transporter = nodemailer.createTransport({
+    host: config.host,
+    port: config.port,
+    secure: false,
+    ignoreTLS: true,
+    disableFileAccess: true,
+    disableUrlAccess: true,
+    auth: {
+      user: config.user,
+      pass: config.pass,
+    },
+    logger: false,
+    debug: false,
+  });
+
+  return {
+    async enviar(mensaje: MensajeSmtp): Promise<void> {
+      try {
+        await transporter.sendMail({
+          from: mensaje.from,
+          to: mensaje.to,
+          subject: mensaje.subject,
+          text: mensaje.text,
+          attachments: [
+            {
+              filename: mensaje.adjuntoCv.nombre,
+              content: mensaje.adjuntoCv.contenido,
+              contentType: "application/pdf",
+            },
+          ],
+        });
+      } catch (error) {
+        throw traducirErrorSmtp(error, config);
+      }
+    },
+    cerrar(): void {
+      transporter.close();
     },
   };
 }

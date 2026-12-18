@@ -156,6 +156,33 @@ function leerTexto(valor: unknown): string {
   return typeof valor === "string" ? valor : "";
 }
 
+const CODIGOS_ERROR_TLS = new Set([
+  "ETLS",
+  "EPROTO",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "CERT_HAS_EXPIRED",
+  "CERT_NOT_YET_VALID",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "HOSTNAME_MISMATCH",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "CERT_UNTRUSTED",
+  "CERT_REVOKED",
+  "ERR_SSL_WRONG_VERSION_NUMBER",
+  "ERR_SSL_PROTOCOL_ERROR",
+]);
+
+function esErrorTls(code: string, command: string): boolean {
+  return (
+    CODIGOS_ERROR_TLS.has(code) ||
+    code.startsWith("ERR_TLS_") ||
+    code.startsWith("ERR_SSL_") ||
+    command === "STARTTLS"
+  );
+}
+
 /**
  * Traduce un error de transporte SMTP a un error tipado sin exponer credenciales ni
  * adjuntar `cause` crudo (nodemailer puede incluir host, usuario o payload AUTH).
@@ -214,13 +241,7 @@ export function traducirErrorSmtp(error: unknown, secretos: SecretosCorreo): Err
   }
 
   // 4. TLS
-  if (
-    code === "ETLS" ||
-    code === "ESOCKET" && textoBruto.includes("tls") ||
-    textoBruto.includes("starttls") ||
-    textoBruto.includes("certificate") ||
-    textoBruto.includes("tls")
-  ) {
+  if (esErrorTls(code, command)) {
     return new ErrorSmtp("tls", "Fallo al establecer sesion TLS con el servidor SMTP", responseCode);
   }
 

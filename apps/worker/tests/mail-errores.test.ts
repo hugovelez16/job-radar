@@ -123,4 +123,30 @@ describe("errores SMTP y saneamiento", () => {
     expect(traducido.codigo).toBe("conexion");
     afirmarSinSecretos(traducido, s);
   });
+
+  it.each([
+    { code: "ETLS" },
+    { code: "CERT_HAS_EXPIRED" },
+    { code: "DEPTH_ZERO_SELF_SIGNED_CERT" },
+    { code: "ERR_TLS_CERT_ALTNAME_INVALID" },
+    { command: "STARTTLS" },
+  ])("clasifica errores TLS concretos (%j)", (campos) => {
+    const s = crearSecretosPrueba();
+    const bruto = Object.assign(new Error(`Fallo TLS en ${s.host}`), campos);
+
+    const traducido = traducirErrorSmtp(bruto, s);
+
+    expect(traducido.codigo).toBe("tls");
+    afirmarSinSecretos(traducido, s);
+  });
+
+  it("no clasifica como TLS un error generico que solo menciona la palabra tls en el mensaje", () => {
+    const s = crearSecretosPrueba();
+    const bruto = new Error(`Error cualquiera mencionando tls en ${s.host}`);
+
+    const traducido = traducirErrorSmtp(bruto, s);
+
+    expect(traducido.codigo).toBe("desconocido");
+    afirmarSinSecretos(traducido, s);
+  });
 });

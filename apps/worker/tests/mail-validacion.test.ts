@@ -12,6 +12,9 @@ describe("validacion de correo", () => {
     expect(normalizarDestinatario("  RRHH.Equipo@Example.INVALID  ")).toBe(
       "rrhh.equipo@example.invalid",
     );
+    expect(normalizarDestinatario("User.Name+tag_1-2%ok@Example.INVALID")).toBe(
+      "user.name+tag_1-2%ok@example.invalid",
+    );
   });
 
   it.each([
@@ -25,6 +28,13 @@ describe("validacion de correo", () => {
     "a@example.invalid\r\nBcc: atacante@example.invalid",
     "a@example.invalid\n",
     "a\0@example.invalid",
+    "a:b@x.com",
+    'a"b@x.com',
+    "a(b)@x.com",
+    "a\\b@x.com",
+    ".inicio@x.com",
+    "fin.@x.com",
+    "dos..puntos@x.com",
   ])("rechaza destinatario no valido (%s)", (correo) => {
     expect(() => normalizarDestinatario(correo)).toThrow(ErrorValidacionCorreo);
   });

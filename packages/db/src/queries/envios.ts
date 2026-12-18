@@ -88,6 +88,16 @@ async function asegurarPendienteSinReserva(
  * Reserva de forma atomica un envio si no existe duplicado ni envio en curso y se cumplen
  * el tope diario (dia UTC) y la pausa minima entre envios. Si se supera el tope o la pausa,
  * persiste o mantiene la fila en estado `pendiente` para que no se pierda.
+ *
+ * Notas operativas (decision consciente):
+ * - Un envio en estado `fallido` cuenta como duplicado y no se reintenta automaticamente
+ *   para conservar el registro del fallo y evitar reenvios sin revision previa.
+ * - Si el proceso muere durante la llamada SMTP dejando una fila `pendiente` con
+ *   `reservado_en IS NOT NULL`, la reserva queda huerfana y requiere limpieza manual:
+ *     SELECT id, oferta_id, empresa_id, destinatario, reservado_en
+ *       FROM envios WHERE estado = 'pendiente' AND reservado_en IS NOT NULL;
+ *     UPDATE envios SET reservado_en = NULL
+ *       WHERE id = <id> AND estado = 'pendiente' AND reservado_en IS NOT NULL;
  */
 export async function reservarEnvio(
   db: Db,

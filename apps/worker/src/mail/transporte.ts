@@ -10,42 +10,21 @@ export interface MensajeSmtp {
   adjuntoCv: ArchivoCv;
 }
 
-export interface OpcionesTransporteSmtp {
-  /**
-   * Solo para tests contra un servidor SMTP simulado en loopback (`127.0.0.1`, `::1` o `localhost`).
-   * Rechaza cualquier otro host.
-   */
-  permitirSinTlsSoloPruebas?: boolean;
-}
-
 export interface TransporteSmtp {
   enviar(mensaje: MensajeSmtp): Promise<void>;
   cerrar(): void;
 }
 
-const HOSTS_LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
-
 /**
  * Crea un transporte SMTP de solo envio con nodemailer.
- * En produccion exige TLS (puerto 465 con TLS directo o STARTTLS obligatorio en otros puertos).
+ * Exige TLS siempre (puerto 465 con TLS directo o STARTTLS obligatorio en otros puertos).
  */
-export function crearTransporteSmtp(
-  config: ConfigCorreo,
-  opciones: OpcionesTransporteSmtp = {},
-): TransporteSmtp {
-  const sinTls = opciones.permitirSinTlsSoloPruebas === true;
-  if (sinTls && !HOSTS_LOOPBACK.has(config.host)) {
-    throw new Error(
-      "[ERROR] permitirSinTlsSoloPruebas solo se permite con un host loopback en tests",
-    );
-  }
-
+export function crearTransporteSmtp(config: ConfigCorreo): TransporteSmtp {
   const transporter = nodemailer.createTransport({
     host: config.host,
     port: config.port,
-    secure: sinTls ? false : config.port === 465,
-    requireTLS: !sinTls && config.port !== 465,
-    ignoreTLS: sinTls,
+    secure: config.port === 465,
+    requireTLS: config.port !== 465,
     auth: {
       user: config.user,
       pass: config.pass,
@@ -54,6 +33,8 @@ export function crearTransporteSmtp(
       minVersion: "TLSv1.2",
       rejectUnauthorized: true,
     },
+    disableFileAccess: true,
+    disableUrlAccess: true,
     logger: false,
     debug: false,
     connectionTimeout: 10_000,

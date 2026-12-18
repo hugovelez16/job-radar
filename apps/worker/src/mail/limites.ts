@@ -10,7 +10,7 @@ export interface LimitesCandidaturas {
 
 const limitesCandidaturasSchema = z.looseObject({
   candidaturas: z.looseObject({
-    max_envios_dia: z.number().int().positive(),
+    max_envios_dia: z.number().int().positive().max(10),
     pausa_minima_minutos: z.number().int().nonnegative(),
   }),
 });

@@ -41,6 +41,9 @@ export function validarCorreoElectronico(correo: string): boolean {
   if (local.length === 0 || local.length > MAX_LONGITUD_LOCAL_CORREO) {
     return false;
   }
+  if (!/^[A-Za-z0-9._%+-]+$/.test(local) || local.startsWith(".") || local.endsWith(".") || local.includes("..")) {
+    return false;
+  }
   if (dominio.length < 3 || !dominio.includes(".")) {
     return false;
   }

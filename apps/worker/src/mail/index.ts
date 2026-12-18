@@ -37,7 +37,6 @@ export {
 export {
   crearTransporteSmtp,
   type MensajeSmtp,
-  type OpcionesTransporteSmtp,
   type TransporteSmtp,
 } from "./transporte.js";
 export {

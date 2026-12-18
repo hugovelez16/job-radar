@@ -8,11 +8,7 @@ import {
   traducirErrorSmtp,
 } from "./errores.js";
 import type { LimitesCandidaturas } from "./limites.js";
-import {
-  crearTransporteSmtp,
-  type OpcionesTransporteSmtp,
-  type TransporteSmtp,
-} from "./transporte.js";
+import { crearTransporteSmtp, type TransporteSmtp } from "./transporte.js";
 import { validarSolicitudEnvio, type SolicitudEnvio } from "./validacion.js";
 
 export interface ResultadoEnvio {
@@ -40,7 +36,7 @@ export interface OpcionesInicioServicioCorreo {
   repositorio: RepositorioEnvios;
   limites: LimitesCandidaturas;
   ahora?: () => Date;
-  opcionesTransporte?: OpcionesTransporteSmtp;
+  transporte?: TransporteSmtp;
 }
 
 /**
@@ -131,16 +127,15 @@ export async function iniciarServicioCorreo({
   repositorio,
   limites,
   ahora,
-  opcionesTransporte,
+  transporte,
 }: OpcionesInicioServicioCorreo): Promise<ServicioCorreo> {
   const config = leerConfigCorreo(env);
   await validarArchivoCv(config.cvPath);
-  const transporte = crearTransporteSmtp(config, opcionesTransporte);
   return crearServicioCorreo({
     config,
     repositorio,
     limites,
-    transporte,
+    transporte: transporte ?? crearTransporteSmtp(config),
     ahora,
   });
 }

@@ -198,4 +198,14 @@ describe("limites de candidaturas", () => {
   it("rechaza un perfil sin seccion candidaturas", () => {
     expect(() => leerLimitesCandidaturas({ version: 1 })).toThrow(/candidaturas/);
   });
+
+  it("rechaza max_envios_dia mayor que 10 y acepta 10", () => {
+    expect(
+      leerLimitesCandidaturas({ candidaturas: { max_envios_dia: 10, pausa_minima_minutos: 10 } }),
+    ).toEqual({ maxEnviosDia: 10, pausaMinimaMinutos: 10 });
+
+    expect(() =>
+      leerLimitesCandidaturas({ candidaturas: { max_envios_dia: 11, pausa_minima_minutos: 10 } }),
+    ).toThrow(/max_envios_dia/);
+  });
 });
