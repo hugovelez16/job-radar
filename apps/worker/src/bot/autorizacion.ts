@@ -1,5 +1,5 @@
 // Guarda de chat: solo se atienden actualizaciones del chat configurado.
-// Sin bucle de recepcion en esta fase; la guarda queda lista para cuando lo haya.
+// La usa el bucle de recepcion (escuchar.ts) antes de tocar la BD o la API.
 
 export interface ChatTelegram {
   id: number | string;
@@ -10,7 +10,11 @@ export interface ActualizacionTelegram {
   message?: { chat: ChatTelegram };
   edited_message?: { chat: ChatTelegram };
   channel_post?: { chat: ChatTelegram };
-  callback_query?: { message?: { chat: ChatTelegram } };
+  callback_query?: {
+    id: string;
+    data?: string;
+    message?: { message_id: number; chat: ChatTelegram };
+  };
 }
 
 function chatDe(actualizacion: ActualizacionTelegram): ChatTelegram | undefined {

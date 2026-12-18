@@ -5,14 +5,28 @@ export interface ConfigBot {
   chatId: string;
   webBaseUrl: string;
   sinOfertas: OpcionSinOfertas;
+  umbralDestacada: number;
 }
 
 type Entorno = Readonly<Record<string, string | undefined>>;
 
 const SIN_OFERTAS_POR_DEFECTO: OpcionSinOfertas = "mensaje";
+const UMBRAL_POR_DEFECTO = 80;
 
 function esSinOfertas(valor: string): valor is OpcionSinOfertas {
   return valor === "mensaje" || valor === "ninguno";
+}
+
+// Solo digitos: rechaza decimales, signos, notacion exponencial y hexadecimal.
+function leerUmbral(valor: string): number {
+  if (valor === "") {
+    return UMBRAL_POR_DEFECTO;
+  }
+  const numero = Number(valor);
+  if (!/^[0-9]+$/.test(valor) || numero > 100) {
+    throw new Error("[ERROR] UMBRAL_DESTACADA debe ser un entero entre 0 y 100");
+  }
+  return numero;
 }
 
 /**
@@ -53,5 +67,6 @@ export function leerConfigBot(env: Entorno): ConfigBot | null {
     chatId,
     webBaseUrl: webBase.replace(/\/+$/, ""),
     sinOfertas: sinOfertasTexto,
+    umbralDestacada: leerUmbral((env.UMBRAL_DESTACADA ?? "").trim()),
   };
 }

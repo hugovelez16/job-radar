@@ -46,7 +46,42 @@ describe("leerConfigBot", () => {
       chatId: CHAT_ID,
       webBaseUrl: WEB,
       sinOfertas: "mensaje",
+      umbralDestacada: 80,
     });
+  });
+
+  describe("UMBRAL_DESTACADA", () => {
+    it("usa 80 cuando la variable no esta definida", () => {
+      expect(leerConfigBot(entornoValido())?.umbralDestacada).toBe(80);
+    });
+
+    it("usa 80 cuando la variable esta vacia", () => {
+      expect(leerConfigBot(entornoValido({ UMBRAL_DESTACADA: "" }))?.umbralDestacada).toBe(80);
+    });
+
+    it.each([0, 1, 50, 80, 100])("acepta el entero %i", (valor) => {
+      const config = leerConfigBot(entornoValido({ UMBRAL_DESTACADA: String(valor) }));
+
+      expect(config?.umbralDestacada).toBe(valor);
+    });
+
+    it("quita los espacios alrededor del valor", () => {
+      const config = leerConfigBot(entornoValido({ UMBRAL_DESTACADA: " 70 " }));
+
+      expect(config?.umbralDestacada).toBe(70);
+    });
+
+    it.each(["101", "-1", "80.5", "abc", "1e2", "80 puntos", "0x50"])(
+      "lanza el error exacto para el valor no valido %s",
+      (valor) => {
+        const mensaje = capturarMensaje(() =>
+          leerConfigBot(entornoValido({ UMBRAL_DESTACADA: valor })),
+        );
+
+        expect(mensaje).toBe("[ERROR] UMBRAL_DESTACADA debe ser un entero entre 0 y 100");
+        expect(mensaje).not.toContain(TOKEN);
+      },
+    );
   });
 
   it("acepta RESUMEN_SIN_OFERTAS=ninguno", () => {
