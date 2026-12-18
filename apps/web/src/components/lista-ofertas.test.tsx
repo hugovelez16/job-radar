@@ -1,0 +1,153 @@
+import type { FilaListaOfertas } from "@job-radar/db";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { ListaOfertas } from "./lista-ofertas";
+
+function filaDePrueba(sobrescribe: Partial<FilaListaOfertas> = {}): FilaListaOfertas {
+  return {
+    id: 10,
+    titulo: "Ingeniero DevOps",
+    empresa: "Nube Iberia",
+    ubicacion: "Madrid (hibrido)",
+    sueldo: "45.000 - 52.000 EUR",
+    puntuacion: 86,
+    estado: "nueva",
+    ...sobrescribe,
+  };
+}
+
+describe("ListaOfertas", () => {
+  it("pinta la tabla accesible con th[scope=col], puntuacion destacada, estado y enlace al detalle", () => {
+    const filas: FilaListaOfertas[] = [
+      filaDePrueba({ id: 1, titulo: "Platform Engineer", puntuacion: 88, estado: "interesa" }),
+      filaDePrueba({ id: 2, titulo: "SRE Junior", puntuacion: 62, estado: "aplicada" }),
+      filaDePrueba({ id: 3, titulo: "Soporte IT", puntuacion: 30, estado: "descartada" }),
+      filaDePrueba({
+        id: 4,
+        titulo: "Cloud Architect",
+        ubicacion: null,
+        sueldo: null,
+        puntuacion: null,
+        estado: "nueva",
+      }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ListaOfertas
+        filas={filas}
+        total={4}
+        pagina={1}
+        porPagina={50}
+        q=""
+      />,
+    );
+
+    const cabeceras = html.match(/<th\b[^>]*>/g) ?? [];
+    expect(cabeceras.length).toBeGreaterThanOrEqual(6);
+    for (const th of cabeceras) {
+      expect(th).toContain('scope="col"');
+    }
+
+    expect(html).toContain('href="/ofertas/1"');
+    expect(html).toContain("Platform Engineer");
+    expect(html).toContain("Nube Iberia");
+    expect(html).toContain("88");
+    expect(html).toContain("Interesa");
+    expect(html).toContain("Sin puntuar");
+    expect(html).toContain('data-nivel="alta"');
+    expect(html).toContain('data-nivel="media"');
+    expect(html).toContain('data-nivel="baja"');
+    expect(html).toContain('data-nivel="ninguna"');
+    expect(html).toContain('data-estado="interesa"');
+    expect(html).toContain('data-estado="aplicada"');
+    expect(html).toContain('data-estado="descartada"');
+    expect(html).toContain('data-label="Empresa"');
+    expect(html).toContain('data-label="Ubicacion"');
+  });
+
+  it("pinta el formulario GET de busqueda (q) y filtro de estado preservando valores", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[filaDePrueba()]}
+        total={1}
+        pagina={1}
+        porPagina={50}
+        estado="interesa"
+        q="devops"
+      />,
+    );
+
+    const form = html.match(/<form\b[^>]*>/)?.[0] ?? "";
+    expect(form).toContain('method="GET"');
+    expect(form).toContain('action="/ofertas"');
+
+    const inputBusqueda = html.match(/<input\b[^>]*name="q"[^>]*>/)?.[0] ?? "";
+    expect(inputBusqueda).toContain('value="devops"');
+
+    expect(html).toMatch(/<select\b[^>]*name="estado"/);
+    expect(html).toContain('value="interesa" selected=""');
+    expect(html).toContain('href="/ofertas"');
+  });
+
+  it("pinta paginacion con Anterior, Siguiente, total y conserva estado y q en los enlaces", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[filaDePrueba({ id: 51 })]}
+        total={125}
+        pagina={2}
+        porPagina={50}
+        estado="interesa"
+        q="cloud"
+      />,
+    );
+
+    expect(html).toContain('aria-label="Paginacion de ofertas"');
+    expect(html).toContain("125 ofertas");
+    expect(html).toContain("Pagina 2 de 3");
+    expect(html).toContain('href="/ofertas?estado=interesa&amp;q=cloud"');
+    expect(html).toContain('href="/ofertas?estado=interesa&amp;q=cloud&amp;pagina=3"');
+    expect(html).toContain("Anterior");
+    expect(html).toContain("Siguiente");
+  });
+
+  it("deshabilita Anterior en la primera pagina y Siguiente en la ultima", () => {
+    const htmlPrimera = renderToStaticMarkup(
+      <ListaOfertas filas={[filaDePrueba()]} total={80} pagina={1} porPagina={50} q="" />,
+    );
+    expect(htmlPrimera).toContain('aria-disabled="true"');
+    expect(htmlPrimera).toContain('href="/ofertas?pagina=2"');
+
+    const htmlUltima = renderToStaticMarkup(
+      <ListaOfertas filas={[filaDePrueba()]} total={80} pagina={2} porPagina={50} q="" />,
+    );
+    expect(htmlUltima).toContain('href="/ofertas"');
+    expect(htmlUltima).toContain('aria-disabled="true"');
+  });
+
+  it("muestra estado vacio inicial explicando que todavia no ha corrido ninguna pasada", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={[]} total={0} pagina={1} porPagina={50} q="" />,
+    );
+
+    expect(html).toContain("Todavia no hay ofertas");
+    expect(html).toMatch(/ninguna pasada/i);
+    expect(html).not.toContain("<table");
+  });
+
+  it("muestra estado vacio para filtros o busqueda activos ofreciendo quitarlos", () => {
+    const htmlPorEstado = renderToStaticMarkup(
+      <ListaOfertas filas={[]} total={0} pagina={1} porPagina={50} estado="entrevista" q="" />,
+    );
+    expect(htmlPorEstado).toContain("No hay ofertas que coincidan");
+    expect(htmlPorEstado).toContain('href="/ofertas"');
+    expect(htmlPorEstado).toContain("Quitar filtros");
+
+    const htmlPorBusqueda = renderToStaticMarkup(
+      <ListaOfertas filas={[]} total={0} pagina={1} porPagina={50} q="inexistente" />,
+    );
+    expect(htmlPorBusqueda).toContain("No hay ofertas que coincidan");
+    expect(htmlPorBusqueda).toContain("inexistente");
+    expect(htmlPorBusqueda).toContain('href="/ofertas"');
+    expect(htmlPorBusqueda).toContain("Quitar filtros");
+  });
+});
