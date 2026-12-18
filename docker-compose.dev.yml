@@ -1,13 +1,14 @@
 name: ${COMPOSE_PROJECT_NAME:-job-radar}
 
-# Solo la base de datos: web y worker se arrancan con `npm run dev` en cada workspace.
+# Entorno local completo con recarga en caliente y datos de ejemplo.
+# Lee las variables del fichero .env de la raiz (copia .env.example).
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-radar}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?[ERROR] define POSTGRES_PASSWORD en .env}
       POSTGRES_DB: ${POSTGRES_DB:-radar}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
@@ -19,5 +20,99 @@ services:
       timeout: 3s
       retries: 5
 
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD:?[ERROR] define POSTGRES_PASSWORD en .env}@postgres:5432/${POSTGRES_DB:-radar}
+    volumes:
+      - ./packages/db/src:/app/packages/db/src:z
+      - ./packages/db/drizzle:/app/packages/db/drizzle:z
+    command: ["npx", "tsx", "packages/db/src/migrar-cli.ts"]
+
+  seed:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD:?[ERROR] define POSTGRES_PASSWORD en .env}@postgres:5432/${POSTGRES_DB:-radar}
+    volumes:
+      - ./packages/db/src:/app/packages/db/src:z
+    command: ["npm", "run", "db:seed"]
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      seed:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD:?[ERROR] define POSTGRES_PASSWORD en .env}@postgres:5432/${POSTGRES_DB:-radar}
+      TOTP_SECRET: ${TOTP_SECRET:?[ERROR] define TOTP_SECRET en .env}
+      COOKIE_SECRET: ${COOKIE_SECRET:?[ERROR] define COOKIE_SECRET en .env}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    volumes:
+      - ./apps/web/src:/app/apps/web/src:z
+      - ./apps/web/next.config.ts:/app/apps/web/next.config.ts:z
+      - web_next:/app/apps/web/.next:z
+    command: ["npm", "run", "dev", "-w", "@job-radar/web", "--", "-H", "0.0.0.0", "-p", "3000"]
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      seed:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD:?[ERROR] define POSTGRES_PASSWORD en .env}@postgres:5432/${POSTGRES_DB:-radar}
+      JOB_RADAR_PERFIL: /app/config/perfil.yaml
+      JOB_RADAR_HORAS: ${JOB_RADAR_HORAS:-}
+      WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:3000}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      RESUMEN_SIN_OFERTAS: ${RESUMEN_SIN_OFERTAS:-mensaje}
+      UMBRAL_DESTACADA: ${UMBRAL_DESTACADA:-80}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      JOB_RADAR_SMTP_HOST: ${JOB_RADAR_SMTP_HOST:-}
+      JOB_RADAR_SMTP_PORT: ${JOB_RADAR_SMTP_PORT:-465}
+      JOB_RADAR_SMTP_USER: ${JOB_RADAR_SMTP_USER:-}
+      JOB_RADAR_SMTP_PASS: ${JOB_RADAR_SMTP_PASS:-}
+      JOB_RADAR_SMTP_FROM: ${JOB_RADAR_SMTP_FROM:-}
+      JOB_RADAR_CV_PATH: ${JOB_RADAR_CV_PATH:-}
+      TZ: Europe/Madrid
+    volumes:
+      - ./apps/worker/src:/app/apps/worker/src:z
+      - ./packages/db/src:/app/packages/db/src:z
+      - ./config:/app/config:ro,z
+    command: ["npm", "run", "dev", "-w", "@job-radar/worker"]
+
 volumes:
   postgres_data:
+  web_next:
