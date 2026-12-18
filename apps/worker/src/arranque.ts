@@ -1,10 +1,22 @@
+import { readFileSync } from "node:fs";
 import {
+  actualizarEstadoEmpresa,
   actualizarEstadoOferta,
   createDb,
   crearRepositorioPasada,
+  insertarEmpresaCandidata,
+  listarCandidatasDesde,
+  listarNombresEmpresas,
   listarOfertasNuevasDesde,
 } from "@job-radar/db";
+import { parse } from "yaml";
+import { descubrirEmpresas } from "./discovery/descubrir.js";
+import { buscarEmpresasHimalayas } from "./discovery/himalayas.js";
+import { terminosDeBusqueda } from "./discovery/perfil-busqueda.js";
+import { esPasadaDeDescubrimiento } from "./discovery/semanal.js";
+import { sondearAts } from "./discovery/sondear-ats.js";
 import { leerConfigBot, type ConfigBot } from "./bot/config.js";
+import { enviarCandidatas } from "./bot/enviar-candidatas.js";
 import { enviarResumen } from "./bot/enviar-resumen.js";
 import { iniciarEscucha } from "./bot/escuchar.js";
 import { crearClienteTelegram } from "./bot/telegram.js";
@@ -49,6 +61,51 @@ async function enviarResumenDiario(
   }
 }
 
+// Envia a Telegram las candidatas creadas desde `inicio`, con botones para decidir.
+// Un fallo se registra y no interrumpe el worker.
+async function enviarCandidatasDescubiertas(
+  db: ReturnType<typeof createDb>["db"],
+  configBot: ConfigBot,
+  inicio: Date,
+): Promise<void> {
+  try {
+    const cliente = crearClienteTelegram({ token: configBot.token });
+    const candidatas = await listarCandidatasDesde(db, inicio);
+    await enviarCandidatas({ cliente, chatId: configBot.chatId, candidatas });
+  } catch (error) {
+    const mensaje = sanearToken(mensajeDe(error), configBot.token);
+    console.error(`[ERROR] No se pudo enviar las empresas candidatas de Telegram: ${mensaje}`);
+  }
+}
+
+// Descubrimiento semanal de empresas. Un fallo se registra y no interrumpe el worker.
+async function ejecutarDescubrimiento(
+  db: ReturnType<typeof createDb>["db"],
+  env: NodeJS.ProcessEnv,
+  configBot: ConfigBot | null,
+): Promise<void> {
+  try {
+    const ruta = env.JOB_RADAR_PERFIL ?? "config/perfil.yaml";
+    const perfil: unknown = parse(readFileSync(ruta, "utf8"));
+    // Margen de un minuto: creada_en la fija PostgreSQL y su reloj puede ir adelantado.
+    const inicio = new Date(Date.now() - 60_000);
+    await descubrirEmpresas({
+      terminos: terminosDeBusqueda(perfil),
+      buscar: (terminos) => buscarEmpresasHimalayas(terminos),
+      sondear: (slugs) => sondearAts(slugs),
+      repositorio: {
+        listarNombresEmpresas: () => listarNombresEmpresas(db),
+        insertarCandidata: (empresa) => insertarEmpresaCandidata(db, empresa),
+      },
+    });
+    if (configBot !== null) {
+      await enviarCandidatasDescubiertas(db, configBot, inicio);
+    }
+  } catch (error) {
+    console.error(`[ERROR] Fallo en el descubrimiento de empresas: ${mensajeDe(error)}`);
+  }
+}
+
 /**
  * Arranca el worker: planifica las pasadas segun JOB_RADAR_HORAS y se detiene
  * limpiamente con SIGTERM o SIGINT. No ejecuta ninguna pasada al arrancar.
@@ -82,6 +139,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
           cliente: crearClienteTelegram({ token: configBot.token }),
           chatId: configBot.chatId,
           actualizarEstado: (ofertaId, estado) => actualizarEstadoOferta(db, ofertaId, estado),
+          actualizarEmpresa: (empresaId, estado) => actualizarEstadoEmpresa(db, empresaId, estado),
           onError: (error) => {
             const mensaje = sanearToken(mensajeDe(error), configBot.token);
             console.error(`[ERROR] Escucha de botones de Telegram: ${mensaje}`);
@@ -96,6 +154,9 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
       await ejecutarPasada({ repositorio, conectores, sleep: esperar, ahora: () => new Date() });
       if (configBot && esPasadaDeManana(inicio, horas, ZONA_POR_DEFECTO)) {
         await enviarResumenDiario(configBot, db, inicio);
+      }
+      if (esPasadaDeDescubrimiento(inicio, horas, ZONA_POR_DEFECTO)) {
+        await ejecutarDescubrimiento(db, env, configBot);
       }
     },
     onError: (error) => {

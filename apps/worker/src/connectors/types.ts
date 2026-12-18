@@ -1,4 +1,4 @@
-export type Ats = "greenhouse" | "lever" | "ashby" | "workable";
+export type Ats = "greenhouse" | "lever" | "ashby" | "workable" | "workday";
 
 export interface OfertaNormalizada {
   ats: Ats;

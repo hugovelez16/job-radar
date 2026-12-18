@@ -175,6 +175,13 @@ describe("evaluarOferta", () => {
       expect(resultado.motivos.some((m) => m.startsWith("sueldo:"))).toBe(false);
     });
 
+    it("no descarta un sueldo mensual de 1500-2500 EUR/mes", () => {
+      const resultado = evaluarOferta(oferta({ sueldo: "1500-2500 EUR/mes" }), perfilReal);
+
+      expect(resultado.decision).toBe("pasar");
+      expect(resultado.motivos.some((m) => m.startsWith("sueldo:"))).toBe(false);
+    });
+
     it("no descarta un sueldo en otra moneda", () => {
       const resultado = evaluarOferta(oferta({ sueldo: "10000-12000 USD" }), perfilReal);
 

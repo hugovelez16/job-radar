@@ -23,13 +23,58 @@ export class RedError extends Error {
   }
 }
 
+export class RedireccionError extends Error {
+  override name = "RedireccionError";
+
+  constructor(
+    readonly url: string,
+    readonly destino: string,
+    motivo?: string,
+  ) {
+    super(
+      motivo !== undefined
+        ? `Redireccion no permitida al pedir ${url}: ${motivo}`
+        : destino === ""
+          ? `Redireccion sin destino al pedir ${url}`
+          : `Redireccion no permitida al pedir ${url}: destino ${destino}`,
+    );
+  }
+}
+
+export class CuerpoDemasiadoGrandeError extends Error {
+  override name = "CuerpoDemasiadoGrandeError";
+
+  constructor(
+    readonly url: string,
+    readonly limiteBytes: number,
+  ) {
+    super(`El cuerpo de ${url} supera el limite de ${limiteBytes} bytes`);
+  }
+}
+
+/** Fallo interno al leer el stream del cuerpo (timeout, abort, corte de red); se trata como fallo de red. */
+class ErrorLecturaCuerpo extends Error {
+  constructor(causa: unknown) {
+    super("Fallo al leer el cuerpo de la respuesta", { cause: causa });
+    this.name = "ErrorLecturaCuerpo";
+  }
+}
+
+const MAX_BYTES_POR_DEFECTO = 5 * 1024 * 1024;
+const MAX_REDIRECCIONES_POR_DEFECTO = 5;
+const STATUS_REDIRECCION = new Set([301, 302, 303, 307, 308]);
+
 export interface FetchJsonOptions {
   fetchImpl?: typeof fetch;
+  maxBytes?: number;
+  maxRedirecciones?: number;
   timeoutMs?: number;
   maxReintentos?: number;
   esperaBaseMs?: number;
   sleep?: (ms: number) => Promise<void>;
   userAgent?: string;
+  method?: "GET" | "POST";
+  body?: unknown;
 }
 
 const esperaReal = (ms: number): Promise<void> =>
@@ -39,18 +84,83 @@ function esReintentable(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
+async function cancelar(respuesta: Response): Promise<void> {
+  await respuesta.body?.cancel().catch(() => undefined);
+}
+
+async function leerJsonLimitado(respuesta: Response, url: string, maxBytes: number): Promise<unknown> {
+  const longitud = respuesta.headers.get("content-length");
+  if (longitud !== null && longitud.trim() !== "") {
+    const declarada = Number(longitud);
+    if (Number.isFinite(declarada) && declarada > maxBytes) {
+      await cancelar(respuesta);
+      throw new CuerpoDemasiadoGrandeError(url, maxBytes);
+    }
+  }
+
+  const trozos: Uint8Array[] = [];
+  let total = 0;
+  if (respuesta.body) {
+    const lector = respuesta.body.getReader();
+    for (;;) {
+      let lectura: ReadableStreamReadResult<Uint8Array>;
+      try {
+        lectura = await lector.read();
+      } catch (error) {
+        throw new ErrorLecturaCuerpo(error);
+      }
+      const { done, value } = lectura;
+      if (done) {
+        break;
+      }
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await lector.cancel().catch(() => undefined);
+        throw new CuerpoDemasiadoGrandeError(url, maxBytes);
+      }
+      trozos.push(value);
+    }
+  }
+
+  const completo = new Uint8Array(total);
+  let posicion = 0;
+  for (const trozo of trozos) {
+    completo.set(trozo, posicion);
+    posicion += trozo.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(completo)) as unknown;
+}
+
 /**
- * GET JSON con User-Agent identificable, tiempo de espera y reintentos acotados.
- * Reintenta errores de red, timeouts, 429 y 5xx con espera exponencial.
+ * GET (o POST con cuerpo JSON) con User-Agent identificable, tiempo de espera y reintentos acotados.
+ * Reintenta errores de red, timeouts, 429 y 5xx con espera exponencial, reenviando el mismo cuerpo.
  * Otros 4xx lanzan HttpError sin reintentar. Agotados los reintentos lanza RedError.
+ * No sigue redirecciones automaticamente: las 301/302/303/307/308 al mismo origin que la URL original
+ * (esquema, host y puerto; solo http: o https:) se siguen a mano hasta maxRedirecciones saltos
+ * (por defecto 5) con el mismo metodo y cuerpo, sin consumir reintentos; a otro origin, sin Location
+ * o por encima del tope lanza RedireccionError sin reintentar. RedireccionError.destino contiene solo
+ * el origin del destino (sin ruta, query ni userinfo), o cadena vacia si no se puede determinar.
+ * El cuerpo se lee con un tope de maxBytes (por defecto 5 MiB); si lo supera lanza
+ * CuerpoDemasiadoGrandeError sin reintentar. Un fallo al leer el stream del cuerpo (timeout, abort)
+ * cuenta como fallo de red y se reintenta; un JSON invalido lanza SyntaxError sin reintentar.
+ * Cada salto y cada reintento usa su propio timeout de timeoutMs, de modo que el tiempo total esta
+ * acotado (por los saltos, los reintentos y las esperas) pero es mayor que timeoutMs.
  */
 export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promise<unknown> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const timeoutMs = opts.timeoutMs ?? 10_000;
   const maxReintentos = Math.min(Math.max(opts.maxReintentos ?? MAX_REINTENTOS_TOPE, 0), MAX_REINTENTOS_TOPE);
   const esperaBaseMs = opts.esperaBaseMs ?? 500;
+  const maxBytes = opts.maxBytes ?? MAX_BYTES_POR_DEFECTO;
+  const maxRedirecciones = opts.maxRedirecciones ?? MAX_REDIRECCIONES_POR_DEFECTO;
   const sleep = opts.sleep ?? esperaReal;
   const userAgent = opts.userAgent ?? USER_AGENT_POR_DEFECTO;
+  const method = opts.method ?? "GET";
+  const cuerpo = opts.body === undefined ? undefined : JSON.stringify(opts.body);
+  const cabeceras: Record<string, string> = { Accept: "application/json", "User-Agent": userAgent };
+  if (cuerpo !== undefined) {
+    cabeceras["Content-Type"] = "application/json";
+  }
 
   let intentos = 0;
   let causa: unknown;
@@ -58,26 +168,61 @@ export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promi
   for (let reintento = 0; ; reintento++) {
     intentos++;
     let respuesta: Response | undefined;
-    try {
-      respuesta = await fetchImpl(url, {
-        method: "GET",
-        headers: { Accept: "application/json", "User-Agent": userAgent },
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch (error) {
-      causa = error;
+    let urlActual = url;
+    for (let saltos = 0; ; saltos++) {
+      try {
+        respuesta = await fetchImpl(urlActual, {
+          method,
+          headers: cabeceras,
+          body: cuerpo,
+          redirect: "manual",
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (error) {
+        causa = error;
+        respuesta = undefined;
+        break;
+      }
+
+      if (!STATUS_REDIRECCION.has(respuesta.status)) {
+        break;
+      }
+      await cancelar(respuesta);
+      const location = respuesta.headers.get("location");
+      if (location === null || location === "") {
+        throw new RedireccionError(url, "");
+      }
+      let destino: URL;
+      try {
+        destino = new URL(location, urlActual);
+      } catch {
+        throw new RedireccionError(url, "", "Location no valido");
+      }
+      const protocoloValido = destino.protocol === "http:" || destino.protocol === "https:";
+      if (!protocoloValido || destino.origin !== new URL(url).origin || saltos >= maxRedirecciones) {
+        throw new RedireccionError(url, destino.origin === "null" ? "" : destino.origin);
+      }
+      urlActual = destino.href;
     }
 
     if (respuesta) {
       if (respuesta.ok) {
-        return (await respuesta.json()) as unknown;
-      }
-      if (!esReintentable(respuesta.status)) {
+        try {
+          return await leerJsonLimitado(respuesta, urlActual, maxBytes);
+        } catch (error) {
+          if (!(error instanceof ErrorLecturaCuerpo)) {
+            throw error;
+          }
+          causa = error.cause;
+        }
+      } else {
+        if (!esReintentable(respuesta.status)) {
+          await respuesta.body?.cancel().catch(() => undefined);
+          throw new HttpError(respuesta.status, url);
+        }
+        causa = new HttpError(respuesta.status, url);
         await respuesta.body?.cancel().catch(() => undefined);
-        throw new HttpError(respuesta.status, url);
       }
-      causa = new HttpError(respuesta.status, url);
-      await respuesta.body?.cancel().catch(() => undefined);
     }
 
     if (reintento >= maxReintentos) {

@@ -102,6 +102,9 @@ export function esRegistro(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === "object" && valor !== null && !Array.isArray(valor);
 }
 
+// La documentacion publica de la Job Board API de Greenhouse (developers.greenhouse.io/job-board.html)
+// define pay_input_ranges con min_cents, max_cents, currency_type, title y blurb, sin campo de periodo;
+// por eso no se incluye periodo.
 function formatearSueldo(rangos: unknown): string | undefined {
   if (!Array.isArray(rangos)) {
     return undefined;
