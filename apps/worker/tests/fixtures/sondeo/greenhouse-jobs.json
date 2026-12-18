@@ -1,0 +1,17 @@
+{
+  "jobs": [
+    {
+      "id": 5001,
+      "internal_job_id": 9001,
+      "title": "Ingeniero/a de plataforma",
+      "updated_at": "2026-12-01T10:00:00-05:00",
+      "requisition_id": "REQ-5001",
+      "location": { "name": "Madrid" },
+      "absolute_url": "https://boards.greenhouse.io/acme-ejemplo/jobs/5001",
+      "metadata": [],
+      "departments": [],
+      "offices": []
+    }
+  ],
+  "meta": { "total": 1 }
+}

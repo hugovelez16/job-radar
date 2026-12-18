@@ -1,0 +1,51 @@
+{
+  "comments": [],
+  "totalCount": 2,
+  "offset": 0,
+  "limit": 20,
+  "updatedAt": "2026-12-14T06:05:00.000Z",
+  "jobs": [
+    {
+      "guid": "hmlj-0101",
+      "title": "Cloud Architect",
+      "excerpt": "Arquitectura cloud de ejemplo.",
+      "companyName": "Nimbus Ejemplo Cloud",
+      "companySlug": "nimbus-ejemplo",
+      "companyLogo": "https://example.com/logos/nimbus-ejemplo.png",
+      "employmentType": "Full Time",
+      "minSalary": 60000,
+      "maxSalary": 75000,
+      "seniority": ["Lead"],
+      "currency": "EUR",
+      "locationRestrictions": ["Spain"],
+      "timezoneRestrictions": [],
+      "categories": ["Cloud"],
+      "parentCategories": ["Engineering"],
+      "description": "<p>Oferta ficticia para pruebas.</p>",
+      "pubDate": 1765670400,
+      "expiryDate": 1768262400,
+      "applicationLink": "https://example.com/apply/hmlj-0101"
+    },
+    {
+      "guid": "hmlj-0102",
+      "title": "Cloud Engineer",
+      "excerpt": "Infraestructura cloud de ejemplo.",
+      "companyName": "  Vega Ficticia  ",
+      "companySlug": "vega-ficticia",
+      "companyLogo": "https://example.com/logos/vega-ficticia.png",
+      "employmentType": "Full Time",
+      "minSalary": 45000,
+      "maxSalary": 52000,
+      "seniority": ["Mid"],
+      "currency": "EUR",
+      "locationRestrictions": [],
+      "timezoneRestrictions": [],
+      "categories": ["Cloud"],
+      "parentCategories": ["Engineering"],
+      "description": "<p>Oferta ficticia con nombre con espacios.</p>",
+      "pubDate": 1765411200,
+      "expiryDate": 1768003200,
+      "applicationLink": "https://example.com/apply/hmlj-0102"
+    }
+  ]
+}
