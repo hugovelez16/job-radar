@@ -28,6 +28,8 @@ RUN npm ci --omit=dev -w @job-radar/web && npm cache clean --force && chown -R n
 # version del lockfile) desde la etapa de build.
 COPY --from=build --chown=node:node /app/node_modules/typescript node_modules/typescript
 COPY --from=build --chown=node:node /app/apps/web/.next apps/web/.next
+# La web depende de @job-radar/db (main apunta a dist): se copia su compilado.
+COPY --from=build --chown=node:node /app/packages/db/dist packages/db/dist
 COPY --chown=node:node apps/web/next.config.ts apps/web/next.config.ts
 # apps/web/public no existe todavia; cuando exista, anadir aqui su COPY.
 USER node

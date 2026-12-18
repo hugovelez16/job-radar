@@ -1,0 +1,117 @@
+import { randomBytes } from "node:crypto";
+import { NextRequest } from "next/server";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { firmarSesion } from "./lib/auth/sesion";
+import { config, proxy } from "./proxy";
+
+const NOMBRE_COOKIE = "sesion";
+const DURACION_MS = 60_000;
+
+const secretoAnterior = process.env.COOKIE_SECRET;
+let secreto: string;
+
+beforeAll(() => {
+  secreto = randomBytes(32).toString("hex");
+  process.env.COOKIE_SECRET = secreto;
+});
+
+afterAll(() => {
+  if (secretoAnterior === undefined) {
+    delete process.env.COOKIE_SECRET;
+  } else {
+    process.env.COOKIE_SECRET = secretoAnterior;
+  }
+});
+
+function peticion(ruta: string, cookie?: string): NextRequest {
+  const headers: Record<string, string> = {};
+  if (cookie !== undefined) {
+    headers.cookie = `${NOMBRE_COOKIE}=${cookie}`;
+  }
+  return new NextRequest(`http://localhost${ruta}`, { headers });
+}
+
+// El proxy deja pasar la peticion con la cabecera x-middleware-next.
+function dejaPasar(respuesta: Response): boolean {
+  return respuesta.headers.get("x-middleware-next") === "1";
+}
+
+function redirigeA(respuesta: Response, ruta: string): boolean {
+  const destino = respuesta.headers.get("location");
+  return (
+    respuesta.status === 307 && destino !== null && new URL(destino).pathname === ruta
+  );
+}
+
+describe("proxy sin sesion", () => {
+  it("redirige a /login con 307 las paginas protegidas", async () => {
+    const respuesta = await proxy(peticion("/ofertas"));
+
+    expect(redirigeA(respuesta, "/login")).toBe(true);
+  });
+
+  it("responde 401 sin cuerpo a la API protegida", async () => {
+    const respuesta = await proxy(peticion("/api/ofertas"));
+
+    expect(respuesta.status).toBe(401);
+    expect(await respuesta.text()).toBe("");
+  });
+
+  it("deja pasar /login y /api/login", async () => {
+    expect(dejaPasar(await proxy(peticion("/login")))).toBe(true);
+    expect(dejaPasar(await proxy(peticion("/api/login")))).toBe(true);
+  });
+
+  it("ignora una cookie con otro nombre", async () => {
+    const valido = firmarSesion(secreto, Date.now(), DURACION_MS);
+    const solicitud = new NextRequest("http://localhost/ofertas", {
+      headers: { cookie: `otra=${valido}` },
+    });
+
+    expect(redirigeA(await proxy(solicitud), "/login")).toBe(true);
+  });
+});
+
+describe("proxy con cookie de sesion", () => {
+  it("deja pasar una sesion vigente en paginas y en la API", async () => {
+    const valido = firmarSesion(secreto, Date.now(), DURACION_MS);
+
+    expect(dejaPasar(await proxy(peticion("/ofertas", valido)))).toBe(true);
+    expect(dejaPasar(await proxy(peticion("/api/ofertas", valido)))).toBe(true);
+  });
+
+  it("rechaza una sesion caducada", async () => {
+    const caducado = firmarSesion(secreto, Date.now() - 2 * DURACION_MS, DURACION_MS);
+
+    expect(redirigeA(await proxy(peticion("/ofertas", caducado)), "/login")).toBe(true);
+    expect((await proxy(peticion("/api/ofertas", caducado))).status).toBe(401);
+  });
+
+  it("rechaza una sesion manipulada", async () => {
+    const valido = firmarSesion(secreto, Date.now(), DURACION_MS);
+    const manipulado = (valido[0] === "a" ? "b" : "a") + valido.slice(1);
+
+    expect(redirigeA(await proxy(peticion("/ofertas", manipulado)), "/login")).toBe(true);
+  });
+});
+
+describe("proxy de la oferta sin sesion", () => {
+  it("redirige a /login con 307 la pagina de detalle de una oferta", async () => {
+    const respuesta = await proxy(peticion("/ofertas/5"));
+
+    expect(redirigeA(respuesta, "/login")).toBe(true);
+  });
+
+  it("responde 401 sin cuerpo a la API de detalle de una oferta", async () => {
+    const respuesta = await proxy(peticion("/api/ofertas/5"));
+
+    expect(respuesta.status).toBe(401);
+    expect(await respuesta.text()).toBe("");
+  });
+});
+
+describe("config del proxy", () => {
+  it("exporta config con matcher", () => {
+    expect(config).toHaveProperty("matcher");
+  });
+});

@@ -30,15 +30,21 @@ El stack `job-radar` se declara en el repositorio `homelab-stacks` (`komodo/stac
 
 - Recurso `[[repo]] job-radar` con `git_provider = "github.com"`, `git_account = "hugovelez16"` y `repo = "hugovelez16/job-radar"`, rama `main`.
 - Stack con `linked_repo = "job-radar"`, `run_directory = "."`, `file_paths = ["deploy/docker-compose.prod.yml"]` y `registry_provider = "github.com"` / `registry_account = "hugovelez16"` para leer las imagenes de GHCR.
-- El campo `environment` del stack rellena las variables del compose. Las no secretas van en claro (`WEB_BASE_URL`, `OWNER_EMAIL`). Las secretas se escriben como `'[[JOB_RADAR_<NOMBRE>]]'` y su valor real vive en Komodo, Settings, Variables, marcadas como secret.
+- El campo `environment` del stack rellena las variables del compose. Las no secretas van en claro (`WEB_BASE_URL`). Las secretas se escriben como `'[[JOB_RADAR_<NOMBRE>]]'` y su valor real vive en Komodo, Settings, Variables, marcadas como secret.
 
 | Variable de Komodo | Variable del compose |
 |---|---|
 | `JOB_RADAR_POSTGRES_PASSWORD` | `POSTGRES_PASSWORD` (hex: va dentro de `DATABASE_URL`; `openssl rand -hex 32`) |
-| `JOB_RADAR_AUTH_SECRET` | `AUTH_SECRET` |
+| `JOB_RADAR_TOTP_SECRET` | `TOTP_SECRET` (base32; se genera con `scripts/generar-totp.mjs`) |
+| `JOB_RADAR_COOKIE_SECRET` | `COOKIE_SECRET` (`openssl rand -hex 32`) |
 | `JOB_RADAR_TELEGRAM_BOT_TOKEN` | `TELEGRAM_BOT_TOKEN` |
 | `JOB_RADAR_TELEGRAM_CHAT_ID` | `TELEGRAM_CHAT_ID` |
 | `JOB_RADAR_CLAUDE_CODE_OAUTH_TOKEN` | `CLAUDE_CODE_OAUTH_TOKEN` |
+
+Acceso de la web (TOTP):
+- La web debe correr con una sola instancia: el ultimo paso TOTP usado y los limitadores de intentos viven en memoria.
+- Rotar `COOKIE_SECRET` cierra todas las sesiones abiertas.
+- El reverse proxy debe anadir la IP real del cliente al final de `X-Forwarded-For`; la web usa solo la ultima entrada.
 
 Despliegue automatico: en el stack se crea un webhook de tipo Deploy (Komodo, stack `job-radar`, Webhooks) y su URL y secreto van a `KOMODO_WEBHOOK` y `KOMODO_SECRET`. Cada merge a `main` publica las imagenes y dispara el despliegue.
 
