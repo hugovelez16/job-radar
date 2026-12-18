@@ -9,6 +9,7 @@ import {
   type ErrorEjecucion,
 } from "../schema.js";
 import { upsertOferta, type EntradaOferta } from "./ofertas.js";
+import { guardarPuntuacion as insertarPuntuacionSiFalta } from "./puntuaciones.js";
 
 export type ResultadoEjecucion = (typeof resultadoEjecucionEnum.enumValues)[number];
 
@@ -23,8 +24,16 @@ export interface EmpresaAprobada {
 }
 
 export interface ResultadoGuardarOferta {
+  // Id interno de la oferta.
+  id: number;
   // true si la oferta es nueva en esta pasada, false si ya existia.
   creada: boolean;
+}
+
+export interface PuntuacionPasada {
+  puntuacion: number;
+  motivo: string;
+  modelo: string;
 }
 
 // Repositorio de las consultas que usa una pasada del worker.
@@ -61,7 +70,15 @@ export function crearRepositorioPasada(db: Db) {
         .values({ ofertaId: id, estado: "nueva" })
         .onConflictDoNothing();
 
-      return { creada };
+      return { id, creada };
+    },
+
+    // Guarda la puntuacion de la oferta solo si aun no tiene ninguna.
+    async guardarPuntuacion(
+      ofertaId: number,
+      puntuacion: PuntuacionPasada,
+    ): Promise<{ creada: boolean }> {
+      return insertarPuntuacionSiFalta(db, { ofertaId, ...puntuacion });
     },
 
     // Marca como desaparecidas las ofertas de la empresa no vistas desde la pasada indicada.
