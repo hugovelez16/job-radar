@@ -51,6 +51,15 @@ export interface PendientePuntuar {
   url: string;
 }
 
+/** Numero de ejecuciones con inicio mayor o igual a la fecha indicada. */
+export async function contarEjecucionesDesde(db: Db, desde: Date): Promise<number> {
+  const [fila] = await db
+    .select({ total: sql<number>`count(*)`.mapWith(Number) })
+    .from(ejecuciones)
+    .where(gte(ejecuciones.inicio, desde));
+  return fila?.total ?? 0;
+}
+
 // Repositorio de las consultas que usa una pasada del worker.
 export function crearRepositorioPasada(db: Db) {
   return {

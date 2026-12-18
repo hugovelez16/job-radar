@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   HORAS_POR_DEFECTO,
+  MAX_PASADAS_DIA,
   ZONA_POR_DEFECTO,
+  inicioDelDia,
   iniciarPlanificador,
   parsearHoras,
   siguienteEjecucion,
@@ -137,6 +139,44 @@ describe("siguienteEjecucion", () => {
     const resultado = siguienteEjecucion(new Date("2026-01-15T05:00:00Z"), ["08:00"], "UTC");
 
     expect(resultado).toEqual(new Date("2026-01-15T08:00:00Z"));
+  });
+});
+
+describe("MAX_PASADAS_DIA", () => {
+  it("es 2 (como mucho dos pasadas al dia)", () => {
+    expect(MAX_PASADAS_DIA).toBe(2);
+  });
+});
+
+describe("inicioDelDia", () => {
+  it("en invierno las 00:00 de Madrid son las 23:00 UTC del dia anterior", () => {
+    expect(inicioDelDia(new Date("2026-12-18T10:00:00Z"), "Europe/Madrid")).toEqual(
+      new Date("2026-12-17T23:00:00Z"),
+    );
+  });
+
+  it("en verano a las 23:30 locales devuelve las 00:00 locales de ese mismo dia (UTC+2)", () => {
+    expect(inicioDelDia(new Date("2026-07-01T21:30:00Z"), "Europe/Madrid")).toEqual(
+      new Date("2026-06-30T22:00:00Z"),
+    );
+  });
+
+  it("pasada la medianoche local usa el dia natural nuevo, no el dia UTC", () => {
+    expect(inicioDelDia(new Date("2026-07-01T22:30:00Z"), "Europe/Madrid")).toEqual(
+      new Date("2026-07-01T22:00:00Z"),
+    );
+  });
+
+  it("usa Europe/Madrid cuando no se indica zona", () => {
+    const ahora = new Date("2026-12-18T10:00:00Z");
+
+    expect(inicioDelDia(ahora)).toEqual(inicioDelDia(ahora, "Europe/Madrid"));
+  });
+
+  it("respeta la zona indicada", () => {
+    expect(inicioDelDia(new Date("2026-12-18T10:00:00Z"), "UTC")).toEqual(
+      new Date("2026-12-18T00:00:00Z"),
+    );
   });
 });
 
