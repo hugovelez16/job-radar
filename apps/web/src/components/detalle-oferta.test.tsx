@@ -126,7 +126,7 @@ describe("DetalleOferta", () => {
     expect(html).toContain("Hablado con RRHH");
     expect(html).not.toContain("CV enviado: 2026-03-05");
 
-    const entradaFecha = html.match(/<input\b[^>]*name="cvEnviado"[^>]*>/)?.[0] ?? "";
+    const entradaFecha = html.match(/<input\b[^>]*id="cvEnviado"[^>]*>/)?.[0] ?? "";
     expect(entradaFecha).toContain('type="date"');
     expect(entradaFecha).toContain('value="2026-03-05"');
   });
@@ -138,5 +138,32 @@ describe("DetalleOferta", () => {
     });
 
     expect(html).toContain("El estado no es valido");
+  });
+
+  it("pinta botones rapidos para interesa, aplicada y descartada usando POST /api/ofertas/<id> y preservando notas", () => {
+    const html = render({
+      oferta: ofertaDePrueba({
+        id: 42,
+        estado: "interesa",
+        notas: "CV enviado: 2026-03-05\nNota existente",
+      }),
+    });
+
+    for (const estadoRapido of ["interesa", "aplicada", "descartada"]) {
+      expect(html).toContain(`name="estado" value="${estadoRapido}"`);
+    }
+
+    const formularios = html.match(/<form\b[^>]*>[\s\S]*?<\/form>/g) ?? [];
+    expect(formularios.length).toBeGreaterThanOrEqual(4);
+
+    const formAplicada = formularios.find((f) => f.includes('value="aplicada"'));
+    expect(formAplicada).toBeDefined();
+    expect(formAplicada).toContain('method="POST"');
+    expect(formAplicada).toContain('action="/api/ofertas/42"');
+    expect(formAplicada).toContain('name="cvEnviado" value="2026-03-05"');
+    expect(formAplicada).toContain('name="nota" value="Nota existente"');
+
+    const formInteresa = formularios.find((f) => f.includes('value="interesa"'));
+    expect(formInteresa).toContain('aria-pressed="true"');
   });
 });

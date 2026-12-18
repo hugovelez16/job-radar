@@ -1,11 +1,17 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, count, eq, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../client.js";
 import { empresas, estadoOfertaEnum, estadosOferta, ofertas } from "../schema.js";
 
 export type EstadoListaOferta = (typeof estadoOfertaEnum.enumValues)[number];
 
+export const LIMITE_OFERTAS_POR_DEFECTO = 50;
+export const LIMITE_OFERTAS_MAXIMO = 200;
+
 export interface FiltroListaOfertas {
   estado?: EstadoListaOferta;
+  busqueda?: string;
+  limite?: number;
+  desplazamiento?: number;
 }
 
 export interface FilaListaOfertas {
@@ -29,15 +35,56 @@ const puntuacionReciente = sql<number | null>`(
 // Una oferta sin fila en estados_oferta cuenta como 'nueva'.
 const estadoEfectivo = sql<EstadoListaOferta>`coalesce(${estadosOferta.estado}, 'nueva')`;
 
+function escaparPatronLike(texto: string): string {
+  return texto.replace(/[\\%_]/g, (caracter) => `\\${caracter}`);
+}
+
+function normalizarLimite(limite: number | undefined): number {
+  if (typeof limite !== "number" || !Number.isFinite(limite)) {
+    return LIMITE_OFERTAS_POR_DEFECTO;
+  }
+  const entero = Math.trunc(limite);
+  if (entero < 1) {
+    return LIMITE_OFERTAS_POR_DEFECTO;
+  }
+  return Math.min(entero, LIMITE_OFERTAS_MAXIMO);
+}
+
+function normalizarDesplazamiento(desplazamiento: number | undefined): number {
+  if (typeof desplazamiento !== "number" || !Number.isFinite(desplazamiento)) {
+    return 0;
+  }
+  return Math.max(0, Math.trunc(desplazamiento));
+}
+
+function construirCondiciones(
+  filtro: Pick<FiltroListaOfertas, "estado" | "busqueda">,
+): SQL | undefined {
+  const condiciones: SQL[] = [eq(ofertas.desaparecida, false)];
+  if (filtro.estado) {
+    condiciones.push(sql`${estadoEfectivo} = ${filtro.estado}`);
+  }
+  const busquedaLimpia = filtro.busqueda?.trim() ?? "";
+  if (busquedaLimpia !== "") {
+    const patron = `%${escaparPatronLike(busquedaLimpia)}%`;
+    const coincideTexto = or(
+      sql`${ofertas.titulo} ilike ${patron} escape '\\'`,
+      sql`${empresas.nombre} ilike ${patron} escape '\\'`,
+    );
+    if (coincideTexto) {
+      condiciones.push(coincideTexto);
+    }
+  }
+  return and(...condiciones);
+}
+
 // Ofertas no desaparecidas, por puntuacion descendente (nulas al final) y luego id descendente.
 export async function listarOfertas(
   db: Db,
   filtro: FiltroListaOfertas = {},
 ): Promise<FilaListaOfertas[]> {
-  const condiciones = [eq(ofertas.desaparecida, false)];
-  if (filtro.estado) {
-    condiciones.push(sql`${estadoEfectivo} = ${filtro.estado}`);
-  }
+  const limite = normalizarLimite(filtro.limite);
+  const desplazamiento = normalizarDesplazamiento(filtro.desplazamiento);
 
   return db
     .select({
@@ -52,6 +99,23 @@ export async function listarOfertas(
     .from(ofertas)
     .innerJoin(empresas, eq(empresas.id, ofertas.empresaId))
     .leftJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
-    .where(and(...condiciones))
-    .orderBy(sql`${puntuacionReciente} desc nulls last`, sql`${ofertas.id} desc`);
+    .where(construirCondiciones(filtro))
+    .orderBy(sql`${puntuacionReciente} desc nulls last`, sql`${ofertas.id} desc`)
+    .limit(limite)
+    .offset(desplazamiento);
+}
+
+// Total de ofertas visibles que coinciden con el filtro y busqueda actuales.
+export async function contarOfertas(
+  db: Db,
+  filtro: Pick<FiltroListaOfertas, "estado" | "busqueda"> = {},
+): Promise<number> {
+  const [fila] = await db
+    .select({ total: count() })
+    .from(ofertas)
+    .innerJoin(empresas, eq(empresas.id, ofertas.empresaId))
+    .leftJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
+    .where(construirCondiciones(filtro));
+
+  return Number(fila?.total ?? 0);
 }
