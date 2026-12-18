@@ -32,4 +32,5 @@ Va por ofertas, no por catalogo: el worker busca por los puestos del perfil, ext
 
 - Los conectores son baratos y estables mientras exista el ATS; cada portal propio es mantenimiento continuo.
 - El credito de `claude -p` es el limite real: si se agota, el worker sigue avisando con la puntuacion por reglas y marca las ofertas como "sin puntuar".
+- El tope diario de llamadas (`CLAUDE_MAX_LLAMADAS_DIA`) sobrevive a reinicios porque se recalcula al arrancar con las filas de `puntuaciones` del dia UTC. Limitacion aceptada (#49): las llamadas fallidas no dejan fila y no cuentan tras un reinicio.
 - Un solo entorno significa que un merge roto se despliega. Mitigacion: CI obligatoria y revisores antes del merge.
