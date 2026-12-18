@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { crearRepositorioPasada } from "../src/queries/pasada";
-import { ejecuciones, estadosOferta, ofertas } from "../src/schema";
+import { ejecuciones, estadosOferta, ofertas, puntuaciones } from "../src/schema";
 import {
   insertarEmpresa,
   openTestDb,
@@ -93,19 +93,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
     it("oferta nueva: devuelve creada=true y registra estado 'nueva'", async () => {
       const resultado = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
 
-      expect(resultado).toEqual({ creada: true });
+      expect(resultado).toEqual({ id: expect.any(Number), creada: true });
+      expect(resultado.id).toBeGreaterThan(0);
       const fila = await leerOferta("4455");
+      expect(resultado.id).toBe(fila.id);
       const estados = await leerEstados(fila.id);
       expect(estados).toHaveLength(1);
       expect(estados[0]?.estado).toBe("nueva");
     });
 
     it("oferta repetida: devuelve creada=false y no duplica estados_oferta", async () => {
-      await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      const primera = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      expect(primera.id).toBeGreaterThan(0);
 
       const resultado = await repo.guardarOferta(empresaId, oferta(), SEGUNDA_PASADA);
 
-      expect(resultado).toEqual({ creada: false });
+      expect(resultado).toEqual({ id: primera.id, creada: false });
       const fila = await leerOferta("4455");
       await expect(leerEstados(fila.id)).resolves.toHaveLength(1);
     });
@@ -117,7 +120,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
 
       const resultado = await repo.guardarOferta(empresaId, oferta(), SEGUNDA_PASADA);
 
-      expect(resultado).toEqual({ creada: false });
+      expect(resultado).toEqual({ id: fila.id, creada: false });
       const estados = await leerEstados(fila.id);
       expect(estados).toHaveLength(1);
       expect(estados[0]?.estado).toBe("nueva");
@@ -151,6 +154,39 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       const fila = await leerOferta("4455");
       expect(fila.desaparecida).toBe(false);
       expect(fila.ultimaVez.getTime()).toBe(TERCERA_PASADA.getTime());
+    });
+  });
+
+  describe("guardarPuntuacion", () => {
+    it("inserta la puntuacion de la oferta y devuelve creada=true", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      const resultado = await repo.guardarPuntuacion(id, {
+        puntuacion: 65,
+        motivo: "Buen encaje",
+        modelo: "sonnet",
+      });
+
+      expect(resultado).toEqual({ creada: true });
+      const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+      expect(filas).toHaveLength(1);
+      expect(filas[0]).toMatchObject({ puntuacion: 65, motivo: "Buen encaje", modelo: "sonnet" });
+    });
+
+    it("una segunda puntuacion para la misma oferta devuelve creada=false y no duplica la fila", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.guardarPuntuacion(id, { puntuacion: 65, motivo: "Primera", modelo: "sonnet" });
+
+      const resultado = await repo.guardarPuntuacion(id, {
+        puntuacion: 20,
+        motivo: "Segunda",
+        modelo: "sonnet",
+      });
+
+      expect(resultado).toEqual({ creada: false });
+      const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+      expect(filas).toHaveLength(1);
+      expect(filas[0]?.motivo).toBe("Primera");
     });
   });
 

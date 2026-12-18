@@ -1,5 +1,7 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { contarPuntuacionesDesde } from "../src/queries/puntuaciones";
+import { contarPuntuacionesDesde, guardarPuntuacion } from "../src/queries/puntuaciones";
+import { puntuaciones } from "../src/schema";
 import {
   insertarEmpresa,
   insertarOferta,
@@ -73,5 +75,117 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("contarPuntuacionesDesde", () =>
     const total = await contarPuntuacionesDesde(db, desde);
 
     expect(total).toBe(3);
+  });
+});
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("guardarPuntuacion", () => {
+  let base: TestDb;
+  let db: Db;
+  let ofertaId: number;
+  let otraOfertaId: number;
+
+  beforeAll(async () => {
+    base = await openTestDb();
+    db = base.db;
+  }, 60_000);
+
+  beforeEach(async () => {
+    await truncateTables(db);
+    const empresaId = await insertarEmpresa(db, {
+      nombre: "Acme",
+      estado: "aprobada",
+      ats: "greenhouse",
+      atsSlug: "acme",
+    });
+    ofertaId = await insertarOferta(db, {
+      empresaId,
+      idExterno: "1",
+      url: "https://example.com/ofertas/1",
+    });
+    otraOfertaId = await insertarOferta(db, {
+      empresaId,
+      idExterno: "2",
+      url: "https://example.com/ofertas/2",
+    });
+  });
+
+  afterAll(async () => {
+    await base.close();
+  });
+
+  async function filasDe(id: number) {
+    return db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+  }
+
+  it("inserta la puntuacion y devuelve creada=true con los campos guardados", async () => {
+    const resultado = await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 72,
+      motivo: "Encaja con backend",
+      modelo: "sonnet",
+    });
+
+    expect(resultado).toEqual({ creada: true });
+    const filas = await filasDe(ofertaId);
+    expect(filas).toHaveLength(1);
+    expect(filas[0]).toMatchObject({
+      ofertaId,
+      puntuacion: 72,
+      motivo: "Encaja con backend",
+      modelo: "sonnet",
+    });
+  });
+
+  it("guarda modelo null cuando no se conoce el modelo", async () => {
+    await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 40,
+      motivo: "Sin modelo",
+      modelo: null,
+    });
+
+    const filas = await filasDe(ofertaId);
+    expect(filas[0]?.modelo).toBeNull();
+  });
+
+  it("segunda llamada para la misma oferta devuelve creada=false, no inserta y conserva la primera", async () => {
+    await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 72,
+      motivo: "Primera",
+      modelo: "sonnet",
+    });
+
+    const segunda = await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 10,
+      motivo: "Segunda",
+      modelo: "sonnet",
+    });
+
+    expect(segunda).toEqual({ creada: false });
+    const filas = await filasDe(ofertaId);
+    expect(filas).toHaveLength(1);
+    expect(filas[0]).toMatchObject({ puntuacion: 72, motivo: "Primera" });
+  });
+
+  it("ofertas distintas tienen cada una su fila", async () => {
+    const primera = await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 60,
+      motivo: "Oferta uno",
+      modelo: "sonnet",
+    });
+    const segunda = await guardarPuntuacion(db, {
+      ofertaId: otraOfertaId,
+      puntuacion: 65,
+      motivo: "Oferta dos",
+      modelo: "sonnet",
+    });
+
+    expect(primera).toEqual({ creada: true });
+    expect(segunda).toEqual({ creada: true });
+    await expect(filasDe(ofertaId)).resolves.toHaveLength(1);
+    await expect(filasDe(otraOfertaId)).resolves.toHaveLength(1);
   });
 });
