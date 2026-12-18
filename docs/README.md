@@ -7,6 +7,7 @@ Que leer segun la tarea:
 | Entender el proyecto | `docs/producto/vision.md` |
 | Stack, fuentes de ofertas, puntuacion con Claude | `docs/decisiones/ADR-0001-stack-y-arquitectura.md` |
 | Autonomia de agentes, merge y ramas | `docs/decisiones/ADR-0002-autonomia-agentes.md` |
+| Fuentes para descubrir empresas | `docs/decisiones/ADR-0003-descubrimiento.md` |
 | Crear o preparar issues | `docs/flujo/issues.md` |
 | Siguiente trabajo previsto | Issues abiertas del repositorio (`gh issue list`) |
 | Configurar GitHub, Komodo, Telegram y el token de Claude | `docs/operaciones/configuracion-github.md` |
