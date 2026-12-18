@@ -9,7 +9,7 @@ Herramienta personal (un solo usuario) que vigila ofertas de empleo, las puntua 
 - CI/CD: `.github/workflows/` (`ci.yml`, `deploy.yml`). Cada merge a `main` publica imagenes en GHCR y dispara el despliegue en Komodo.
 
 ## Comandos
-- Entorno dev: `docker compose -f docker-compose.dev.yml up -d` (PostgreSQL). La app se arranca con `npm run dev` en cada workspace.
+- Entorno dev: `docker compose -f docker-compose.dev.yml up --build` (PostgreSQL, migraciones, datos de ejemplo, web y worker con recarga en caliente; detalle en `docs/operaciones/entorno-local.md`).
 - Verificacion (desde la raiz): `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 - Hooks locales: `node --test tests/hooks/*.test.mjs`. Activar el hook git una vez por clon: `git config core.hooksPath .githooks`.
 - Todo montaje de volumen lleva sufijo `:z` (SELinux y Podman rootless).
