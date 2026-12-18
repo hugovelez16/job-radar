@@ -1,0 +1,120 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import * as paquete from "../src/index.js";
+import { listarOfertasNuevasDesde } from "../src/queries/resumen.js";
+import {
+  insertarEmpresa,
+  insertarOferta,
+  openTestDb,
+  truncateTables,
+  type TestDb,
+} from "./helpers";
+
+const DESDE = new Date("2026-06-01T00:00:00Z");
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertasNuevasDesde", () => {
+  let base: TestDb;
+
+  beforeAll(async () => {
+    base = await openTestDb();
+  }, 60_000);
+
+  beforeEach(async () => {
+    await truncateTables(base.db);
+  });
+
+  afterAll(async () => {
+    await base.close();
+  });
+
+  it("se exporta desde el indice del paquete", () => {
+    expect(typeof paquete.listarOfertasNuevasDesde).toBe("function");
+  });
+
+  it("devuelve solo las ofertas con primeraVez >= desde que no estan desaparecidas", async () => {
+    const empresaId = await insertarEmpresa(base.db, { nombre: "Acme" });
+    await insertarOferta(base.db, {
+      empresaId,
+      idExterno: "anterior",
+      titulo: "Anterior",
+      primeraVez: new Date("2026-05-31T23:59:59Z"),
+    });
+    const idPosterior = await insertarOferta(base.db, {
+      empresaId,
+      idExterno: "posterior",
+      titulo: "Posterior vigente",
+      ubicacion: "Madrid",
+      sueldo: "40.000 EUR",
+      primeraVez: new Date("2026-06-02T10:00:00Z"),
+    });
+    await insertarOferta(base.db, {
+      empresaId,
+      idExterno: "desaparecida",
+      titulo: "Posterior desaparecida",
+      primeraVez: new Date("2026-06-03T10:00:00Z"),
+      desaparecida: true,
+    });
+
+    const ofertas = await listarOfertasNuevasDesde(base.db, DESDE);
+
+    expect(ofertas).toEqual([
+      {
+        id: idPosterior,
+        titulo: "Posterior vigente",
+        empresa: "Acme",
+        ubicacion: "Madrid",
+        sueldo: "40.000 EUR",
+      },
+    ]);
+  });
+
+  it("incluye la oferta cuya primeraVez coincide exactamente con desde", async () => {
+    const empresaId = await insertarEmpresa(base.db, { nombre: "Acme" });
+    const idExacta = await insertarOferta(base.db, {
+      empresaId,
+      idExterno: "exacta",
+      primeraVez: DESDE,
+    });
+
+    const ofertas = await listarOfertasNuevasDesde(base.db, DESDE);
+
+    expect(ofertas.map((o) => o.id)).toEqual([idExacta]);
+  });
+
+  it("devuelve un array vacio cuando no hay ofertas nuevas", async () => {
+    const empresaId = await insertarEmpresa(base.db, { nombre: "Acme" });
+    await insertarOferta(base.db, {
+      empresaId,
+      idExterno: "antigua",
+      primeraVez: new Date("2026-01-01T00:00:00Z"),
+    });
+
+    await expect(listarOfertasNuevasDesde(base.db, DESDE)).resolves.toEqual([]);
+  });
+
+  it("ordena por nombre de empresa y luego por titulo", async () => {
+    const acme = await insertarEmpresa(base.db, { nombre: "Acme", ats: "greenhouse", atsSlug: "acme" });
+    const zeta = await insertarEmpresa(base.db, { nombre: "Zeta", ats: "lever", atsSlug: "zeta" });
+    const idZetaA = await insertarOferta(base.db, {
+      empresaId: zeta,
+      idExterno: "z1",
+      titulo: "Analista",
+      primeraVez: new Date("2026-06-02T10:00:00Z"),
+    });
+    const idAcmeB = await insertarOferta(base.db, {
+      empresaId: acme,
+      idExterno: "a1",
+      titulo: "Backend",
+      primeraVez: new Date("2026-06-02T10:00:00Z"),
+    });
+    const idAcmeA = await insertarOferta(base.db, {
+      empresaId: acme,
+      idExterno: "a2",
+      titulo: "Arquitecto",
+      primeraVez: new Date("2026-06-02T10:00:00Z"),
+    });
+
+    const ofertas = await listarOfertasNuevasDesde(base.db, DESDE);
+
+    expect(ofertas.map((o) => o.id)).toEqual([idAcmeA, idAcmeB, idZetaA]);
+  });
+});
