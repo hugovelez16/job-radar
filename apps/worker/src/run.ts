@@ -1,10 +1,11 @@
-import type { OfertaNormalizada } from "./connectors/types.js";
+import type { Ats, OfertaNormalizada } from "./connectors/types.js";
 import { puntuarLote, type OpcionesPuntuacion, type ResultadoPuntuacion } from "./scoring/claude.js";
 import type { Perfil } from "./scoring/perfil.js";
 import { evaluarOferta } from "./scoring/reglas.js";
 
 const PAUSA_POR_DEFECTO_MS = 5000;
 const DIAS_CERO_OFERTAS_POR_DEFECTO = 3;
+const DIAS_PENDIENTES_POR_DEFECTO = 7;
 const DIA_MS = 24 * 60 * 60 * 1000;
 
 export interface EmpresaAprobada {
@@ -39,8 +40,23 @@ export interface PuntuacionAGuardar {
   modelo: string;
 }
 
+// Oferta activa sin puntuacion, leida de la base de datos en una pasada anterior.
+export interface PendientePuntuar {
+  id: number;
+  empresaId: number;
+  ats: string;
+  atsSlug: string;
+  idExterno: string;
+  titulo: string;
+  texto: string;
+  ubicacion: string | null;
+  sueldo: string | null;
+  url: string;
+}
+
 export interface RepositorioPasada {
   listarEmpresasAprobadas(): Promise<EmpresaAprobada[]>;
+  listarPendientesPuntuar(desde: Date): Promise<PendientePuntuar[]>;
   guardarOferta(
     empresaId: number,
     oferta: OfertaAGuardar,
@@ -87,6 +103,8 @@ export interface DependenciasPasada {
   log?: Logger;
   pausaMs?: number;
   diasCeroOfertas?: number;
+  // Ventana hacia atras, desde el inicio de la pasada, para reintentar ofertas sin puntuar.
+  diasPendientes?: number;
   // Sin esta dependencia la pasada no puntua: las ofertas nuevas cuentan como sin puntuar.
   puntuacion?: DependenciasPuntuacion;
 }
@@ -100,10 +118,12 @@ export interface ResumenPasada {
   ofertasPuntuadas: number;
   ofertasDescartadas: number;
   ofertasSinPuntuar: number;
+  // Pendientes de pasadas anteriores incluidas en la puntuacion, sin contar duplicadas de las nuevas.
+  ofertasPendientes: number;
   errores: ErrorEjecucion[];
 }
 
-// Oferta nueva de esta pasada, pendiente de puntuar.
+// Oferta a puntuar en esta pasada: nueva, o pendiente de una pasada anterior.
 interface CandidataPuntuar {
   ofertaId: number;
   empresaId: number;
@@ -133,6 +153,21 @@ function mapearOferta(ats: string, atsSlug: string, oferta: OfertaNormalizada): 
   };
 }
 
+// Convierte una pendiente de la base de datos en la oferta normalizada que usa el scoring.
+function pendienteAOferta(pendiente: PendientePuntuar): OfertaNormalizada {
+  return {
+    // El ats se guardo desde un conector, asi que es uno de los valores de Ats.
+    ats: pendiente.ats as Ats,
+    slug: pendiente.atsSlug,
+    idExterno: pendiente.idExterno,
+    titulo: pendiente.titulo,
+    texto: pendiente.texto,
+    ubicacion: pendiente.ubicacion ?? "",
+    url: pendiente.url,
+    ...(pendiente.sueldo !== null ? { sueldo: pendiente.sueldo } : {}),
+  };
+}
+
 function calcularResultado(fallos: number, totalEmpresas: number): ResultadoPasada {
   if (fallos === 0) {
     return "ok";
@@ -144,15 +179,17 @@ function calcularResultado(fallos: number, totalEmpresas: number): ResultadoPasa
  * Ejecuta una pasada completa: lista las empresas aprobadas, consulta el conector
  * de cada ATS, guarda las ofertas y marca como desaparecidas las que ya no aparecen.
  * Un fallo en una empresa no detiene a las demas.
- * Si se indica `puntuacion`, al terminar el bucle puntua las ofertas nuevas que pasan
- * las reglas del perfil, en una sola llamada al lote. Los fallos de puntuacion se
- * registran como errores, pero no cambian el resultado de la pasada.
+ * Si se indica `puntuacion`, al terminar el bucle puntua en una sola llamada al lote las
+ * ofertas nuevas y las pendientes (sin puntuacion, creadas en los ultimos `diasPendientes`
+ * dias antes del inicio) que pasan las reglas del perfil. Las nuevas van primero. Los
+ * fallos de puntuacion se registran como errores, pero no cambian el resultado de la pasada.
  */
 export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenPasada> {
   const { repositorio: repo, conectores, sleep, ahora } = deps;
   const log = deps.log ?? logPorDefecto;
   const pausaMs = deps.pausaMs ?? PAUSA_POR_DEFECTO_MS;
   const diasCeroOfertas = deps.diasCeroOfertas ?? DIAS_CERO_OFERTAS_POR_DEFECTO;
+  const diasPendientes = deps.diasPendientes ?? DIAS_PENDIENTES_POR_DEFECTO;
 
   const inicio = ahora();
   const ejecucionId = await repo.iniciarEjecucion(inicio);
@@ -175,6 +212,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
   let ofertasPuntuadas = 0;
   let ofertasDescartadas = 0;
   let ofertasSinPuntuar = 0;
+  let ofertasPendientes = 0;
 
   function registrarFallo(empresaId: number, mensaje: string): void {
     fallos++;
@@ -201,6 +239,29 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     log.warn(`${mensaje} (empresa ${empresa.id})`);
   }
 
+  // Pendientes de pasadas anteriores, sin las que ya son nuevas en esta pasada.
+  // Si la consulta falla se registra el error y se devuelven solo las nuevas.
+  async function cargarPendientes(): Promise<CandidataPuntuar[]> {
+    let filas: PendientePuntuar[];
+    try {
+      filas = await repo.listarPendientesPuntuar(
+        new Date(inicio.getTime() - diasPendientes * DIA_MS),
+      );
+    } catch (error) {
+      registrarErrorPuntuacion(0, `Pendientes sin consultar: ${mensajeDe(error)}`);
+      return [];
+    }
+
+    const idsNuevas = new Set(candidatas.map((candidata) => candidata.ofertaId));
+    const sinDuplicar = filas.filter((fila) => !idsNuevas.has(fila.id));
+    ofertasPendientes = sinDuplicar.length;
+    return sinDuplicar.map((fila) => ({
+      ofertaId: fila.id,
+      empresaId: fila.empresaId,
+      oferta: pendienteAOferta(fila),
+    }));
+  }
+
   // Puntua las candidatas: reglas, una sola llamada al lote y guardado por oferta.
   async function puntuarCandidatas(): Promise<void> {
     const dependencias = deps.puntuacion;
@@ -212,8 +273,11 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     const { perfil, opciones } = dependencias;
     const funcionLote = dependencias.puntuarLote ?? puntuarLote;
 
+    const pendientes = await cargarPendientes();
+    const lista = [...candidatas, ...pendientes];
+
     const pasan: CandidataPuntuar[] = [];
-    for (const candidata of candidatas) {
+    for (const candidata of lista) {
       try {
         const { decision } = evaluarOferta(candidata.oferta, perfil);
         if (decision === "descartar") {
@@ -350,6 +414,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     ofertasPuntuadas,
     ofertasDescartadas,
     ofertasSinPuntuar,
+    ofertasPendientes,
     errores,
   };
 }
