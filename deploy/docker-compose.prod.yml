@@ -28,8 +28,8 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-radar}
-      AUTH_SECRET: ${AUTH_SECRET:?define AUTH_SECRET}
-      OWNER_EMAIL: ${OWNER_EMAIL:?define OWNER_EMAIL}
+      TOTP_SECRET: ${TOTP_SECRET:?define TOTP_SECRET}
+      COOKIE_SECRET: ${COOKIE_SECRET:?define COOKIE_SECRET}
     ports:
       - "${WEB_PORT:-3000}:3000"
 
