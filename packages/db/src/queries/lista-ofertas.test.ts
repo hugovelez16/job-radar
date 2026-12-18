@@ -8,7 +8,11 @@ import {
   type TestDb,
 } from "../../tests/helpers";
 import { estadosOferta, puntuaciones, type EstadoOferta } from "../schema";
-import { listarOfertas } from "./lista-ofertas";
+import {
+  contarOfertas,
+  LIMITE_OFERTAS_POR_DEFECTO,
+  listarOfertas,
+} from "./lista-ofertas";
 
 type Estado = EstadoOferta["estado"];
 
@@ -159,5 +163,112 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
     await fijarEstado(oculta, "interesa");
 
     expect(await listarOfertas(db, { estado: "interesa" })).toEqual([]);
+  });
+
+  it("aplica limite 50 por defecto y permite paginar con limite y desplazamiento manteniendo el orden", async () => {
+    expect(LIMITE_OFERTAS_POR_DEFECTO).toBe(50);
+
+    const a = await insertarOferta(db, { empresaId, idExterno: "a" });
+    const b = await insertarOferta(db, { empresaId, idExterno: "b" });
+    const c = await insertarOferta(db, { empresaId, idExterno: "c" });
+    const d = await insertarOferta(db, { empresaId, idExterno: "d" });
+    const e = await insertarOferta(db, { empresaId, idExterno: "e" });
+    await puntuar(a, 40);
+    await puntuar(b, 90);
+    await puntuar(c, 70);
+    await puntuar(d, 70);
+    // Orden esperado: b (90), d (70), c (70), a (40), e (null).
+
+    const pagina1 = await listarOfertas(db, { limite: 2, desplazamiento: 0 });
+    const pagina2 = await listarOfertas(db, { limite: 2, desplazamiento: 2 });
+    const pagina3 = await listarOfertas(db, { limite: 2, desplazamiento: 4 });
+
+    expect(pagina1.map((fila) => fila.id)).toEqual([b, d]);
+    expect(pagina2.map((fila) => fila.id)).toEqual([c, a]);
+    expect(pagina3.map((fila) => fila.id)).toEqual([e]);
+    expect(await contarOfertas(db)).toBe(5);
+  });
+
+  it("limita a 50 filas por defecto cuando hay mas ofertas en la base de datos", async () => {
+    for (let i = 1; i <= 55; i += 1) {
+      await insertarOferta(db, { empresaId, idExterno: `of-${i}`, titulo: `Oferta ${i}` });
+    }
+
+    const primeraPagina = await listarOfertas(db);
+    const segundaPagina = await listarOfertas(db, { desplazamiento: 50 });
+
+    expect(primeraPagina).toHaveLength(50);
+    expect(segundaPagina).toHaveLength(5);
+    expect(await contarOfertas(db)).toBe(55);
+  });
+
+  it("busca por texto en titulo y empresa sin distinguir mayusculas y combinando con estado", async () => {
+    const otraEmpresa = await insertarEmpresa(db, { nombre: "Nube Solar" });
+    const a = await insertarOferta(db, {
+      empresaId,
+      idExterno: "a",
+      titulo: "Ingeniero DevOps Senior",
+    });
+    const b = await insertarOferta(db, {
+      empresaId: otraEmpresa,
+      idExterno: "b",
+      titulo: "Desarrollador Backend",
+    });
+    const c = await insertarOferta(db, {
+      empresaId,
+      idExterno: "c",
+      titulo: "Analista de Datos",
+    });
+    await fijarEstado(a, "interesa");
+    await fijarEstado(b, "interesa");
+    await fijarEstado(c, "descartada");
+
+    const porTitulo = await listarOfertas(db, { busqueda: "devops" });
+    expect(porTitulo.map((fila) => fila.id)).toEqual([a]);
+    expect(await contarOfertas(db, { busqueda: "devops" })).toBe(1);
+
+    const porEmpresa = await listarOfertas(db, { busqueda: "SOLAR" });
+    expect(porEmpresa.map((fila) => fila.id)).toEqual([b]);
+    expect(await contarOfertas(db, { busqueda: "SOLAR" })).toBe(1);
+
+    const combinado = await listarOfertas(db, { estado: "interesa", busqueda: "backend" });
+    expect(combinado.map((fila) => fila.id)).toEqual([b]);
+    expect(await contarOfertas(db, { estado: "interesa", busqueda: "backend" })).toBe(1);
+
+    const sinCoincidencias = await listarOfertas(db, { estado: "descartada", busqueda: "devops" });
+    expect(sinCoincidencias).toEqual([]);
+    expect(await contarOfertas(db, { estado: "descartada", busqueda: "devops" })).toBe(0);
+  });
+
+  it("escapa comodines LIKE y trata entradas con sintaxis SQL de forma parametrizada", async () => {
+    const literal = await insertarOferta(db, {
+      empresaId,
+      idExterno: "literal",
+      titulo: "Ingeniero 100% remoto_cloud",
+    });
+    await insertarOferta(db, {
+      empresaId,
+      idExterno: "otra",
+      titulo: "Ingeniero 1000 remotoXcloud",
+    });
+
+    const conPorcentaje = await listarOfertas(db, { busqueda: "100%" });
+    expect(conPorcentaje.map((fila) => fila.id)).toEqual([literal]);
+
+    const conGuionBajo = await listarOfertas(db, { busqueda: "remoto_cloud" });
+    expect(conGuionBajo.map((fila) => fila.id)).toEqual([literal]);
+
+    const intentoSql = await listarOfertas(db, { busqueda: "' OR 1=1 --" });
+    expect(intentoSql).toEqual([]);
+    expect(await contarOfertas(db, { busqueda: "' OR 1=1 --" })).toBe(0);
+  });
+
+  it("ignora busqueda vacia o solo con espacios y acota limite/desplazamiento negativos", async () => {
+    const id = await insertarOferta(db, { empresaId, idExterno: "unica" });
+
+    expect((await listarOfertas(db, { busqueda: "   " })).map((fila) => fila.id)).toEqual([id]);
+    expect(
+      (await listarOfertas(db, { limite: -5, desplazamiento: -10 })).map((fila) => fila.id),
+    ).toEqual([id]);
   });
 });
