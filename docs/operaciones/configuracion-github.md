@@ -41,6 +41,21 @@ El stack `job-radar` se declara en el repositorio `homelab-stacks` (`komodo/stac
 | `JOB_RADAR_TELEGRAM_CHAT_ID` | `TELEGRAM_CHAT_ID` |
 | `JOB_RADAR_CLAUDE_CODE_OAUTH_TOKEN` | `CLAUDE_CODE_OAUTH_TOKEN` |
 
+### Variables opcionales del worker
+
+Las siguientes variables son opcionales y publicas: en Komodo van en claro dentro del campo `environment` del stack, no como variables secretas (`[[...]]`). Si no se definen, `deploy/docker-compose.prod.yml` aplica los mismos valores por defecto que usa el codigo:
+
+| Variable | Por defecto | Valores admitidos |
+|---|---|---|
+| `RESUMEN_SIN_OFERTAS` | `mensaje` | `mensaje` o `ninguno` (que hacer cuando no hay ofertas nuevas) |
+| `UMBRAL_DESTACADA` | `80` | Entero `0`-`100` (puntuacion minima para marcar una oferta como destacada) |
+| `CLAUDE_MODELO` | `sonnet` | Nombre de modelo aceptado por `claude -p` |
+| `CLAUDE_MAX_LLAMADAS_DIA` | `30` | Entero `>= 0` (tope diario UTC de llamadas a `claude -p`) |
+| `CLAUDE_TIMEOUT_MS` | `120000` | Entero `>= 1` (tiempo maximo por llamada en milisegundos) |
+| `JOB_RADAR_HORAS` | `08:00,20:00` | Hasta dos horas `HH:MM` separadas por coma en `Europe/Madrid` |
+
+`CLAUDE_EJECUTABLE` y `JOB_RADAR_PERFIL` no se pasan desde `deploy/docker-compose.prod.yml` porque fijan el binario y el perfil empaquetado en la imagen y no deben cambiarse en produccion.
+
 Acceso de la web (TOTP):
 - La web debe correr con una sola instancia: el ultimo paso TOTP usado y los limitadores de intentos viven en memoria.
 - Rotar `COOKIE_SECRET` cierra todas las sesiones abiertas.
