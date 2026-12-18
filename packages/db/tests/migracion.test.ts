@@ -5,6 +5,7 @@ import { openTestDb, resetSchema, type TestDb } from "./helpers";
 const TABLAS_ESPERADAS = [
   "ejecuciones",
   "empresas",
+  "envios",
   "estados_oferta",
   "ofertas",
   "puntuaciones",
@@ -25,14 +26,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("migracion", () => {
     await expect(resetSchema(base.db)).resolves.toBeUndefined();
   });
 
-  it("crea las 5 tablas del dominio en el esquema public", async () => {
+  it("crea las 6 tablas del dominio en el esquema public", async () => {
     await resetSchema(base.db);
 
     const { rows } = await base.db.execute<{ table_name: string }>(sql`
       SELECT table_name
       FROM information_schema.tables
       WHERE table_schema = 'public'
-        AND table_name IN ('empresas', 'ofertas', 'puntuaciones', 'estados_oferta', 'ejecuciones')
+        AND table_name IN ('empresas', 'ofertas', 'puntuaciones', 'estados_oferta', 'ejecuciones', 'envios')
       ORDER BY table_name
     `);
 

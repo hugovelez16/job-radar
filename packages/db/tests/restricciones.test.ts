@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ejecuciones, empresas, estadosOferta, ofertas, puntuaciones } from "../src/schema";
+import { ejecuciones, empresas, envios, estadosOferta, ofertas, puntuaciones } from "../src/schema";
 import {
   captureSqlState,
   insertarEmpresa,
@@ -212,11 +212,194 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("restricciones del esquema", () 
     });
   });
 
+  describe("envios", () => {
+    it("usa 'pendiente' como estado por defecto", async () => {
+      const ofertaId = await insertarOferta(db, { empresaId: await insertarEmpresa(db) });
+
+      const [fila] = await db
+        .insert(envios)
+        .values({
+          ofertaId,
+          destinatario: "rrhh@example.invalid",
+          origenDestinatario: "oferta",
+          asunto: "Candidatura",
+        })
+        .returning();
+
+      expect(fila?.estado).toBe("pendiente");
+    });
+
+    it("rechaza un estado fuera del enum", async () => {
+      const ofertaId = await insertarOferta(db, { empresaId: await insertarEmpresa(db) });
+
+      const codigo = await captureSqlState(
+        db.insert(envios).values({
+          ofertaId,
+          destinatario: "rrhh@example.invalid",
+          origenDestinatario: "oferta",
+          asunto: "Candidatura",
+          estado: "cancelado" as never,
+        }),
+      );
+
+      expect(codigo).toBe(INVALID_TEXT_REPRESENTATION);
+    });
+
+    it("rechaza un origenDestinatario fuera del enum", async () => {
+      const ofertaId = await insertarOferta(db, { empresaId: await insertarEmpresa(db) });
+
+      const codigo = await captureSqlState(
+        db.insert(envios).values({
+          ofertaId,
+          destinatario: "rrhh@example.invalid",
+          origenDestinatario: "scrapeado" as never,
+          asunto: "Candidatura",
+        }),
+      );
+
+      expect(codigo).toBe(INVALID_TEXT_REPRESENTATION);
+    });
+
+    it("rechaza cuando ofertaId y empresaId son ambos null", async () => {
+      const codigo = await captureSqlState(
+        db.insert(envios).values({
+          destinatario: "rrhh@example.invalid",
+          origenDestinatario: "manual",
+          asunto: "Candidatura",
+        }),
+      );
+
+      expect(codigo).toBe(CHECK_VIOLATION);
+    });
+
+    it("rechaza cuando ofertaId y empresaId estan ambos informados", async () => {
+      const empresaId = await insertarEmpresa(db);
+      const ofertaId = await insertarOferta(db, { empresaId });
+
+      const codigo = await captureSqlState(
+        db.insert(envios).values({
+          ofertaId,
+          empresaId,
+          destinatario: "rrhh@example.invalid",
+          origenDestinatario: "oferta",
+          asunto: "Candidatura",
+        }),
+      );
+
+      expect(codigo).toBe(CHECK_VIOLATION);
+    });
+
+    it.each(["RRHH@example.invalid", " rrhh@example.invalid", "rrhh@example.invalid ", ""])(
+      "rechaza destinatario no normalizado o vacio (%s)",
+      async (destinatario) => {
+        const ofertaId = await insertarOferta(db, { empresaId: await insertarEmpresa(db) });
+
+        const codigo = await captureSqlState(
+          db.insert(envios).values({
+            ofertaId,
+            destinatario,
+            origenDestinatario: "oferta",
+            asunto: "Candidatura",
+          }),
+        );
+
+        expect(codigo).toBe(CHECK_VIOLATION);
+      },
+    );
+
+    it("rechaza duplicado (ofertaId, destinatario) pero permite otra oferta u otro destinatario", async () => {
+      const empresaId = await insertarEmpresa(db);
+      const oferta1 = await insertarOferta(db, { empresaId, idExterno: "1" });
+      const oferta2 = await insertarOferta(db, { empresaId, idExterno: "2" });
+
+      await db.insert(envios).values({
+        ofertaId: oferta1,
+        destinatario: "rrhh@example.invalid",
+        origenDestinatario: "oferta",
+        asunto: "Candidatura 1",
+      });
+
+      const codigo = await captureSqlState(
+        db.insert(envios).values({
+          ofertaId: oferta1,
+          destinatario: "rrhh@example.invalid",
+          origenDestinatario: "oferta",
+          asunto: "Candidatura duplicada",
+        }),
+      );
+      expect(codigo).toBe(UNIQUE_VIOLATION);
+
+      await expect(
+        db.insert(envios).values({
+          ofertaId: oferta2,
+          destinatario: "rrhh@example.invalid",
+          origenDestinatario: "oferta",
+          asunto: "Candidatura otra oferta",
+        }),
+      ).resolves.toBeDefined();
+
+      await expect(
+        db.insert(envios).values({
+          ofertaId: oferta1,
+          destinatario: "talento@example.invalid",
+          origenDestinatario: "manual",
+          asunto: "Candidatura otro correo",
+        }),
+      ).resolves.toBeDefined();
+    });
+
+    it("rechaza duplicado (empresaId, destinatario) pero permite otra empresa u otro destinatario", async () => {
+      const empresa1 = await insertarEmpresa(db, { nombre: "Acme 1", ats: "greenhouse", atsSlug: "acme-1" });
+      const empresa2 = await insertarEmpresa(db, { nombre: "Acme 2", ats: "greenhouse", atsSlug: "acme-2" });
+
+      await db.insert(envios).values({
+        empresaId: empresa1,
+        destinatario: "contacto@example.invalid",
+        origenDestinatario: "manual",
+        asunto: "Candidatura espontanea",
+      });
+
+      const codigo = await captureSqlState(
+        db.insert(envios).values({
+          empresaId: empresa1,
+          destinatario: "contacto@example.invalid",
+          origenDestinatario: "manual",
+          asunto: "Candidatura duplicada",
+        }),
+      );
+      expect(codigo).toBe(UNIQUE_VIOLATION);
+
+      await expect(
+        db.insert(envios).values({
+          empresaId: empresa2,
+          destinatario: "contacto@example.invalid",
+          origenDestinatario: "manual",
+          asunto: "Otra empresa",
+        }),
+      ).resolves.toBeDefined();
+
+      await expect(
+        db.insert(envios).values({
+          empresaId: empresa1,
+          destinatario: "empleo@example.invalid",
+          origenDestinatario: "manual",
+          asunto: "Otro correo",
+        }),
+      ).resolves.toBeDefined();
+    });
+  });
+
   describe("borrado en cascada", () => {
-    it("borrar una oferta borra sus puntuaciones y su estado", async () => {
+    it("borrar una oferta borra sus puntuaciones, su estado y sus envios", async () => {
       const ofertaId = await insertarOferta(db, { empresaId: await insertarEmpresa(db) });
       await db.insert(puntuaciones).values({ ofertaId, puntuacion: 80, motivo: "Encaja" });
       await db.insert(estadosOferta).values({ ofertaId });
+      await db.insert(envios).values({
+        ofertaId,
+        destinatario: "rrhh@example.invalid",
+        origenDestinatario: "oferta",
+        asunto: "Candidatura",
+      });
 
       await db.delete(ofertas).where(eq(ofertas.id, ofertaId));
 
@@ -228,9 +411,33 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("restricciones del esquema", () 
         .select()
         .from(estadosOferta)
         .where(eq(estadosOferta.ofertaId, ofertaId));
+      const enviosRestantes = await db
+        .select()
+        .from(envios)
+        .where(eq(envios.ofertaId, ofertaId));
 
       expect(puntuacionesRestantes).toHaveLength(0);
       expect(estadosRestantes).toHaveLength(0);
+      expect(enviosRestantes).toHaveLength(0);
+    });
+
+    it("borrar una empresa borra sus envios asociados", async () => {
+      const empresaId = await insertarEmpresa(db);
+      await db.insert(envios).values({
+        empresaId,
+        destinatario: "rrhh@example.invalid",
+        origenDestinatario: "manual",
+        asunto: "Candidatura",
+      });
+
+      await db.delete(empresas).where(eq(empresas.id, empresaId));
+
+      const enviosRestantes = await db
+        .select()
+        .from(envios)
+        .where(eq(envios.empresaId, empresaId));
+
+      expect(enviosRestantes).toHaveLength(0);
     });
   });
 });
