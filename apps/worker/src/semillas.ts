@@ -1,0 +1,254 @@
+// Siembra de empresas desde el perfil: las semillas las puso el propietario, asi que un ATS
+// conocido con conector entra ya aprobado. Nunca actualiza filas existentes.
+
+import { z } from "zod";
+import { normalizarNombre, slugsCandidatos } from "./discovery/normalizar.js";
+
+export interface SemillaPerfil {
+  nombre: string;
+  ats: string | null;
+  atsSlug: string | null;
+  urlEmpleo: string | null;
+}
+
+export interface EmpresaSemillaNueva {
+  nombre: string;
+  estado: "aprobada" | "candidata";
+  ats: string | null;
+  atsSlug: string | null;
+  urlEmpleo: string | null;
+}
+
+export interface RepositorioSemillas {
+  listarNombresEmpresas(): Promise<string[]>;
+  // Devuelve false si ya existia (conflicto ats + slug).
+  insertarEmpresa(empresa: EmpresaSemillaNueva): Promise<boolean>;
+}
+
+export interface AtsSondeado {
+  ats: string;
+  slug: string;
+  urlEmpleo: string;
+}
+
+export interface LoggerSemillas {
+  info(mensaje: string): void;
+  warn(mensaje: string): void;
+  error(mensaje: string): void;
+}
+
+export interface ResumenSiembra {
+  existentes: number;
+  aprobadas: number;
+  candidatas: number;
+  candidatasConAts: number;
+  avisos: number;
+  errores: number;
+}
+
+export interface OpcionesSembrar {
+  semillas: readonly SemillaPerfil[];
+  repositorio: RepositorioSemillas;
+  atsConConector: ReadonlySet<string>;
+  sondear: (slugs: readonly string[]) => Promise<AtsSondeado | null>;
+  log?: LoggerSemillas;
+}
+
+const logPorDefecto: LoggerSemillas = {
+  info: (mensaje) => console.log(mensaje),
+  warn: (mensaje) => console.warn(mensaje),
+  error: (mensaje) => console.error(mensaje),
+};
+
+const textoNoVacio = z.string().trim().min(1);
+
+const PATRON_SLUG = /^[A-Za-z0-9_./-]+$/;
+
+function esUrlHttps(texto: string): boolean {
+  try {
+    return new URL(texto).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+const entradaTextoSchema = textoNoVacio.transform(
+  (nombre): SemillaPerfil => ({ nombre, ats: null, atsSlug: null, urlEmpleo: null }),
+);
+
+const entradaObjetoSchema = z
+  .object({
+    nombre: textoNoVacio,
+    ats: textoNoVacio.nullish(),
+    ats_slug: textoNoVacio
+      .refine((s) => PATRON_SLUG.test(s), { message: "ats_slug con caracteres no permitidos" })
+      .nullish(),
+    url_empleo: textoNoVacio
+      .refine(esUrlHttps, { message: "url_empleo debe ser una URL https" })
+      .nullish(),
+  })
+  .refine((e) => (e.ats == null) === (e.ats_slug == null), {
+    message: "ats y ats_slug van juntos",
+  })
+  .transform(
+    (e): SemillaPerfil => ({
+      nombre: e.nombre,
+      ats: e.ats ?? null,
+      atsSlug: e.ats_slug ?? null,
+      urlEmpleo: e.url_empleo ?? null,
+    }),
+  );
+
+function nombreDeEntrada(entrada: unknown): string | null {
+  if (typeof entrada === "string") {
+    return entrada.trim() === "" ? null : entrada.trim();
+  }
+  if (typeof entrada === "object" && entrada !== null) {
+    const nombre = (entrada as Record<string, unknown>).nombre;
+    if (typeof nombre === "string" && nombre.trim() !== "") {
+      return nombre.trim();
+    }
+  }
+  return null;
+}
+
+function mensajeDe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Lee la seccion `empresas_semilla` del perfil. Las entradas invalidas se omiten con un
+ * aviso; sin seccion o si no es una lista, devuelve una lista vacia.
+ */
+export function leerSemillas(
+  perfil: unknown,
+  log: Pick<LoggerSemillas, "warn"> = logPorDefecto,
+): SemillaPerfil[] {
+  if (typeof perfil !== "object" || perfil === null) {
+    return [];
+  }
+  const seccion = (perfil as Record<string, unknown>).empresas_semilla;
+  if (!Array.isArray(seccion)) {
+    return [];
+  }
+
+  const semillas: SemillaPerfil[] = [];
+  seccion.forEach((entrada: unknown, indice: number) => {
+    const resultado =
+      typeof entrada === "string"
+        ? entradaTextoSchema.safeParse(entrada)
+        : entradaObjetoSchema.safeParse(entrada);
+    if (resultado.success) {
+      semillas.push(resultado.data);
+    } else {
+      const nombre = nombreDeEntrada(entrada);
+      const causa = resultado.error.issues[0]?.message ?? "entrada no valida";
+      const etiqueta = nombre === null ? `Semilla ${indice + 1}` : `Semilla ${indice + 1} "${nombre}"`;
+      log.warn(`[WARNING] ${etiqueta} omitida en empresas_semilla: ${causa}`);
+    }
+  });
+  return semillas;
+}
+
+/**
+ * Inserta las semillas que aun no existen (por nombre normalizado). Es idempotente y
+ * un fallo en una semilla no impide procesar las demas.
+ */
+export async function sembrarEmpresas(opciones: OpcionesSembrar): Promise<ResumenSiembra> {
+  const { semillas, repositorio, atsConConector, sondear } = opciones;
+  const log = opciones.log ?? logPorDefecto;
+  const resumen: ResumenSiembra = {
+    existentes: 0,
+    aprobadas: 0,
+    candidatas: 0,
+    candidatasConAts: 0,
+    avisos: 0,
+    errores: 0,
+  };
+
+  if (semillas.length === 0) {
+    return resumen;
+  }
+
+  const conocidos = new Set((await repositorio.listarNombresEmpresas()).map(normalizarNombre));
+
+  for (const semilla of semillas) {
+    const clave = normalizarNombre(semilla.nombre);
+    if (clave === "") {
+      log.warn(`[WARNING] Semilla "${semilla.nombre}" omitida: el nombre no tiene texto util`);
+      resumen.avisos++;
+      continue;
+    }
+    if (conocidos.has(clave)) {
+      resumen.existentes++;
+      continue;
+    }
+    conocidos.add(clave);
+
+    try {
+      let empresa: EmpresaSemillaNueva;
+      if (semilla.ats !== null && semilla.atsSlug !== null) {
+        const conConector = atsConConector.has(semilla.ats);
+        empresa = {
+          nombre: semilla.nombre,
+          estado: conConector ? "aprobada" : "candidata",
+          ats: semilla.ats,
+          atsSlug: semilla.atsSlug,
+          urlEmpleo: semilla.urlEmpleo,
+        };
+        if (!conConector) {
+          log.warn(
+            `[WARNING] Semilla "${semilla.nombre}": ATS "${semilla.ats}" sin conector, queda como candidata`,
+          );
+          resumen.avisos++;
+        }
+      } else {
+        const slugs = slugsCandidatos(semilla.nombre);
+        const encontrado = slugs.length > 0 ? await sondear(slugs) : null;
+        if (encontrado !== null) {
+          empresa = {
+            nombre: semilla.nombre,
+            estado: "candidata",
+            ats: encontrado.ats,
+            atsSlug: encontrado.slug,
+            urlEmpleo: encontrado.urlEmpleo,
+          };
+        } else {
+          empresa = {
+            nombre: semilla.nombre,
+            estado: "candidata",
+            ats: null,
+            atsSlug: null,
+            urlEmpleo: semilla.urlEmpleo,
+          };
+          log.warn(
+            `[WARNING] Semilla "${semilla.nombre}": no se encontro ATS, queda como candidata sin ATS`,
+          );
+          resumen.avisos++;
+        }
+      }
+
+      const insertada = await repositorio.insertarEmpresa(empresa);
+      if (!insertada) {
+        resumen.existentes++;
+      } else if (empresa.estado === "aprobada") {
+        resumen.aprobadas++;
+      } else {
+        resumen.candidatas++;
+        if (empresa.ats !== null) {
+          resumen.candidatasConAts++;
+        }
+      }
+    } catch (error) {
+      log.error(`[ERROR] Semilla "${semilla.nombre}" no procesada: ${mensajeDe(error)}`);
+      resumen.errores++;
+    }
+  }
+
+  log.info(
+    `[INFO] Siembra de empresas: ${resumen.aprobadas} aprobadas, ${resumen.candidatas} candidatas ` +
+      `(${resumen.candidatasConAts} con ATS), ${resumen.existentes} existentes, ` +
+      `${resumen.avisos} avisos, ${resumen.errores} errores`,
+  );
+  return resumen;
+}

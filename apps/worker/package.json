@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "pasada": "node dist/pasada-cli.js",
     "build": "npm run build -w @job-radar/db && tsc -p tsconfig.build.json"
   },
   "dependencies": {

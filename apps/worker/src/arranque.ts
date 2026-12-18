@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import {
   actualizarEstadoEmpresa,
   actualizarEstadoOferta,
+  contarEjecucionesDesde,
   createDb,
   crearRepositorioPasada,
   insertarEmpresaCandidata,
+  insertarEmpresaSemilla,
   listarCandidatasDesde,
   listarNombresEmpresas,
   listarOfertasNuevasDesde,
@@ -17,13 +19,15 @@ import { esPasadaDeDescubrimiento } from "./discovery/semanal.js";
 import { sondearAts } from "./discovery/sondear-ats.js";
 import { leerConfigBot, type ConfigBot } from "./bot/config.js";
 import { enviarCandidatas } from "./bot/enviar-candidatas.js";
-import { enviarResumen } from "./bot/enviar-resumen.js";
 import { iniciarEscucha } from "./bot/escuchar.js";
 import { crearClienteTelegram } from "./bot/telegram.js";
 import { esPasadaDeManana } from "./bot/manana.js";
 import { conectores } from "./conectores.js";
+import { crearCandado, esPrimerArranque, lanzarPasadaConCupo } from "./pasada-a-demanda.js";
+import { enviarResumenDiario } from "./resumen-diario.js";
 import { ejecutarPasada } from "./run.js";
 import { iniciarPlanificador, parsearHoras, ZONA_POR_DEFECTO } from "./scheduler.js";
+import { leerSemillas, sembrarEmpresas } from "./semillas.js";
 import { prepararPuntuacion } from "./preparar-puntuacion.js";
 
 function esperar(ms: number): Promise<void> {
@@ -37,29 +41,6 @@ function mensajeDe(error: unknown): string {
 // Oculta el token del bot si aparece en un mensaje de error.
 function sanearToken(mensaje: string, token: string): string {
   return token === "" ? mensaje : mensaje.split(token).join("***");
-}
-
-// Envia el resumen de la pasada de la manana. Un fallo se registra y no interrumpe el worker.
-async function enviarResumenDiario(
-  configBot: ConfigBot,
-  db: ReturnType<typeof createDb>["db"],
-  inicio: Date,
-): Promise<void> {
-  try {
-    const cliente = crearClienteTelegram({ token: configBot.token });
-    const ofertas = await listarOfertasNuevasDesde(db, inicio);
-    await enviarResumen({
-      cliente,
-      chatId: configBot.chatId,
-      webBaseUrl: configBot.webBaseUrl,
-      ofertas,
-      sinOfertas: configBot.sinOfertas,
-      umbral: configBot.umbralDestacada,
-    });
-  } catch (error) {
-    const mensaje = sanearToken(mensajeDe(error), configBot.token);
-    console.error(`[ERROR] No se pudo enviar el resumen de Telegram: ${mensaje}`);
-  }
 }
 
 // Envia a Telegram las candidatas creadas desde `inicio`, con botones para decidir.
@@ -107,9 +88,49 @@ async function ejecutarDescubrimiento(
   }
 }
 
+// Siembra las empresas de `empresas_semilla` del perfil y envia a Telegram las candidatas
+// con ATS recien creadas. Un fallo se registra y no interrumpe el arranque.
+async function sembrarDesdePerfil(
+  db: ReturnType<typeof createDb>["db"],
+  env: NodeJS.ProcessEnv,
+  configBot: ConfigBot | null,
+): Promise<void> {
+  try {
+    // Margen de un minuto: creada_en la fija PostgreSQL y su reloj puede ir adelantado.
+    const inicioSiembra = new Date(Date.now() - 60_000);
+    const ruta = env.JOB_RADAR_PERFIL ?? "config/perfil.yaml";
+    const perfil: unknown = parse(readFileSync(ruta, "utf8"));
+    const resumen = await sembrarEmpresas({
+      semillas: leerSemillas(perfil),
+      repositorio: {
+        listarNombresEmpresas: () => listarNombresEmpresas(db),
+        insertarEmpresa: (empresa) => insertarEmpresaSemilla(db, empresa),
+      },
+      atsConConector: new Set(Object.keys(conectores)),
+      sondear: (slugs) => sondearAts(slugs),
+    });
+    if (configBot !== null && resumen.candidatasConAts > 0) {
+      try {
+        const cliente = crearClienteTelegram({ token: configBot.token });
+        const candidatas = (await listarCandidatasDesde(db, inicioSiembra)).filter(
+          (candidata) => candidata.ats !== null,
+        );
+        await enviarCandidatas({ cliente, chatId: configBot.chatId, candidatas });
+      } catch (error) {
+        const mensaje = sanearToken(mensajeDe(error), configBot.token);
+        console.error(`[ERROR] No se pudo enviar las empresas sembradas de Telegram: ${mensaje}`);
+      }
+    }
+  } catch (error) {
+    console.error(`[ERROR] Fallo en la siembra de empresas: ${mensajeDe(error)}`);
+  }
+}
+
 /**
- * Arranca el worker: planifica las pasadas segun JOB_RADAR_HORAS y se detiene
- * limpiamente con SIGTERM o SIGINT. No ejecuta ninguna pasada al arrancar.
+ * Arranca el worker: siembra las empresas del perfil, planifica las pasadas segun
+ * JOB_RADAR_HORAS y se detiene limpiamente con SIGTERM o SIGINT. Si no hay ninguna
+ * ejecucion registrada (primer arranque), lanza una pasada sin bloquear el arranque,
+ * respetando el cupo diario.
  */
 export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const url = env.DATABASE_URL;
@@ -130,6 +151,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
   pool.on("error", (error: Error) => {
     console.error(`[ERROR] Error en el pool de base de datos: ${error.message}`);
   });
+  await sembrarDesdePerfil(db, env, configBot);
   const puntuacion = await prepararPuntuacion(env, db);
   const repositorio = crearRepositorioPasada(db);
 
@@ -148,23 +170,45 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
           },
         });
 
+  const candado = crearCandado();
+  const pasada = () =>
+    ejecutarPasada({
+      repositorio,
+      conectores,
+      sleep: esperar,
+      ahora: () => new Date(),
+      ...(puntuacion ? { puntuacion } : {}),
+    });
+  const resumenDe = (bot: ConfigBot) => ({
+    configBot: bot,
+    listarOfertasNuevasDesde: (desde: Date) => listarOfertasNuevasDesde(db, desde),
+  });
+  const conCupo = (ejecutar: () => Promise<void>) =>
+    lanzarPasadaConCupo({
+      contarEjecucionesDesde: (desde) => contarEjecucionesDesde(db, desde),
+      ahora: () => new Date(),
+      zona: ZONA_POR_DEFECTO,
+      ejecutar,
+    });
+
   const planificador = iniciarPlanificador({
     horas,
     zona: ZONA_POR_DEFECTO,
     ejecutar: async () => {
-      const inicio = new Date();
-      await ejecutarPasada({
-        repositorio,
-        conectores,
-        sleep: esperar,
-        ahora: () => new Date(),
-        ...(puntuacion ? { puntuacion } : {}),
-      });
-      if (configBot && esPasadaDeManana(inicio, horas, ZONA_POR_DEFECTO)) {
-        await enviarResumenDiario(configBot, db, inicio);
-      }
-      if (esPasadaDeDescubrimiento(inicio, horas, ZONA_POR_DEFECTO)) {
-        await ejecutarDescubrimiento(db, env, configBot);
+      const lanzada = await candado.enExclusiva(() =>
+        conCupo(async () => {
+          const inicio = new Date();
+          await pasada();
+          if (configBot && esPasadaDeManana(inicio, horas, ZONA_POR_DEFECTO)) {
+            await enviarResumenDiario(resumenDe(configBot), inicio);
+          }
+          if (esPasadaDeDescubrimiento(inicio, horas, ZONA_POR_DEFECTO)) {
+            await ejecutarDescubrimiento(db, env, configBot);
+          }
+        }).then(() => undefined),
+      );
+      if (!lanzada) {
+        console.warn("[WARNING] Pasada omitida: hay otra en curso");
       }
     },
     onError: (error) => {
@@ -175,6 +219,35 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
   console.log(
     `[INFO] Worker arrancado. Horas: ${horas.join(", ")} (${ZONA_POR_DEFECTO}). Proxima pasada: ${planificador.proximaEjecucion().toISOString()}`,
   );
+
+  // Primer arranque: sin ejecuciones registradas se lanza una pasada sin bloquear el arranque.
+  let primerArranque = false;
+  try {
+    primerArranque = await esPrimerArranque((desde) => contarEjecucionesDesde(db, desde));
+  } catch (error) {
+    console.error(`[ERROR] No se pudo comprobar el primer arranque: ${mensajeDe(error)}`);
+  }
+  if (primerArranque) {
+    console.log("[INFO] Primer arranque: sin ejecuciones registradas, se lanza una pasada");
+    void candado
+      .enExclusiva(() =>
+        conCupo(async () => {
+          const inicio = new Date();
+          await pasada();
+          if (configBot) {
+            await enviarResumenDiario(resumenDe(configBot), inicio);
+          }
+        }).then(() => undefined),
+      )
+      .then((lanzada) => {
+        if (!lanzada) {
+          console.warn("[WARNING] Pasada omitida: hay otra en curso");
+        }
+      })
+      .catch((error: unknown) => {
+        console.error(`[ERROR] Fallo en la pasada del primer arranque: ${mensajeDe(error)}`);
+      });
+  }
 
   let cerrando = false;
   const apagar = (senal: NodeJS.Signals): void => {

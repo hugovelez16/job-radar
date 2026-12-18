@@ -43,6 +43,30 @@ export async function insertarEmpresaCandidata(
   return filas.length > 0;
 }
 
+export interface EntradaSemilla {
+  nombre: string;
+  estado: "aprobada" | "candidata";
+  ats: string | null;
+  atsSlug: string | null;
+  urlEmpleo: string | null;
+}
+
+/** Inserta una empresa semilla. Devuelve false si ya existia (conflicto ats + slug). */
+export async function insertarEmpresaSemilla(db: Db, entrada: EntradaSemilla): Promise<boolean> {
+  const filas = await db
+    .insert(empresas)
+    .values({
+      nombre: entrada.nombre,
+      estado: entrada.estado,
+      ats: entrada.ats,
+      atsSlug: entrada.atsSlug,
+      urlEmpleo: entrada.urlEmpleo,
+    })
+    .onConflictDoNothing({ target: [empresas.ats, empresas.atsSlug] })
+    .returning({ id: empresas.id });
+  return filas.length > 0;
+}
+
 /** Candidatas creadas desde la fecha indicada (inclusive), ordenadas por id. */
 export async function listarCandidatasDesde(db: Db, desde: Date): Promise<CandidataListada[]> {
   return db

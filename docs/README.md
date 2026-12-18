@@ -17,4 +17,5 @@ Que leer segun la tarea:
 | Configurar GitHub, Komodo, Telegram y el token de Claude | `docs/operaciones/configuracion-github.md` |
 | Entorno local de desarrollo con recarga en caliente y datos de ejemplo | `docs/operaciones/entorno-local.md` |
 | Migraciones en produccion: orden de despliegue, base aplicada a mano y recuperacion | `docs/operaciones/migraciones.md` |
+| Primer arranque del worker, empresas semilla y pasada a demanda | `docs/operaciones/primer-arranque.md` |
 | Lo que busca el usuario | `config/perfil.yaml` |
