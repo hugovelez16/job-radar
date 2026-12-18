@@ -1,10 +1,11 @@
-import { and, asc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, notExists, sql } from "drizzle-orm";
 import type { Db } from "../client.js";
 import {
   empresas,
   estadosOferta,
   ejecuciones,
   ofertas,
+  puntuaciones,
   resultadoEjecucionEnum,
   type ErrorEjecucion,
 } from "../schema.js";
@@ -34,6 +35,20 @@ export interface PuntuacionPasada {
   puntuacion: number;
   motivo: string;
   modelo: string;
+}
+
+// Oferta activa sin puntuacion, con los campos que necesita el worker para puntuarla.
+export interface PendientePuntuar {
+  id: number;
+  empresaId: number;
+  ats: string;
+  atsSlug: string;
+  idExterno: string;
+  titulo: string;
+  texto: string;
+  ubicacion: string | null;
+  sueldo: string | null;
+  url: string;
 }
 
 // Repositorio de las consultas que usa una pasada del worker.
@@ -79,6 +94,38 @@ export function crearRepositorioPasada(db: Db) {
       puntuacion: PuntuacionPasada,
     ): Promise<{ creada: boolean }> {
       return insertarPuntuacionSiFalta(db, { ofertaId, ...puntuacion });
+    },
+
+    // Ofertas no desaparecidas, creadas desde el instante indicado (incluido) y sin puntuacion.
+    // Orden: primeraVez descendente y, con igual primeraVez, id descendente.
+    async listarPendientesPuntuar(desde: Date): Promise<PendientePuntuar[]> {
+      return db
+        .select({
+          id: ofertas.id,
+          empresaId: ofertas.empresaId,
+          ats: ofertas.ats,
+          atsSlug: ofertas.atsSlug,
+          idExterno: ofertas.idExterno,
+          titulo: ofertas.titulo,
+          texto: ofertas.texto,
+          ubicacion: ofertas.ubicacion,
+          sueldo: ofertas.sueldo,
+          url: ofertas.url,
+        })
+        .from(ofertas)
+        .where(
+          and(
+            eq(ofertas.desaparecida, false),
+            gte(ofertas.primeraVez, desde),
+            notExists(
+              db
+                .select({ id: puntuaciones.id })
+                .from(puntuaciones)
+                .where(eq(puntuaciones.ofertaId, ofertas.id)),
+            ),
+          ),
+        )
+        .orderBy(desc(ofertas.primeraVez), desc(ofertas.id));
     },
 
     // Marca como desaparecidas las ofertas de la empresa no vistas desde la pasada indicada.

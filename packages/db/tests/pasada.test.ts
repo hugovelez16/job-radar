@@ -250,6 +250,81 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
     });
   });
 
+  describe("listarPendientesPuntuar", () => {
+    it("devuelve la oferta sin puntuacion con los campos que necesita el worker", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      const pendientes = await repo.listarPendientesPuntuar(PRIMERA_PASADA);
+
+      expect(pendientes).toEqual([
+        {
+          id,
+          empresaId,
+          ats: "greenhouse",
+          atsSlug: "acme",
+          idExterno: "4455",
+          titulo: "Ingeniero backend",
+          texto: "Node.js y PostgreSQL",
+          ubicacion: "Madrid",
+          sueldo: null,
+          url: "https://example.com/ofertas/4455",
+        },
+      ]);
+    });
+
+    it("no devuelve la oferta que ya tiene puntuacion", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.guardarPuntuacion(id, { puntuacion: 65, motivo: "Buen encaje", modelo: "sonnet" });
+
+      await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toEqual([]);
+    });
+
+    it("no devuelve las ofertas desaparecidas", async () => {
+      await repo.guardarOferta(empresaId, oferta("1001"), PRIMERA_PASADA);
+      await repo.guardarOferta(empresaId, oferta("1002"), SEGUNDA_PASADA);
+      await repo.marcarDesaparecidas(empresaId, SEGUNDA_PASADA);
+
+      const pendientes = await repo.listarPendientesPuntuar(PRIMERA_PASADA);
+
+      expect(pendientes.map((p) => p.idExterno)).toEqual(["1002"]);
+      expect((await leerOferta("1001")).desaparecida).toBe(true);
+    });
+
+    it("respeta desde: una oferta con primeraVez anterior queda fuera y una igual queda incluida", async () => {
+      await repo.guardarOferta(empresaId, oferta("1001"), PRIMERA_PASADA);
+      const { id: idReciente } = await repo.guardarOferta(empresaId, oferta("1002"), SEGUNDA_PASADA);
+
+      const desdeSegunda = await repo.listarPendientesPuntuar(SEGUNDA_PASADA);
+      const desdePrimera = await repo.listarPendientesPuntuar(PRIMERA_PASADA);
+
+      expect(desdeSegunda.map((p) => p.id)).toEqual([idReciente]);
+      expect(desdePrimera.map((p) => p.idExterno)).toEqual(["1002", "1001"]);
+    });
+
+    it("ordena por primeraVez descendente y, con igual primeraVez, por id descendente", async () => {
+      const { id: idPrimera } = await repo.guardarOferta(empresaId, oferta("1001"), PRIMERA_PASADA);
+      const { id: idTercera } = await repo.guardarOferta(empresaId, oferta("1002"), TERCERA_PASADA);
+      const { id: idSegundaA } = await repo.guardarOferta(empresaId, oferta("1003"), SEGUNDA_PASADA);
+      const { id: idSegundaB } = await repo.guardarOferta(empresaId, oferta("1004"), SEGUNDA_PASADA);
+
+      const pendientes = await repo.listarPendientesPuntuar(PRIMERA_PASADA);
+
+      expect(pendientes.map((p) => p.id)).toEqual([idTercera, idSegundaB, idSegundaA, idPrimera]);
+    });
+
+    it("repetir guardarPuntuacion tras listar no duplica filas y la oferta deja de listarse", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toHaveLength(1);
+
+      await repo.guardarPuntuacion(id, { puntuacion: 70, motivo: "Primera", modelo: "sonnet" });
+      await repo.guardarPuntuacion(id, { puntuacion: 20, motivo: "Segunda", modelo: "sonnet" });
+
+      const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+      expect(filas).toHaveLength(1);
+      await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toEqual([]);
+    });
+  });
+
   describe("ejecuciones", () => {
     it("iniciarEjecucion crea la fila con fin, resultado null y errores vacios", async () => {
       const id = await repo.iniciarEjecucion(PRIMERA_PASADA);

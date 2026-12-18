@@ -5,6 +5,7 @@ import type {
   DependenciasPasada,
   DependenciasPuntuacion,
   EmpresaAprobada,
+  PendientePuntuar,
   RepositorioPasada,
 } from "../src/run.js";
 import type { OfertaNormalizada } from "../src/connectors/types.js";
@@ -55,6 +56,7 @@ function repositorioFalso(
     ultimaVistaOferta: vi.fn(async () => null as Date | null),
     iniciarEjecucion: vi.fn(async () => ID_EJECUCION),
     finalizarEjecucion: vi.fn(async () => {}),
+    listarPendientesPuntuar: vi.fn(async () => []),
     ...overrides,
   };
 }
@@ -66,6 +68,7 @@ function montar(
     repo?: Partial<RepositorioPasada>;
     pausaMs?: number;
     diasCeroOfertas?: number;
+    diasPendientes?: number;
     puntuacion?: DependenciasPuntuacion;
   } = {},
 ) {
@@ -84,6 +87,7 @@ function montar(
   };
   if (opciones.pausaMs !== undefined) deps.pausaMs = opciones.pausaMs;
   if (opciones.diasCeroOfertas !== undefined) deps.diasCeroOfertas = opciones.diasCeroOfertas;
+  if (opciones.diasPendientes !== undefined) deps.diasPendientes = opciones.diasPendientes;
   if (opciones.puntuacion !== undefined) deps.puntuacion = opciones.puntuacion;
   return { deps, repo, sleep, log, ejecutar: () => ejecutarPasada(deps) };
 }
@@ -927,6 +931,272 @@ describe("ejecutarPasada", () => {
         ofertasNuevas: 0,
         ofertasPuntuadas: 0,
         ofertasSinPuntuar: 0,
+      });
+    });
+
+    describe("reintento de pendientes", () => {
+      // Oferta de una pasada anterior, sin puntuacion, tal como la devuelve el repositorio.
+      function pendiente(
+        id: number,
+        idExterno: string,
+        overrides: Partial<PendientePuntuar> = {},
+      ): PendientePuntuar {
+        return {
+          id,
+          empresaId: 1,
+          ats: "greenhouse",
+          atsSlug: "empresa-1",
+          idExterno,
+          titulo: "Ingeniero/a de backend",
+          texto: "Descripcion de la oferta",
+          ubicacion: "Remoto",
+          sueldo: null,
+          url: `https://ejemplo.invalid/empresa-1/jobs/${idExterno}`,
+          ...overrides,
+        };
+      }
+
+      it("puntua las pendientes junto a las nuevas y pasa primero las nuevas al lote", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const deps = dependencias(puntuarLote);
+        const repo: Partial<RepositorioPasada> = {
+          listarPendientesPuntuar: vi.fn(async () => [pendiente(500, "P1")]),
+        };
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1")]) },
+          repo,
+          puntuacion: deps,
+        });
+
+        const resumen = await ejecutar();
+
+        expect(puntuarLote).toHaveBeenCalledTimes(1);
+        expect(puntuarLote).toHaveBeenCalledWith(
+          [ofertaPuntuable("1"), ofertaPuntuable("P1")],
+          PERFIL,
+          deps.opciones,
+        );
+        const lote = puntuarLote.mock.calls[0]?.[0] ?? [];
+        expect("sueldo" in (lote[1] ?? {})).toBe(false);
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(500, expect.anything());
+        expect(resumen).toMatchObject({
+          ofertasNuevas: 1,
+          ofertasPendientes: 1,
+          ofertasPuntuadas: 2,
+          ofertasSinPuntuar: 0,
+        });
+      });
+
+      it("una pendiente con el mismo id que una nueva se ignora y no se duplica", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const deps = dependencias(puntuarLote);
+        // La primera oferta nueva recibe id 1 del repositorio falso.
+        const repo: Partial<RepositorioPasada> = {
+          listarPendientesPuntuar: vi.fn(async () => [pendiente(1, "1")]),
+        };
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1")]) },
+          repo,
+          puntuacion: deps,
+        });
+
+        const resumen = await ejecutar();
+
+        expect(puntuarLote).toHaveBeenCalledTimes(1);
+        expect(puntuarLote).toHaveBeenCalledWith([ofertaPuntuable("1")], PERFIL, deps.opciones);
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledTimes(1);
+        expect(resumen).toMatchObject({ ofertasPendientes: 0, ofertasPuntuadas: 1 });
+      });
+
+      it("una pendiente descartada por reglas no llega a puntuarLote y cuenta en ofertasDescartadas", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const repo: Partial<RepositorioPasada> = {
+          listarPendientesPuntuar: vi.fn(async () => [
+            pendiente(500, "P1", { titulo: "Desarrollador frontend" }),
+          ]),
+        };
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1")]) },
+          repo,
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(puntuarLote).toHaveBeenCalledWith([ofertaPuntuable("1")], PERFIL, expect.anything());
+        expect(repoMontado.guardarPuntuacion).not.toHaveBeenCalledWith(500, expect.anything());
+        expect(resumen).toMatchObject({
+          ofertasPendientes: 1,
+          ofertasDescartadas: 1,
+          ofertasPuntuadas: 1,
+        });
+      });
+
+      it("sin ofertas nuevas puntua las pendientes en una sola llamada a puntuarLote", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const deps = dependencias(puntuarLote);
+        const repo: Partial<RepositorioPasada> = {
+          listarPendientesPuntuar: vi.fn(async () => [pendiente(500, "P1"), pendiente(501, "P2")]),
+        };
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => []) },
+          repo,
+          puntuacion: deps,
+        });
+
+        const resumen = await ejecutar();
+
+        expect(puntuarLote).toHaveBeenCalledTimes(1);
+        expect(puntuarLote).toHaveBeenCalledWith(
+          [ofertaPuntuable("P1"), ofertaPuntuable("P2")],
+          PERFIL,
+          deps.opciones,
+        );
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledTimes(2);
+        expect(resumen).toMatchObject({
+          ofertasNuevas: 0,
+          ofertasPendientes: 2,
+          ofertasPuntuadas: 2,
+        });
+      });
+
+      it("con el tope diario agotado, las nuevas quedan puntuadas y las pendientes sin puntuar", async () => {
+        // Las dos primeras del lote (nuevas) se puntuan; desde la tercera el tope esta agotado.
+        const puntuarLote = vi.fn(async (ofertas: OfertaNormalizada[]) =>
+          ofertas.map((_oferta, indice) =>
+            indice < 2 ? puntuada(70) : sinPuntuar("tope_diario", "Tope diario alcanzado"),
+          ),
+        );
+        const repo: Partial<RepositorioPasada> = {
+          listarPendientesPuntuar: vi.fn(async () => [pendiente(500, "P1"), pendiente(501, "P2")]),
+        };
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: {
+            greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1"), ofertaPuntuable("2")]),
+          },
+          repo,
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledTimes(2);
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(1, expect.anything());
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(2, expect.anything());
+        expect(repoMontado.guardarPuntuacion).not.toHaveBeenCalledWith(500, expect.anything());
+        expect(repoMontado.guardarPuntuacion).not.toHaveBeenCalledWith(501, expect.anything());
+        expect(resumen).toMatchObject({
+          ofertasNuevas: 2,
+          ofertasPendientes: 2,
+          ofertasPuntuadas: 2,
+          ofertasSinPuntuar: 2,
+        });
+        expect(resumen.resultado).toBe("ok");
+      });
+
+      it("pide las pendientes desde 7 dias antes del inicio por defecto", async () => {
+        const listar = vi.fn(async () => []);
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => []) },
+          repo: { listarPendientesPuntuar: listar },
+          puntuacion: dependencias(loteSimulado(() => puntuada(70))),
+        });
+
+        await ejecutar();
+
+        expect(listar).toHaveBeenCalledTimes(1);
+        expect(listar).toHaveBeenCalledWith(new Date(INICIO.getTime() - 7 * DIA_MS));
+      });
+
+      it("respeta diasPendientes cuando se indica", async () => {
+        const listar = vi.fn(async () => []);
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => []) },
+          repo: { listarPendientesPuntuar: listar },
+          diasPendientes: 3,
+          puntuacion: dependencias(loteSimulado(() => puntuada(70))),
+        });
+
+        await ejecutar();
+
+        expect(listar).toHaveBeenCalledWith(new Date(INICIO.getTime() - 3 * DIA_MS));
+      });
+
+      it("si listarPendientesPuntuar lanza, se puntuan las nuevas y se registra el error sin cambiar el resultado", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const deps = dependencias(puntuarLote);
+        const repo: Partial<RepositorioPasada> = {
+          listarPendientesPuntuar: vi.fn(async () => {
+            throw new Error("BD caida");
+          }),
+        };
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1")]) },
+          repo,
+          puntuacion: deps,
+        });
+
+        const resumen = await ejecutar();
+
+        expect(puntuarLote).toHaveBeenCalledWith([ofertaPuntuable("1")], PERFIL, deps.opciones);
+        expect(resumen.ofertasPuntuadas).toBe(1);
+        expect(resumen.resultado).toBe("ok");
+        expect(resumen.errores).toEqual([
+          expect.objectContaining({
+            empresaId: 0,
+            mensaje: expect.stringMatching(/^Pendientes sin consultar:/),
+          }),
+        ]);
+        expect(repoMontado.finalizarEjecucion).toHaveBeenCalledTimes(1);
+      });
+
+      it("sin dependencias de puntuacion no llama a listarPendientesPuntuar", async () => {
+        const listar = vi.fn(async () => [pendiente(500, "P1")]);
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1")]) },
+          repo: { listarPendientesPuntuar: listar },
+        });
+
+        await ejecutar();
+
+        expect(listar).not.toHaveBeenCalled();
+      });
+
+      it("la pendiente puntuada se guarda con su id y una segunda pasada que ya no la devuelve no vuelve a puntuar", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const listar = vi
+          .fn<RepositorioPasada["listarPendientesPuntuar"]>()
+          .mockResolvedValueOnce([pendiente(500, "P1")])
+          .mockResolvedValue([]);
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => []) },
+          repo: { listarPendientesPuntuar: listar },
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(500, {
+          puntuacion: 70,
+          motivo: "encaje con backend",
+          modelo: "sonnet",
+        });
+
+        const segunda = await ejecutar();
+
+        expect(puntuarLote).toHaveBeenCalledTimes(1);
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledTimes(1);
+        expect(segunda).toMatchObject({ ofertasPendientes: 0, ofertasPuntuadas: 0 });
       });
     });
   });
