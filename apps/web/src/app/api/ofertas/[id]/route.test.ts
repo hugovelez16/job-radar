@@ -73,15 +73,18 @@ function peticion(
   id: string,
   campos: Record<string, string>,
   cookie?: string,
+  cabecerasExtra: Record<string, string> = {},
+  url = `http://localhost/api/ofertas/${id}`,
 ): NextRequest {
   const headers: Record<string, string> = {
     "content-type": "application/x-www-form-urlencoded",
     "x-forwarded-for": "9.9.9.9",
+    ...cabecerasExtra,
   };
   if (cookie !== undefined) {
     headers.cookie = cookie;
   }
-  return new NextRequest(`http://localhost/api/ofertas/${id}`, {
+  return new NextRequest(url, {
     method: "POST",
     headers,
     body: new URLSearchParams(campos).toString(),
@@ -200,5 +203,86 @@ describe("POST /api/ofertas/[id] con sesion valida", () => {
     );
     const [, , datos] = vi.mocked(guardarEstadoYNotas).mock.calls[0] ?? [];
     expect(datos?.notas).toContain("Hablado con RRHH");
+  });
+
+  it("detras del proxy redirige al origen de x-forwarded-host y x-forwarded-proto", async () => {
+    vi.mocked(guardarEstadoYNotas).mockResolvedValue(true);
+
+    const respuesta = await POST(
+      peticion(
+        "42",
+        { estado: "interesa" },
+        cookieValida(),
+        {
+          "x-forwarded-host": "job-radar.home.internal",
+          "x-forwarded-proto": "https",
+        },
+        "http://localhost:3000/api/ofertas/42",
+      ),
+      contexto("42"),
+    );
+
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe("https://job-radar.home.internal/ofertas/42");
+  });
+
+  it("sin cabeceras de proxy mantiene el origen de request.url", async () => {
+    vi.mocked(guardarEstadoYNotas).mockResolvedValue(true);
+
+    const respuesta = await POST(
+      peticion(
+        "42",
+        { estado: "interesa" },
+        cookieValida(),
+        {},
+        "http://localhost:3000/api/ofertas/42",
+      ),
+      contexto("42"),
+    );
+
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe("http://localhost:3000/ofertas/42");
+  });
+
+  it("usa la cabecera host si falta x-forwarded-host", async () => {
+    vi.mocked(guardarEstadoYNotas).mockResolvedValue(true);
+
+    const respuesta = await POST(
+      peticion(
+        "42",
+        { estado: "interesa" },
+        cookieValida(),
+        {
+          host: "job-radar.home.internal",
+          "x-forwarded-proto": "https",
+        },
+        "http://localhost:3000/api/ofertas/42",
+      ),
+      contexto("42"),
+    );
+
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe("https://job-radar.home.internal/ofertas/42");
+  });
+
+  it("cae al origen de request.url si x-forwarded-host tiene formato invalido", async () => {
+    vi.mocked(guardarEstadoYNotas).mockResolvedValue(true);
+
+    const respuesta = await POST(
+      peticion(
+        "42",
+        { estado: "interesa" },
+        cookieValida(),
+        {
+          "x-forwarded-host": "evil.com/ruta",
+          "x-forwarded-proto": "https",
+        },
+        "http://localhost:3000/api/ofertas/42",
+      ),
+      contexto("42"),
+    );
+
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe("http://localhost:3000/ofertas/42");
   });
 });
