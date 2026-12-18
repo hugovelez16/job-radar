@@ -30,6 +30,8 @@ export interface FetchJsonOptions {
   esperaBaseMs?: number;
   sleep?: (ms: number) => Promise<void>;
   userAgent?: string;
+  method?: "GET" | "POST";
+  body?: unknown;
 }
 
 const esperaReal = (ms: number): Promise<void> =>
@@ -40,8 +42,8 @@ function esReintentable(status: number): boolean {
 }
 
 /**
- * GET JSON con User-Agent identificable, tiempo de espera y reintentos acotados.
- * Reintenta errores de red, timeouts, 429 y 5xx con espera exponencial.
+ * GET (o POST con cuerpo JSON) con User-Agent identificable, tiempo de espera y reintentos acotados.
+ * Reintenta errores de red, timeouts, 429 y 5xx con espera exponencial, reenviando el mismo cuerpo.
  * Otros 4xx lanzan HttpError sin reintentar. Agotados los reintentos lanza RedError.
  */
 export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promise<unknown> {
@@ -51,6 +53,12 @@ export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promi
   const esperaBaseMs = opts.esperaBaseMs ?? 500;
   const sleep = opts.sleep ?? esperaReal;
   const userAgent = opts.userAgent ?? USER_AGENT_POR_DEFECTO;
+  const method = opts.method ?? "GET";
+  const cuerpo = opts.body === undefined ? undefined : JSON.stringify(opts.body);
+  const cabeceras: Record<string, string> = { Accept: "application/json", "User-Agent": userAgent };
+  if (cuerpo !== undefined) {
+    cabeceras["Content-Type"] = "application/json";
+  }
 
   let intentos = 0;
   let causa: unknown;
@@ -60,8 +68,9 @@ export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promi
     let respuesta: Response | undefined;
     try {
       respuesta = await fetchImpl(url, {
-        method: "GET",
-        headers: { Accept: "application/json", "User-Agent": userAgent },
+        method,
+        headers: cabeceras,
+        body: cuerpo,
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
