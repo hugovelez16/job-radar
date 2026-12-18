@@ -28,6 +28,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 - CI: el job `QA` se ejecuta en el PR que introduce `package.json`; `app` es `true` si `package.json` esta en la base o en el head del PR, y un PR no puede desactivarlo borrandolo; la logica vive en `.github/scripts/detectar-monorepo.sh` con pruebas en `tests/ci/` (#35)
 
 ### Seguridad
+- Detector de ATS endurecido para URLs no confiables: `detectarAts` sigue las redirecciones a mano (`redirect: "manual"`, maximo 3 saltos), revalida esquema y host en la URL de entrada y en cada salto rechazando localhost, `.local`, `.internal` y rangos privados, loopback y link-local IPv4 e IPv6 (incluido 169.254.169.254), exige `Content-Type` html, descarta `Content-Length` superior a 2 MiB y lee el cuerpo por stream con tope de 2 MiB en bytes cancelando el flujo; no resuelve DNS. Tests con `fetch` simulado, sin red (#42)
 - Deteccion de cambios del CI: el despliegue avisa si no obtiene el ultimo despliegue correcto, `ci.yml` usa siempre el script de la base cuando existe (y falla si no puede leerlo) y calcula `app` contra la base del PR; la logica vive en `.github/scripts/base-despliegue.sh` y `elegir-script.sh` con pruebas en `tests/ci/` (#32)
 
 ### Cambiado
