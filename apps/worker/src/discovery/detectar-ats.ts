@@ -1,6 +1,12 @@
 // Detector de ATS a partir de la pagina de empleo de una empresa.
 // Una peticion GET por salto (hasta 3 redirecciones, resueltas a mano), sin login, sin captcha y sin saltar limites.
-// No se resuelve DNS: el filtro de hosts solo mira el nombre o la IP literal de cada URL.
+// El filtro de hosts mira el nombre o la IP literal de cada URL; ademas, la IP a la que resuelve el nombre
+// se valida en el momento de la conexion (lookup seguro del agente), tambien frente a DNS rebinding.
+
+import { lookup as dnsLookup } from "node:dns";
+import { isIPv4, isIPv6 } from "node:net";
+import type { LookupFunction } from "node:net";
+import { Agent, fetch as undiciFetch } from "undici";
 
 export type Ats = "greenhouse" | "lever" | "ashby" | "workable" | "recruitee" | "personio" | "workday";
 
@@ -12,6 +18,7 @@ export interface ResultadoAts {
 export interface OpcionesDetector {
   fetch?: typeof fetch;
   timeoutMs?: number;
+  lookup?: LookupFunction;
 }
 
 const USER_AGENT = "job-radar/0.1 (herramienta personal; detector de ATS)";
@@ -44,8 +51,26 @@ function parsearHttp(texto: string): URL | null {
 }
 
 // Ipv4 de rangos no publicos o de bucle local: se rechaza si cae en alguno de ellos.
-function ipv4Permitida(a: number, b: number): boolean {
+function ipv4Permitida(octetos: readonly number[] | string): boolean {
+  const partes = typeof octetos === "string" ? IPV4.exec(octetos)?.slice(1).map(Number) : octetos;
+  if (!partes || partes.length !== 4 || partes.some((valor) => !Number.isInteger(valor) || valor < 0 || valor > 255)) {
+    return false;
+  }
+  const a = partes[0] ?? 0;
+  const b = partes[1] ?? 0;
+  const c = partes[2] ?? 0;
   if (a === 0 || a === 10 || a === 127) {
+    return false;
+  }
+  // Multicast y reservado (224.0.0.0/4 y 240.0.0.0/4, incluye el broadcast).
+  if (a >= 224) {
+    return false;
+  }
+  // 192.0.0.0/24 (protocolo IETF) y 198.18.0.0/15 (pruebas de rendimiento).
+  if (a === 192 && b === 0 && c === 0) {
+    return false;
+  }
+  if (a === 198 && (b === 18 || b === 19)) {
     return false;
   }
   if (a === 100 && b >= 64 && b <= 127) {
@@ -86,11 +111,19 @@ function ipv6Permitida(texto: string): boolean {
     return false;
   }
   const primeros5Cero = grupos.slice(0, 5).every((valor) => valor === 0);
-  // "::" y "::1".
-  if (grupos.every((valor) => valor === 0) || (grupos.slice(0, 7).every((valor) => valor === 0) && grupos[7] === 1)) {
+  // ::/96 (incluye "::" y "::1").
+  if (grupos.slice(0, 6).every((valor) => valor === 0)) {
+    return false;
+  }
+  // 64:ff9b::/96 (NAT64).
+  if (grupos[0] === 0x64 && grupos[1] === 0xff9b && grupos.slice(2, 6).every((valor) => valor === 0)) {
     return false;
   }
   const primero = grupos[0] ?? 0;
+  // 2002::/16 (6to4).
+  if (primero === 0x2002) {
+    return false;
+  }
   // fc00::/7 y fe80::/10.
   if ((primero & 0xfe00) === 0xfc00 || (primero & 0xffc0) === 0xfe80) {
     return false;
@@ -98,14 +131,15 @@ function ipv6Permitida(texto: string): boolean {
   // IPv4 mapeada ::ffff:a.b.c.d; Node la normaliza a los dos ultimos grupos en hexadecimal.
   if (primeros5Cero && grupos[5] === 0xffff) {
     const alto = grupos[6] ?? 0;
-    return ipv4Permitida(alto >> 8, alto & 0xff);
+    const bajo = grupos[7] ?? 0;
+    return ipv4Permitida([alto >> 8, alto & 0xff, bajo >> 8, bajo & 0xff]);
   }
   return true;
 }
 
 // Acepta solo el nombre o la IP literal de un host publico. Los corchetes de IPv6 se quitan antes de analizar.
 function hostPermitido(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/\.$/, "");
+  const host = hostname.toLowerCase().replace(/\.+$/, "");
   if (host.startsWith("[") && host.endsWith("]")) {
     return ipv6Permitida(host.slice(1, -1));
   }
@@ -117,18 +151,67 @@ function hostPermitido(hostname: string): boolean {
   ) {
     return false;
   }
-  const ipv4 = IPV4.exec(host);
-  if (ipv4) {
-    return ipv4Permitida(Number(ipv4[1]), Number(ipv4[2]));
+  if (IPV4.test(host)) {
+    return ipv4Permitida(host);
   }
-  return true;
+  // Un host de una sola etiqueta (db, redis, postgres) es un nombre interno.
+  return host.includes(".");
+}
+
+function ipPermitida(ip: string): boolean {
+  if (isIPv4(ip)) {
+    return ipv4Permitida(ip);
+  }
+  if (isIPv6(ip)) {
+    return ipv6Permitida(ip.split("%")[0] ?? ip);
+  }
+  return false;
+}
+
+// Envuelve un lookup para que la conexion solo prospere si todas las IP resueltas son publicas.
+export function crearLookupSeguro(lookup: LookupFunction): LookupFunction {
+  const seguro = (
+    hostname: string,
+    options: { all?: boolean; [clave: string]: unknown },
+    callback: (...args: unknown[]) => void,
+  ): void => {
+    const interno = lookup as unknown as (
+      h: string,
+      o: unknown,
+      cb: (error: NodeJS.ErrnoException | null, direcciones?: { address: string; family: number }[]) => void,
+    ) => void;
+    interno(hostname, { ...options, all: true }, (error, direcciones) => {
+      if (error) {
+        callback(error);
+        return;
+      }
+      const primera = direcciones?.[0];
+      if (!direcciones || !primera) {
+        callback(Object.assign(new Error("Sin direcciones para el host"), { code: "ERR_SIN_DIRECCIONES" }));
+        return;
+      }
+      if (!direcciones.every((direccion) => ipPermitida(direccion.address))) {
+        callback(Object.assign(new Error("El host resuelve a una IP no publica"), { code: "ERR_IP_NO_PUBLICA" }));
+        return;
+      }
+      if (options.all) {
+        callback(null, direcciones);
+        return;
+      }
+      callback(null, primera.address, primera.family);
+    });
+  };
+  return seguro as unknown as LookupFunction;
 }
 
 // Resuelve texto (absoluto o relativo a base) y devuelve la URL solo si es http(s) y su host esta permitido.
 function destinoValido(texto: string, base?: URL): URL | null {
   try {
     const url = parsearHttp(new URL(texto, base).href);
-    return url && hostPermitido(url.hostname) ? url : null;
+    if (!url || !["", "80", "443"].includes(url.port)) {
+      return null;
+    }
+    return hostPermitido(url.hostname) ? url : null;
   } catch {
     return null;
   }
@@ -293,13 +376,45 @@ async function leerCuerpo(flujo: ReadableStream<Uint8Array>): Promise<string | n
   return new TextDecoder("utf-8").decode(bytes);
 }
 
+// Libera la conexion sin leer el cuerpo.
+async function descartar(respuesta: Response): Promise<void> {
+  try {
+    await respuesta.body?.cancel();
+  } catch {
+    // El flujo ya estaba cerrado o bloqueado; no afecta al resultado.
+  }
+}
+
 export async function detectarAts(url: string, opciones: OpcionesDetector = {}): Promise<ResultadoAts | null> {
   const inicial = destinoValido(url);
   if (!inicial) {
     return null;
   }
 
-  const fetchFn = opciones.fetch ?? globalThis.fetch;
+  if (opciones.fetch) {
+    return detectarConFetch(inicial, opciones.fetch, opciones);
+  }
+
+  // Un agente por llamada: la IP resuelta se valida al conectar (tambien frente a DNS rebinding).
+  const agente = new Agent({ connect: { lookup: crearLookupSeguro(opciones.lookup ?? dnsLookup) } });
+  const fetchSeguro = ((entrada: string, init?: RequestInit) =>
+    undiciFetch(entrada, { ...init, dispatcher: agente } as Parameters<typeof undiciFetch>[1])) as unknown as typeof fetch;
+  try {
+    return await detectarConFetch(inicial, fetchSeguro, opciones);
+  } finally {
+    try {
+      await agente.destroy();
+    } catch {
+      // Cierre best effort.
+    }
+  }
+}
+
+async function detectarConFetch(
+  inicial: URL,
+  fetchFn: typeof fetch,
+  opciones: OpcionesDetector,
+): Promise<ResultadoAts | null> {
   // Una sola senal de tiempo para toda la operacion: todos los saltos y la lectura del cuerpo.
   const senal = AbortSignal.timeout(opciones.timeoutMs ?? TIMEOUT_MS_POR_DEFECTO);
 
@@ -314,6 +429,7 @@ export async function detectarAts(url: string, opciones: OpcionesDetector = {}):
     if (!ESTADOS_REDIRECCION.has(respuesta.status)) {
       break;
     }
+    await descartar(respuesta);
     const location = respuesta.headers.get("location");
     if (!location || salto >= MAX_REDIRECCIONES) {
       return null;
@@ -326,15 +442,18 @@ export async function detectarAts(url: string, opciones: OpcionesDetector = {}):
   }
 
   if (!respuesta.ok) {
+    await descartar(respuesta);
     return null;
   }
 
   if (!TIPOS_HTML.test(respuesta.headers.get("content-type") ?? "")) {
+    await descartar(respuesta);
     return null;
   }
 
   const longitud = respuesta.headers.get("content-length");
   if (longitud !== null && Number(longitud) > LIMITE_BYTES) {
+    await descartar(respuesta);
     return null;
   }
 
