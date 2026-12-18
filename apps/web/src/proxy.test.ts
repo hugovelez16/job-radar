@@ -95,6 +95,21 @@ describe("proxy con cookie de sesion", () => {
   });
 });
 
+describe("proxy de la oferta sin sesion", () => {
+  it("redirige a /login con 307 la pagina de detalle de una oferta", async () => {
+    const respuesta = await proxy(peticion("/ofertas/5"));
+
+    expect(redirigeA(respuesta, "/login")).toBe(true);
+  });
+
+  it("responde 401 sin cuerpo a la API de detalle de una oferta", async () => {
+    const respuesta = await proxy(peticion("/api/ofertas/5"));
+
+    expect(respuesta.status).toBe(401);
+    expect(await respuesta.text()).toBe("");
+  });
+});
+
 describe("config del proxy", () => {
   it("exporta config con matcher", () => {
     expect(config).toHaveProperty("matcher");
