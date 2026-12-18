@@ -1,12 +1,14 @@
 import { describe, it, expect } from "vitest";
 import {
-  LIMITE_TELEGRAM,
-  dividirResumen,
+  cabeceraResumen,
+  esDestacada,
   formatearOferta,
+  ordenarParaResumen,
 } from "../src/bot/resumen.js";
 import type { OfertaResumen } from "../src/bot/resumen.js";
 
 const WEB = "https://web.invalid";
+const UMBRAL = 80;
 
 function oferta(id: number, overrides: Partial<OfertaResumen> = {}): OfertaResumen {
   return {
@@ -15,29 +17,128 @@ function oferta(id: number, overrides: Partial<OfertaResumen> = {}): OfertaResum
     empresa: "Acme",
     ubicacion: "Madrid",
     sueldo: "40.000 EUR",
+    puntuacion: null,
     ...overrides,
   };
 }
 
-function ofertaLarga(id: number): OfertaResumen {
-  return {
-    id,
-    titulo: "T".repeat(5000),
-    empresa: "E".repeat(5000),
-    ubicacion: "U".repeat(5000),
-    sueldo: "S".repeat(5000),
-  };
+function idsEnOrden(ofertas: OfertaResumen[]): number[] {
+  return ofertas.map((o) => o.id);
 }
 
-function idsDeEnlaces(mensajes: string[]): number[] {
-  return mensajes.flatMap((mensaje) =>
-    [...mensaje.matchAll(/https:\/\/web\.invalid\/ofertas\/(\d+)/g)].map((m) => Number(m[1])),
-  );
-}
+describe("esDestacada", () => {
+  it("es false cuando la puntuacion es null", () => {
+    expect(esDestacada(oferta(1, { puntuacion: null }), UMBRAL)).toBe(false);
+  });
+
+  it("es true cuando la puntuacion es exactamente el umbral (>= incluido)", () => {
+    expect(esDestacada(oferta(1, { puntuacion: UMBRAL }), UMBRAL)).toBe(true);
+  });
+
+  it("es true cuando la puntuacion supera el umbral", () => {
+    expect(esDestacada(oferta(1, { puntuacion: 95 }), UMBRAL)).toBe(true);
+  });
+
+  it("es false cuando la puntuacion queda un punto por debajo del umbral", () => {
+    expect(esDestacada(oferta(1, { puntuacion: UMBRAL - 1 }), UMBRAL)).toBe(false);
+  });
+
+  it("con umbral 0 una puntuacion 0 es destacada", () => {
+    expect(esDestacada(oferta(1, { puntuacion: 0 }), 0)).toBe(true);
+  });
+});
+
+describe("ordenarParaResumen", () => {
+  it("devuelve un array vacio cuando no hay ofertas", () => {
+    expect(ordenarParaResumen([], UMBRAL)).toEqual([]);
+  });
+
+  it("pone las destacadas primero, ordenadas por puntuacion descendente", () => {
+    const ofertas = [
+      oferta(1, { puntuacion: 82 }),
+      oferta(2, { puntuacion: 91 }),
+      oferta(3, { puntuacion: 80 }),
+    ];
+
+    expect(idsEnOrden(ordenarParaResumen(ofertas, UMBRAL))).toEqual([2, 1, 3]);
+  });
+
+  it("deja el resto de ofertas (no destacadas y sin puntuacion) despues, en el orden recibido", () => {
+    const ofertas = [
+      oferta(1, { puntuacion: null }),
+      oferta(2, { puntuacion: 30 }),
+      oferta(3, { puntuacion: 85 }),
+      oferta(4, { puntuacion: null }),
+      oferta(5, { puntuacion: 10 }),
+    ];
+
+    expect(idsEnOrden(ordenarParaResumen(ofertas, UMBRAL))).toEqual([3, 1, 2, 4, 5]);
+  });
+
+  it("es estable: destacadas con la misma puntuacion conservan el orden recibido", () => {
+    const ofertas = [
+      oferta(5, { puntuacion: 90 }),
+      oferta(2, { puntuacion: 90 }),
+      oferta(9, { puntuacion: 90 }),
+    ];
+
+    expect(idsEnOrden(ordenarParaResumen(ofertas, UMBRAL))).toEqual([5, 2, 9]);
+  });
+
+  it("no muta el array de entrada", () => {
+    const ofertas = [oferta(1, { puntuacion: 10 }), oferta(2, { puntuacion: 99 })];
+    const copia = [...ofertas];
+
+    ordenarParaResumen(ofertas, UMBRAL);
+
+    expect(ofertas).toEqual(copia);
+    expect(idsEnOrden(ofertas)).toEqual([1, 2]);
+  });
+
+  it("con todas las ofertas por debajo del umbral mantiene el orden recibido", () => {
+    const ofertas = [oferta(3, { puntuacion: 40 }), oferta(1, { puntuacion: 60 })];
+
+    expect(idsEnOrden(ordenarParaResumen(ofertas, UMBRAL))).toEqual([3, 1]);
+  });
+});
+
+describe("cabeceraResumen", () => {
+  it("indica solo el numero de ofertas cuando no hay destacadas", () => {
+    expect(cabeceraResumen([oferta(1), oferta(2), oferta(3)], UMBRAL)).toBe(
+      "Ofertas nuevas: 3",
+    );
+  });
+
+  it("anade la linea de destacadas con el umbral y el recuento cuando hay destacadas", () => {
+    const ofertas = [
+      oferta(1, { puntuacion: 85 }),
+      oferta(2, { puntuacion: 40 }),
+      oferta(3, { puntuacion: 80 }),
+    ];
+
+    expect(cabeceraResumen(ofertas, UMBRAL)).toBe(
+      "Ofertas nuevas: 3\nDestacadas (puntuacion >= 80): 2",
+    );
+  });
+
+  it("no anade linea de destacadas cuando ninguna oferta supera el umbral", () => {
+    const ofertas = [oferta(1, { puntuacion: 79 }), oferta(2, { puntuacion: null })];
+
+    expect(cabeceraResumen(ofertas, UMBRAL)).not.toContain("Destacadas");
+  });
+
+  it("refleja el umbral recibido en la linea de destacadas", () => {
+    const ofertas = [oferta(1, { puntuacion: 60 })];
+
+    expect(cabeceraResumen(ofertas, 50)).toBe(
+      "Ofertas nuevas: 1\nDestacadas (puntuacion >= 50): 1",
+    );
+  });
+});
 
 describe("formatearOferta", () => {
-  it("devuelve 5 lineas con sueldo y el enlace como ultima linea", () => {
-    const texto = formatearOferta(oferta(7), WEB);
+  it("devuelve 5 lineas con sueldo y el enlace como ultima linea cuando no tiene puntuacion", () => {
+    const texto = formatearOferta(oferta(7), WEB, UMBRAL);
 
     expect(texto).toBe(
       [
@@ -51,33 +152,33 @@ describe("formatearOferta", () => {
   });
 
   it("devuelve 4 lineas y omite Sueldo cuando el sueldo es null", () => {
-    const texto = formatearOferta(oferta(7, { sueldo: null }), WEB);
+    const texto = formatearOferta(oferta(7, { sueldo: null }), WEB, UMBRAL);
 
     expect(texto.split("\n")).toHaveLength(4);
     expect(texto).not.toContain("Sueldo:");
   });
 
   it("devuelve 4 lineas y omite Sueldo cuando el sueldo es cadena vacia", () => {
-    const texto = formatearOferta(oferta(7, { sueldo: "" }), WEB);
+    const texto = formatearOferta(oferta(7, { sueldo: "" }), WEB, UMBRAL);
 
     expect(texto.split("\n")).toHaveLength(4);
     expect(texto).not.toContain("Sueldo:");
   });
 
   it("muestra Ubicacion: Sin indicar cuando la ubicacion es null", () => {
-    const texto = formatearOferta(oferta(7, { ubicacion: null }), WEB);
+    const texto = formatearOferta(oferta(7, { ubicacion: null }), WEB, UMBRAL);
 
     expect(texto).toContain("Ubicacion: Sin indicar");
   });
 
   it("muestra Ubicacion: Sin indicar cuando la ubicacion es cadena vacia", () => {
-    const texto = formatearOferta(oferta(7, { ubicacion: "" }), WEB);
+    const texto = formatearOferta(oferta(7, { ubicacion: "" }), WEB, UMBRAL);
 
     expect(texto).toContain("Ubicacion: Sin indicar");
   });
 
   it("no duplica la barra cuando webBaseUrl termina en barra", () => {
-    const texto = formatearOferta(oferta(7), `${WEB}/`);
+    const texto = formatearOferta(oferta(7), `${WEB}/`, UMBRAL);
     const lineas = texto.split("\n");
 
     expect(lineas[lineas.length - 1]).toBe(`${WEB}/ofertas/7`);
@@ -85,122 +186,55 @@ describe("formatearOferta", () => {
   });
 
   it("trunca el titulo a 200 caracteres en total acabando en ...", () => {
-    const texto = formatearOferta(oferta(7, { titulo: "x".repeat(5000) }), WEB);
+    const texto = formatearOferta(oferta(7, { titulo: "x".repeat(5000) }), WEB, UMBRAL);
 
     expect(texto.split("\n")[0]).toBe(`Puesto: ${"x".repeat(197)}...`);
   });
 
   it("trunca la empresa a 200 caracteres en total acabando en ...", () => {
-    const texto = formatearOferta(oferta(7, { empresa: "E".repeat(5000) }), WEB);
+    const texto = formatearOferta(oferta(7, { empresa: "E".repeat(5000) }), WEB, UMBRAL);
 
     expect(texto.split("\n")[1]).toBe(`Empresa: ${"E".repeat(197)}...`);
   });
 
   it("no trunca un campo de exactamente 200 caracteres", () => {
-    const texto = formatearOferta(oferta(7, { titulo: "y".repeat(200) }), WEB);
+    const texto = formatearOferta(oferta(7, { titulo: "y".repeat(200) }), WEB, UMBRAL);
 
     expect(texto.split("\n")[0]).toBe(`Puesto: ${"y".repeat(200)}`);
     expect(texto.split("\n")[0].endsWith("...")).toBe(false);
   });
-});
 
-describe("dividirResumen", () => {
-  it("devuelve un array vacio cuando no hay ofertas", () => {
-    expect(dividirResumen([], WEB)).toEqual([]);
+  it("antepone la linea [DESTACADA] Puntuacion cuando la oferta es destacada", () => {
+    const texto = formatearOferta(oferta(7, { puntuacion: 92 }), WEB, UMBRAL);
+
+    expect(texto.split("\n")[0]).toBe("[DESTACADA] Puntuacion: 92");
+    expect(texto.split("\n")[1]).toBe("Puesto: Ingeniero 7");
   });
 
-  it("con una oferta devuelve una sola parte con la cabecera y el enlace una vez", () => {
-    const partes = dividirResumen([oferta(1)], WEB);
+  it("incluye [DESTACADA] para una puntuacion exactamente igual al umbral", () => {
+    const texto = formatearOferta(oferta(7, { puntuacion: UMBRAL }), WEB, UMBRAL);
 
-    expect(partes).toHaveLength(1);
-    expect(partes[0].startsWith("Ofertas nuevas: 1\n\n")).toBe(true);
-    expect(idsDeEnlaces(partes)).toEqual([1]);
+    expect(texto.split("\n")[0]).toBe(`[DESTACADA] Puntuacion: ${UMBRAL}`);
   });
 
-  it("la cabecera indica el numero total de ofertas", () => {
-    const partes = dividirResumen([oferta(1), oferta(2), oferta(3)], WEB);
+  it("muestra la linea Puntuacion sin marca [DESTACADA] cuando hay puntuacion por debajo del umbral", () => {
+    const texto = formatearOferta(oferta(7, { puntuacion: 45 }), WEB, UMBRAL);
 
-    expect(partes[0].startsWith("Ofertas nuevas: 3\n\n")).toBe(true);
+    expect(texto).toContain("Puntuacion: 45");
+    expect(texto).not.toContain("[DESTACADA]");
   });
 
-  it("separa las ofertas por una linea en blanco dentro de la misma parte", () => {
-    const a = oferta(1);
-    const b = oferta(2);
-    const partes = dividirResumen([a, b], WEB);
+  it("no muestra ninguna linea de puntuacion cuando la puntuacion es null", () => {
+    const texto = formatearOferta(oferta(7, { puntuacion: null }), WEB, UMBRAL);
 
-    expect(partes).toEqual([
-      `Ofertas nuevas: 2\n\n${formatearOferta(a, WEB)}\n\n${formatearOferta(b, WEB)}`,
-    ]);
+    expect(texto).not.toContain("Puntuacion");
+    expect(texto).not.toContain("[DESTACADA]");
   });
 
-  it("conserva el orden de las ofertas", () => {
-    const partes = dividirResumen([oferta(3), oferta(1), oferta(2)], WEB);
+  it("el enlace sigue siendo la ultima linea de una oferta destacada", () => {
+    const texto = formatearOferta(oferta(7, { puntuacion: 99 }), WEB, UMBRAL);
+    const lineas = texto.split("\n");
 
-    expect(idsDeEnlaces(partes)).toEqual([3, 1, 2]);
-  });
-
-  it("con 120 ofertas largas ninguna parte supera el limite y los enlaces aparecen una vez y en orden", () => {
-    const ofertas = Array.from({ length: 120 }, (_, i) => ofertaLarga(i + 1));
-
-    const partes = dividirResumen(ofertas, WEB);
-
-    expect(partes.length).toBeGreaterThan(1);
-    for (const parte of partes) {
-      expect(parte.length).toBeLessThanOrEqual(LIMITE_TELEGRAM);
-    }
-    expect(idsDeEnlaces(partes)).toEqual(ofertas.map((o) => o.id));
-  });
-
-  it("no parte una oferta entre dos mensajes", () => {
-    const ofertas = Array.from({ length: 120 }, (_, i) => ofertaLarga(i + 1));
-
-    const partes = dividirResumen(ofertas, WEB);
-
-    for (const parte of partes) {
-      const bloques = parte.match(/Puesto: /g)?.length ?? 0;
-      const enlaces = idsDeEnlaces([parte]).length;
-      expect(bloques).toBe(enlaces);
-    }
-  });
-
-  it("admite una oferta exactamente hasta el limite en una sola parte", () => {
-    // Ofertas pequenas e identicas en tamano (ids de una cifra). Como el tamano
-    // total crece con N, buscamos el mayor N que cabe en una sola parte.
-    const ofertasPequenas = (n: number): OfertaResumen[] =>
-      Array.from({ length: n }, (_, i) => oferta(i + 1, { titulo: "T", empresa: "E", ubicacion: "U", sueldo: "S" }));
-
-    const MAX_N = 500;
-    let n = 0;
-    for (let candidato = 1; candidato <= MAX_N; candidato++) {
-      if (dividirResumen(ofertasPequenas(candidato), WEB).length === 1) {
-        n = candidato;
-      } else {
-        break;
-      }
-    }
-    expect(n).toBeGreaterThan(0);
-    expect(n).toBeLessThan(MAX_N);
-
-    const conN = dividirResumen(ofertasPequenas(n), WEB);
-    expect(conN).toHaveLength(1);
-    expect(conN[0].length).toBeLessThanOrEqual(LIMITE_TELEGRAM);
-
-    const conNMas = dividirResumen(ofertasPequenas(n + 1), WEB);
-    expect(conNMas).toHaveLength(2);
-    for (const parte of conNMas) {
-      expect(parte.length).toBeLessThanOrEqual(LIMITE_TELEGRAM);
-    }
-    const ids = idsDeEnlaces(conNMas);
-    expect(ids).toHaveLength(n + 1);
-    expect(new Set(ids).size).toBe(n + 1);
-    expect(ids).toEqual(Array.from({ length: n + 1 }, (_, i) => i + 1));
-  });
-
-  it("trunca campos de 5000 caracteres sin superar el limite", () => {
-    const partes = dividirResumen([ofertaLarga(1)], WEB);
-
-    expect(partes).toHaveLength(1);
-    expect(partes[0].length).toBeLessThanOrEqual(LIMITE_TELEGRAM);
-    expect(partes[0]).not.toContain("T".repeat(201));
+    expect(lineas[lineas.length - 1]).toBe(`${WEB}/ofertas/7`);
   });
 });

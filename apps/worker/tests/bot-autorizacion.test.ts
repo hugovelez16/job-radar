@@ -71,7 +71,24 @@ describe("esChatAutorizado", () => {
   it("acepta callback_query cuyo mensaje es del chat autorizado", () => {
     const actualizacion: ActualizacionTelegram = {
       update_id: 8,
-      callback_query: { message: { chat: { id: 123456789 } } },
+      callback_query: {
+        id: "cb-8",
+        data: "est:1:i",
+        message: { message_id: 50, chat: { id: 123456789 } },
+      },
+    };
+
+    expect(esChatAutorizado(actualizacion, CHAT_ID)).toBe(true);
+  });
+
+  it("acepta callback_query cuyo chat tiene el id en forma de cadena", () => {
+    const actualizacion: ActualizacionTelegram = {
+      update_id: 12,
+      callback_query: {
+        id: "cb-12",
+        data: "est:1:a",
+        message: { message_id: 51, chat: { id: CHAT_ID } },
+      },
     };
 
     expect(esChatAutorizado(actualizacion, CHAT_ID)).toBe(true);
@@ -80,7 +97,11 @@ describe("esChatAutorizado", () => {
   it("rechaza callback_query de otro chat", () => {
     const actualizacion: ActualizacionTelegram = {
       update_id: 9,
-      callback_query: { message: { chat: { id: 987654321 } } },
+      callback_query: {
+        id: "cb-9",
+        data: "est:1:i",
+        message: { message_id: 52, chat: { id: 987654321 } },
+      },
     };
 
     expect(esChatAutorizado(actualizacion, CHAT_ID)).toBe(false);
@@ -95,7 +116,7 @@ describe("esChatAutorizado", () => {
   it("rechaza callback_query sin message", () => {
     const actualizacion: ActualizacionTelegram = {
       update_id: 11,
-      callback_query: {},
+      callback_query: { id: "cb-11" },
     };
 
     expect(esChatAutorizado(actualizacion, CHAT_ID)).toBe(false);

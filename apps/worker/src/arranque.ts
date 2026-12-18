@@ -1,6 +1,12 @@
-import { createDb, crearRepositorioPasada, listarOfertasNuevasDesde } from "@job-radar/db";
+import {
+  actualizarEstadoOferta,
+  createDb,
+  crearRepositorioPasada,
+  listarOfertasNuevasDesde,
+} from "@job-radar/db";
 import { leerConfigBot, type ConfigBot } from "./bot/config.js";
 import { enviarResumen } from "./bot/enviar-resumen.js";
+import { iniciarEscucha } from "./bot/escuchar.js";
 import { crearClienteTelegram } from "./bot/telegram.js";
 import { esPasadaDeManana } from "./bot/manana.js";
 import { conectores } from "./conectores.js";
@@ -35,6 +41,7 @@ async function enviarResumenDiario(
       webBaseUrl: configBot.webBaseUrl,
       ofertas,
       sinOfertas: configBot.sinOfertas,
+      umbral: configBot.umbralDestacada,
     });
   } catch (error) {
     const mensaje = sanearToken(mensajeDe(error), configBot.token);
@@ -67,6 +74,20 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
   });
   const repositorio = crearRepositorioPasada(db);
 
+  // Recepcion de los botones de estado. Solo con el bot activo.
+  const escucha =
+    configBot === null
+      ? null
+      : iniciarEscucha({
+          cliente: crearClienteTelegram({ token: configBot.token }),
+          chatId: configBot.chatId,
+          actualizarEstado: (ofertaId, estado) => actualizarEstadoOferta(db, ofertaId, estado),
+          onError: (error) => {
+            const mensaje = sanearToken(mensajeDe(error), configBot.token);
+            console.error(`[ERROR] Escucha de botones de Telegram: ${mensaje}`);
+          },
+        });
+
   const planificador = iniciarPlanificador({
     horas,
     zona: ZONA_POR_DEFECTO,
@@ -94,8 +115,10 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     cerrando = true;
     console.log(`[INFO] Senal ${senal} recibida: deteniendo el worker`);
     planificador.detener();
-    pool
-      .end()
+    // La escucha se detiene antes de cerrar el pool: sus actualizaciones usan la BD.
+    const parada = escucha === null ? Promise.resolve() : escucha.detener();
+    parada
+      .then(() => pool.end())
       .catch((error: unknown) => {
         console.error(`[ERROR] No se pudo cerrar el pool de base de datos: ${mensajeDe(error)}`);
         process.exitCode = 1;

@@ -1,5 +1,11 @@
-import type { ClienteTelegram } from "./telegram.js";
-import { dividirResumen, type OfertaResumen } from "./resumen.js";
+import type { BotonTelegram, ClienteTelegram } from "./telegram.js";
+import { datosBoton } from "./callbacks.js";
+import {
+  cabeceraResumen,
+  formatearOferta,
+  ordenarParaResumen,
+  type OfertaResumen,
+} from "./resumen.js";
 
 export type OpcionSinOfertas = "mensaje" | "ninguno";
 
@@ -11,21 +17,31 @@ export interface OpcionesEnviarResumen {
   webBaseUrl: string;
   ofertas: OfertaResumen[];
   sinOfertas: OpcionSinOfertas;
+  umbral: number;
 }
 
 export interface ResultadoEnviarResumen {
   mensajes: number;
 }
 
+function botonesDeOferta(ofertaId: number): BotonTelegram[] {
+  return [
+    { texto: "Interesa", datos: datosBoton(ofertaId, "interesa") },
+    { texto: "Aplicada", datos: datosBoton(ofertaId, "aplicada") },
+    { texto: "Descartar", datos: datosBoton(ofertaId, "descartada") },
+  ];
+}
+
 /**
- * Envia el resumen de ofertas nuevas al chat indicado, en orden. Si no hay ofertas,
- * envia un aviso o no envia nada segun `sinOfertas`. Un error de envio se propaga
- * tal cual y corta el resto de partes.
+ * Envia el resumen de ofertas nuevas al chat indicado: una cabecera sin botones y
+ * despues un mensaje por oferta, con las destacadas primero y botones de estado.
+ * Si no hay ofertas, envia un aviso o no envia nada segun `sinOfertas`. Un error de
+ * envio se propaga tal cual y corta el resto de mensajes.
  */
 export async function enviarResumen(
   opciones: OpcionesEnviarResumen,
 ): Promise<ResultadoEnviarResumen> {
-  const { cliente, chatId, webBaseUrl, ofertas, sinOfertas } = opciones;
+  const { cliente, chatId, webBaseUrl, ofertas, sinOfertas, umbral } = opciones;
 
   if (ofertas.length === 0) {
     if (sinOfertas === "ninguno") {
@@ -35,9 +51,14 @@ export async function enviarResumen(
     return { mensajes: 1 };
   }
 
-  const partes = dividirResumen(ofertas, webBaseUrl);
-  for (const parte of partes) {
-    await cliente.enviarMensaje(chatId, parte);
+  await cliente.enviarMensaje(chatId, cabeceraResumen(ofertas, umbral));
+  const ordenadas = ordenarParaResumen(ofertas, umbral);
+  for (const oferta of ordenadas) {
+    await cliente.enviarMensaje(
+      chatId,
+      formatearOferta(oferta, webBaseUrl, umbral),
+      botonesDeOferta(oferta.id),
+    );
   }
-  return { mensajes: partes.length };
+  return { mensajes: ordenadas.length + 1 };
 }

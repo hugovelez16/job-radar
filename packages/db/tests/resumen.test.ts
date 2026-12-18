@@ -4,6 +4,7 @@ import { listarOfertasNuevasDesde } from "../src/queries/resumen.js";
 import {
   insertarEmpresa,
   insertarOferta,
+  insertarPuntuacion,
   openTestDb,
   truncateTables,
   type TestDb,
@@ -63,6 +64,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertasNuevasDesde", () =
         empresa: "Acme",
         ubicacion: "Madrid",
         sueldo: "40.000 EUR",
+        puntuacion: null,
       },
     ]);
   });
@@ -116,5 +118,99 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertasNuevasDesde", () =
     const ofertas = await listarOfertasNuevasDesde(base.db, DESDE);
 
     expect(ofertas.map((o) => o.id)).toEqual([idAcmeA, idAcmeB, idZetaA]);
+  });
+
+  describe("puntuacion", () => {
+    it("devuelve null cuando la oferta no tiene puntuaciones", async () => {
+      const empresaId = await insertarEmpresa(base.db, { nombre: "Acme" });
+      const idOferta = await insertarOferta(base.db, {
+        empresaId,
+        idExterno: "sin-puntuar",
+        primeraVez: new Date("2026-06-02T10:00:00Z"),
+      });
+
+      const ofertas = await listarOfertasNuevasDesde(base.db, DESDE);
+
+      expect(ofertas.find((o) => o.id === idOferta)?.puntuacion).toBeNull();
+    });
+
+    it("devuelve la puntuacion de la ultima creadaEn, no la de menor id", async () => {
+      const empresaId = await insertarEmpresa(base.db, { nombre: "Acme" });
+      const idOferta = await insertarOferta(base.db, {
+        empresaId,
+        idExterno: "varias",
+        primeraVez: new Date("2026-06-02T10:00:00Z"),
+      });
+      // Se inserta primero la mas reciente: el resultado debe depender de creadaEn.
+      await insertarPuntuacion(base.db, {
+        ofertaId: idOferta,
+        puntuacion: 85,
+        creadaEn: new Date("2026-06-03T10:00:00Z"),
+      });
+      await insertarPuntuacion(base.db, {
+        ofertaId: idOferta,
+        puntuacion: 60,
+        creadaEn: new Date("2026-06-01T10:00:00Z"),
+      });
+      await insertarPuntuacion(base.db, {
+        ofertaId: idOferta,
+        puntuacion: 70,
+        creadaEn: new Date("2026-06-02T12:00:00Z"),
+      });
+
+      const ofertas = await listarOfertasNuevasDesde(base.db, DESDE);
+
+      expect(ofertas.find((o) => o.id === idOferta)?.puntuacion).toBe(85);
+    });
+
+    it("con la misma creadaEn gana la puntuacion de mayor id", async () => {
+      const empresaId = await insertarEmpresa(base.db, { nombre: "Acme" });
+      const idOferta = await insertarOferta(base.db, {
+        empresaId,
+        idExterno: "empate",
+        primeraVez: new Date("2026-06-02T10:00:00Z"),
+      });
+      const mismoInstante = new Date("2026-06-02T11:00:00Z");
+      await insertarPuntuacion(base.db, {
+        ofertaId: idOferta,
+        puntuacion: 40,
+        creadaEn: mismoInstante,
+      });
+      await insertarPuntuacion(base.db, {
+        ofertaId: idOferta,
+        puntuacion: 90,
+        creadaEn: mismoInstante,
+      });
+
+      const ofertas = await listarOfertasNuevasDesde(base.db, DESDE);
+
+      expect(ofertas.find((o) => o.id === idOferta)?.puntuacion).toBe(90);
+    });
+
+    it("no mezcla las puntuaciones de ofertas distintas", async () => {
+      const empresaId = await insertarEmpresa(base.db, { nombre: "Acme" });
+      const conPuntuacion = await insertarOferta(base.db, {
+        empresaId,
+        idExterno: "con",
+        titulo: "Con puntuacion",
+        primeraVez: new Date("2026-06-02T10:00:00Z"),
+      });
+      const sinPuntuacion = await insertarOferta(base.db, {
+        empresaId,
+        idExterno: "sin",
+        titulo: "Sin puntuacion",
+        primeraVez: new Date("2026-06-02T10:00:00Z"),
+      });
+      await insertarPuntuacion(base.db, {
+        ofertaId: conPuntuacion,
+        puntuacion: 77,
+        creadaEn: new Date("2026-06-02T11:00:00Z"),
+      });
+
+      const ofertas = await listarOfertasNuevasDesde(base.db, DESDE);
+
+      expect(ofertas.find((o) => o.id === conPuntuacion)?.puntuacion).toBe(77);
+      expect(ofertas.find((o) => o.id === sinPuntuacion)?.puntuacion).toBeNull();
+    });
   });
 });
