@@ -8,6 +8,7 @@ Que leer segun la tarea:
 | Stack, fuentes de ofertas, puntuacion con Claude | `docs/decisiones/ADR-0001-stack-y-arquitectura.md` |
 | Autonomia de agentes, merge y ramas | `docs/decisiones/ADR-0002-autonomia-agentes.md` |
 | Candidaturas: ATS, vias de envio, CV | `docs/producto/ats-y-candidaturas.md` |
+| Mejoras acordadas del CV y estructura de sus versiones | `docs/producto/cv-mejoras.md` |
 | Fuentes para descubrir empresas | `docs/decisiones/ADR-0003-descubrimiento.md` |
 | Envio de candidaturas por correo: aprobacion, cuenta y limites | `docs/decisiones/ADR-0004-envio-de-candidaturas.md` |
 | Crear o preparar issues | `docs/flujo/issues.md` |
