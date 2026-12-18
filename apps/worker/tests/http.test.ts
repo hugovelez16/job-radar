@@ -1,8 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  CuerpoDemasiadoGrandeError,
   fetchJson,
   HttpError,
   RedError,
+  RedireccionError,
   USER_AGENT_POR_DEFECTO,
 } from "../src/http.js";
 
@@ -279,6 +281,310 @@ describe("fetchJson", () => {
       expect((error as HttpError).url).toBe(URL_PRUEBA);
       expect(fetchImpl).toHaveBeenCalledTimes(1);
       expect(sleep).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("redirecciones", () => {
+    it("pide siempre con redirect manual para revisar cada salto", async () => {
+      const fetchImpl = fetchConRespuestas(respuestaJson({ ok: true }));
+
+      await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() });
+
+      expect(fetchImpl.mock.calls[0]?.[1]?.redirect).toBe("manual");
+    });
+
+    it("una redireccion 302 a otro host lanza RedireccionError sin reintentar", async () => {
+      const fetchImpl = fetchConRespuestas(
+        new Response(null, { status: 302, headers: { location: "https://otro.invalid/x" } }),
+      );
+      const sleep = sleepEspia();
+
+      const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(RedireccionError);
+      expect((error as RedireccionError).url).toBe(URL_PRUEBA);
+      expect((error as RedireccionError).destino).toBe("https://otro.invalid");
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(sleep).not.toHaveBeenCalled();
+    });
+
+    it("una redireccion 301 a otro puerto del mismo hostname lanza RedireccionError", async () => {
+      const fetchImpl = fetchConRespuestas(
+        new Response(null, {
+          status: 301,
+          headers: { location: "https://example.invalid:8443/v1/recurso" },
+        }),
+      );
+
+      const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(RedireccionError);
+      expect((error as RedireccionError).destino).toBe("https://example.invalid:8443");
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+
+    it("una redireccion https a http en el mismo host lanza RedireccionError sin reintentar", async () => {
+      const fetchImpl = fetchConRespuestas(
+        new Response(null, {
+          status: 301,
+          headers: { location: "http://example.invalid/v1/recurso" },
+        }),
+      );
+      const sleep = sleepEspia();
+
+      const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(RedireccionError);
+      expect((error as RedireccionError).destino).toBe("http://example.invalid");
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(sleep).not.toHaveBeenCalled();
+    });
+
+    it("un destino con protocolo distinto de http o https lanza RedireccionError", async () => {
+      const fetchImpl = fetchConRespuestas(
+        new Response(null, { status: 302, headers: { location: "ftp://example.invalid/x" } }),
+      );
+
+      const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(RedireccionError);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+
+    it("destino no incluye ruta, query ni userinfo", async () => {
+      const fetchImpl = fetchConRespuestas(
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://usuario:secreto@otro.example/ruta?token=abc" },
+        }),
+      );
+
+      const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(RedireccionError);
+      expect((error as RedireccionError).destino).toBe("https://otro.example");
+      expect((error as RedireccionError).message).not.toContain("secreto");
+      expect((error as RedireccionError).message).not.toContain("token");
+    });
+
+    it("un Location no parseable da destino vacio y un mensaje distinto al de sin Location", async () => {
+      const sinLocation = await fetchJson(URL_PRUEBA, {
+        fetchImpl: fetchConRespuestas(new Response(null, { status: 302 })),
+        sleep: sleepEspia(),
+      }).catch((e: unknown) => e);
+      const invalido = await fetchJson(URL_PRUEBA, {
+        fetchImpl: fetchConRespuestas(
+          new Response(null, { status: 302, headers: { location: "http://" } }),
+        ),
+        sleep: sleepEspia(),
+      }).catch((e: unknown) => e);
+
+      expect(invalido).toBeInstanceOf(RedireccionError);
+      expect((invalido as RedireccionError).destino).toBe("");
+      expect((invalido as RedireccionError).message).not.toBe((sinLocation as RedireccionError).message);
+    });
+
+    it("una Location relativa en el mismo host se sigue y devuelve el JSON", async () => {
+      const fetchImpl = fetchConRespuestas(
+        new Response(null, { status: 302, headers: { location: "/v2/recurso" } }),
+        respuestaJson({ ok: true }),
+      );
+      const sleep = sleepEspia();
+
+      const datos = await fetchJson(URL_PRUEBA, { fetchImpl, sleep });
+
+      expect(datos).toEqual({ ok: true });
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(fetchImpl.mock.calls[1]?.[0]).toBe("https://example.invalid/v2/recurso");
+      expect(sleep).not.toHaveBeenCalled();
+    });
+
+    it("un 307 en POST al mismo host reenvia metodo y cuerpo identicos", async () => {
+      const fetchImpl = fetchConRespuestas(
+        new Response(null, { status: 307, headers: { location: "/v2/recurso" } }),
+        respuestaJson({ ok: true }),
+      );
+      const cuerpo = { offset: 0, limit: 20 };
+
+      await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia(), method: "POST", body: cuerpo });
+
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      const segundo = fetchImpl.mock.calls[1]?.[1];
+      expect(fetchImpl.mock.calls[1]?.[0]).toBe("https://example.invalid/v2/recurso");
+      expect(segundo?.method).toBe("POST");
+      expect(segundo?.body).toBe(JSON.stringify(cuerpo));
+    });
+
+    it("supera maxRedirecciones (2) con saltos al mismo host y lanza RedireccionError", async () => {
+      const fetchImpl = vi.fn<typeof fetch>(
+        async () => new Response(null, { status: 302, headers: { location: "/bucle" } }),
+      );
+
+      const error = await fetchJson(URL_PRUEBA, {
+        fetchImpl,
+        sleep: sleepEspia(),
+        maxRedirecciones: 2,
+      }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(RedireccionError);
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+    });
+
+    it("un 302 sin cabecera Location lanza RedireccionError con destino vacio", async () => {
+      const fetchImpl = fetchConRespuestas(new Response(null, { status: 302 }));
+
+      const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(RedireccionError);
+      expect((error as RedireccionError).destino).toBe("");
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("tope de tamano del cuerpo", () => {
+    it("Content-Length mayor que maxBytes lanza CuerpoDemasiadoGrandeError sin leer el cuerpo", async () => {
+      const fetchImpl = fetchConRespuestas(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json", "content-length": "1000" },
+        }),
+      );
+      const sleep = sleepEspia();
+
+      const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep, maxBytes: 100 }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(CuerpoDemasiadoGrandeError);
+      expect((error as CuerpoDemasiadoGrandeError).limiteBytes).toBe(100);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(sleep).not.toHaveBeenCalled();
+    });
+
+    it("sin Content-Length corta el stream al superar maxBytes y lo cancela", async () => {
+      const encoder = new TextEncoder();
+      const cancel = vi.fn();
+      let chunksEmitidos = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          chunksEmitidos++;
+          if (chunksEmitidos > 10) {
+            controller.close();
+            return;
+          }
+          controller.enqueue(encoder.encode("x".repeat(60)));
+        },
+        cancel,
+      });
+      const fetchImpl = fetchConRespuestas(
+        new Response(stream, { status: 200, headers: { "content-type": "application/json" } }),
+      );
+      const sleep = sleepEspia();
+
+      const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep, maxBytes: 100 }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(CuerpoDemasiadoGrandeError);
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(chunksEmitidos).toBeLessThan(10);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(sleep).not.toHaveBeenCalled();
+    });
+
+    it("un fallo al leer el stream se reintenta y devuelve el exito", async () => {
+      const roto = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.error(new Error("lectura abortada"));
+        },
+      });
+      const fetchImpl = fetchConRespuestas(
+        new Response(roto, { status: 200, headers: { "content-type": "application/json" } }),
+        respuestaJson({ ok: true }),
+      );
+      const sleep = sleepEspia();
+
+      const datos = await fetchJson(URL_PRUEBA, { fetchImpl, sleep });
+
+      expect(datos).toEqual({ ok: true });
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(sleep).toHaveBeenCalledTimes(1);
+    });
+
+    it("un fallo persistente al leer el stream termina en RedError con la causa", async () => {
+      const fetchImpl = vi.fn<typeof fetch>(
+        async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              pull(controller) {
+                controller.error(new Error("lectura abortada"));
+              },
+            }),
+            { status: 200 },
+          ),
+      );
+
+      const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(RedError);
+      expect((error as RedError).intentos).toBe(4);
+      expect(((error as RedError).cause as Error).message).toBe("lectura abortada");
+      expect(fetchImpl).toHaveBeenCalledTimes(4);
+    });
+
+    it("un JSON invalido sigue lanzando SyntaxError sin reintentar", async () => {
+      const fetchImpl = fetchConRespuestas(new Response("{no es json", { status: 200 }));
+      const sleep = sleepEspia();
+
+      const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(SyntaxError);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(sleep).not.toHaveBeenCalled();
+    });
+
+    it("un cuerpo JSON de exactamente maxBytes bytes se parsea bien", async () => {
+      const texto = `{"a":"${"x".repeat(92)}"}`;
+      expect(new TextEncoder().encode(texto).byteLength).toBe(100);
+      const fetchImpl = fetchConRespuestas(
+        new Response(texto, { status: 200, headers: { "content-type": "application/json" } }),
+      );
+
+      const datos = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia(), maxBytes: 100 });
+
+      expect(datos).toEqual({ a: "x".repeat(92) });
+    });
+
+    it("por defecto el tope es 5 MiB: Content-Length de 5 MiB + 1 falla y uno pequeno pasa", async () => {
+      const limite = 5 * 1024 * 1024;
+      const fetchImpl = fetchConRespuestas(
+        new Response("{}", {
+          status: 200,
+          headers: { "content-type": "application/json", "content-length": String(limite + 1) },
+        }),
+      );
+
+      const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(CuerpoDemasiadoGrandeError);
+      expect((error as CuerpoDemasiadoGrandeError).limiteBytes).toBe(limite);
+
+      const fetchPequeno = fetchConRespuestas(respuestaJson({ ok: true }));
+      await expect(
+        fetchJson(URL_PRUEBA, { fetchImpl: fetchPequeno, sleep: sleepEspia() }),
+      ).resolves.toEqual({ ok: true });
     });
   });
 });
