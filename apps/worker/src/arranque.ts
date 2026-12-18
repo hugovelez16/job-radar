@@ -1,4 +1,8 @@
-import { createDb, crearRepositorioPasada } from "@job-radar/db";
+import { createDb, crearRepositorioPasada, listarOfertasNuevasDesde } from "@job-radar/db";
+import { leerConfigBot, type ConfigBot } from "./bot/config.js";
+import { enviarResumen } from "./bot/enviar-resumen.js";
+import { crearClienteTelegram } from "./bot/telegram.js";
+import { esPasadaDeManana } from "./bot/manana.js";
 import { conectores } from "./conectores.js";
 import { ejecutarPasada } from "./run.js";
 import { iniciarPlanificador, parsearHoras, ZONA_POR_DEFECTO } from "./scheduler.js";
@@ -9,6 +13,33 @@ function esperar(ms: number): Promise<void> {
 
 function mensajeDe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+// Oculta el token del bot si aparece en un mensaje de error.
+function sanearToken(mensaje: string, token: string): string {
+  return token === "" ? mensaje : mensaje.split(token).join("***");
+}
+
+// Envia el resumen de la pasada de la manana. Un fallo se registra y no interrumpe el worker.
+async function enviarResumenDiario(
+  configBot: ConfigBot,
+  db: ReturnType<typeof createDb>["db"],
+  inicio: Date,
+): Promise<void> {
+  try {
+    const cliente = crearClienteTelegram({ token: configBot.token });
+    const ofertas = await listarOfertasNuevasDesde(db, inicio);
+    await enviarResumen({
+      cliente,
+      chatId: configBot.chatId,
+      webBaseUrl: configBot.webBaseUrl,
+      ofertas,
+      sinOfertas: configBot.sinOfertas,
+    });
+  } catch (error) {
+    const mensaje = sanearToken(mensajeDe(error), configBot.token);
+    console.error(`[ERROR] No se pudo enviar el resumen de Telegram: ${mensaje}`);
+  }
 }
 
 /**
@@ -22,6 +53,13 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
   }
 
   const horas = parsearHoras(env.JOB_RADAR_HORAS);
+  const configBot = leerConfigBot(env);
+  if (configBot === null) {
+    console.warn(
+      "[WARNING] Bot de Telegram desactivado (sin TELEGRAM_BOT_TOKEN ni TELEGRAM_CHAT_ID)",
+    );
+  }
+
   const { db, pool } = createDb(url);
   // Un error en un cliente inactivo del pool no debe tumbar el proceso.
   pool.on("error", (error: Error) => {
@@ -33,7 +71,11 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     horas,
     zona: ZONA_POR_DEFECTO,
     ejecutar: async () => {
+      const inicio = new Date();
       await ejecutarPasada({ repositorio, conectores, sleep: esperar, ahora: () => new Date() });
+      if (configBot && esPasadaDeManana(inicio, horas, ZONA_POR_DEFECTO)) {
+        await enviarResumenDiario(configBot, db, inicio);
+      }
     },
     onError: (error) => {
       console.error(`[ERROR] Fallo en la pasada programada: ${mensajeDe(error)}`);
