@@ -10,6 +10,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export const estadoEmpresaEnum = pgEnum("estado_empresa", [
@@ -27,6 +28,10 @@ export const estadoOfertaEnum = pgEnum("estado_oferta", [
 ]);
 
 export const resultadoEjecucionEnum = pgEnum("resultado_ejecucion", ["ok", "parcial", "error"]);
+
+export const estadoEnvioEnum = pgEnum("estado_envio", ["pendiente", "enviado", "fallido"]);
+
+export const origenDestinatarioEnum = pgEnum("origen_destinatario", ["oferta", "manual"]);
 
 // Error registrado durante una pasada del worker, asociado a una empresa.
 export interface ErrorEjecucion {
@@ -110,6 +115,42 @@ export const ejecuciones = pgTable("ejecuciones", {
   errores: jsonb("errores").$type<ErrorEjecucion[]>().notNull().default([]),
 });
 
+export const envios = pgTable(
+  "envios",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    ofertaId: integer("oferta_id").references(() => ofertas.id, { onDelete: "cascade" }),
+    empresaId: integer("empresa_id").references(() => empresas.id, { onDelete: "cascade" }),
+    destinatario: text("destinatario").notNull(),
+    origenDestinatario: origenDestinatarioEnum("origen_destinatario").notNull(),
+    asunto: text("asunto").notNull(),
+    estado: estadoEnvioEnum("estado").notNull().default("pendiente"),
+    creadoEn: timestamp("creado_en", { withTimezone: true }).notNull().defaultNow(),
+    aprobadoEn: timestamp("aprobado_en", { withTimezone: true }),
+    reservadoEn: timestamp("reservado_en", { withTimezone: true }),
+    enviadoEn: timestamp("enviado_en", { withTimezone: true }),
+    error: text("error"),
+  },
+  (t) => [
+    check(
+      "envios_destino_exclusivo",
+      sql`(${t.ofertaId} IS NOT NULL AND ${t.empresaId} IS NULL) OR (${t.ofertaId} IS NULL AND ${t.empresaId} IS NOT NULL)`,
+    ),
+    check(
+      "envios_destinatario_normalizado",
+      sql`${t.destinatario} = lower(btrim(${t.destinatario})) AND length(${t.destinatario}) > 0`,
+    ),
+    uniqueIndex("envios_oferta_destinatario_unico")
+      .on(t.ofertaId, t.destinatario)
+      .where(sql`${t.ofertaId} IS NOT NULL`),
+    uniqueIndex("envios_empresa_destinatario_unico")
+      .on(t.empresaId, t.destinatario)
+      .where(sql`${t.empresaId} IS NOT NULL`),
+    index("envios_estado_enviado_en_idx").on(t.estado, t.enviadoEn),
+    index("envios_reservado_en_idx").on(t.reservadoEn),
+  ],
+);
+
 export type Empresa = typeof empresas.$inferSelect;
 export type NuevaEmpresa = typeof empresas.$inferInsert;
 export type Oferta = typeof ofertas.$inferSelect;
@@ -120,3 +161,7 @@ export type EstadoOferta = typeof estadosOferta.$inferSelect;
 export type NuevoEstadoOferta = typeof estadosOferta.$inferInsert;
 export type Ejecucion = typeof ejecuciones.$inferSelect;
 export type NuevaEjecucion = typeof ejecuciones.$inferInsert;
+export type Envio = typeof envios.$inferSelect;
+export type NuevoEnvio = typeof envios.$inferInsert;
+export type EstadoEnvio = Envio["estado"];
+export type OrigenDestinatario = Envio["origenDestinatario"];
