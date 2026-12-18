@@ -1,0 +1,35 @@
+// Guarda de chat: solo se atienden actualizaciones del chat configurado.
+// Sin bucle de recepcion en esta fase; la guarda queda lista para cuando lo haya.
+
+export interface ChatTelegram {
+  id: number | string;
+}
+
+export interface ActualizacionTelegram {
+  update_id: number;
+  message?: { chat: ChatTelegram };
+  edited_message?: { chat: ChatTelegram };
+  channel_post?: { chat: ChatTelegram };
+  callback_query?: { message?: { chat: ChatTelegram } };
+}
+
+function chatDe(actualizacion: ActualizacionTelegram): ChatTelegram | undefined {
+  return (
+    actualizacion.message?.chat ??
+    actualizacion.edited_message?.chat ??
+    actualizacion.channel_post?.chat ??
+    actualizacion.callback_query?.message?.chat
+  );
+}
+
+/**
+ * True solo si la actualizacion procede del chat indicado (coincidencia exacta
+ * tras convertir el id a texto). Sin chat asociado se rechaza.
+ */
+export function esChatAutorizado(actualizacion: ActualizacionTelegram, chatId: string): boolean {
+  const chat = chatDe(actualizacion);
+  if (!chat) {
+    return false;
+  }
+  return String(chat.id) === chatId;
+}
