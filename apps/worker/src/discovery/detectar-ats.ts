@@ -16,6 +16,7 @@ export interface ResultadoAts {
 }
 
 export interface OpcionesDetector {
+  // Solo para tests. Con un fetch inyectado no se aplica el lookup seguro, asi que la IP resuelta no se valida.
   fetch?: typeof fetch;
   timeoutMs?: number;
   lookup?: LookupFunction;
@@ -82,6 +83,14 @@ function ipv4Permitida(octetos: readonly number[] | string): boolean {
   if (a === 172 && b >= 16 && b <= 31) {
     return false;
   }
+  // 192.0.2.0/24 (TEST-NET-1), 198.51.100.0/24 (TEST-NET-2) y 203.0.113.0/24 (TEST-NET-3): solo documentacion.
+  if ((a === 192 && b === 0 && c === 2) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113)) {
+    return false;
+  }
+  // 192.88.99.0/24 (relay anycast de 6to4, en desuso).
+  if (a === 192 && b === 88 && c === 99) {
+    return false;
+  }
   return !(a === 192 && b === 168);
 }
 
@@ -126,6 +135,26 @@ function ipv6Permitida(texto: string): boolean {
   }
   // fc00::/7 y fe80::/10.
   if ((primero & 0xfe00) === 0xfc00 || (primero & 0xffc0) === 0xfe80) {
+    return false;
+  }
+  // ff00::/8 (multicast).
+  if ((primero & 0xff00) === 0xff00) {
+    return false;
+  }
+  // fec0::/10 (site-local, en desuso).
+  if ((primero & 0xffc0) === 0xfec0) {
+    return false;
+  }
+  // 2001::/32 (Teredo, reenvia a IPv4 incrustada).
+  if (grupos[0] === 0x2001 && grupos[1] === 0) {
+    return false;
+  }
+  // 64:ff9b:1::/48 (NAT64 de uso local, RFC 8215).
+  if (grupos[0] === 0x64 && grupos[1] === 0xff9b && grupos[2] === 1) {
+    return false;
+  }
+  // ::ffff:0:0:0/96 (IPv4 traducida, RFC 2765).
+  if (grupos.slice(0, 4).every((valor) => valor === 0) && grupos[4] === 0xffff && grupos[5] === 0) {
     return false;
   }
   // IPv4 mapeada ::ffff:a.b.c.d; Node la normaliza a los dos ultimos grupos en hexadecimal.
