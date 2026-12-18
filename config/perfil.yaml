@@ -88,6 +88,10 @@ empresas_semilla:
   - Airbus   # Workday: ag.wd3/Airbus (conector de Workday, #18)
   - Trevenque   # a confirmar que es la de Granada
 
+candidaturas:   # ADR-0004: envio por correo siempre uno a uno, con aprobacion en Telegram
+  max_envios_dia: 10          # tope diario (dia UTC), aplicado en el servicio de envio
+  pausa_minima_minutos: 10    # pausa minima entre dos envios
+
 avisos:
   frecuencia: resumen_diario
   detalle_por_oferta: [puesto, empresa, ubicacion, sueldo_si_hay]
