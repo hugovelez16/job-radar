@@ -1,0 +1,8 @@
+import { describe, it, expect } from "vitest";
+import { conectores } from "../src/conectores.js";
+
+describe("conectores", () => {
+  it("registra el conector workday", () => {
+    expect(typeof conectores.workday).toBe("function");
+  });
+});

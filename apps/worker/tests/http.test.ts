@@ -198,6 +198,75 @@ describe("fetchJson", () => {
     });
   });
 
+  describe("metodo POST y cuerpo JSON", () => {
+    it("envia POST con el cuerpo serializado a JSON y Content-Type application/json", async () => {
+      const fetchImpl = fetchConRespuestas(respuestaJson({ ok: true }));
+      const cuerpo = { appliedFacets: {}, limit: 20, offset: 0, searchText: "" };
+
+      await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia(), method: "POST", body: cuerpo });
+
+      const init = fetchImpl.mock.calls[0]?.[1];
+      expect(init?.method).toBe("POST");
+      expect(init?.body).toBe(JSON.stringify(cuerpo));
+      expect(new Headers(init?.headers).get("Content-Type")).toBe("application/json");
+    });
+
+    it("mantiene Accept y User-Agent en la peticion POST", async () => {
+      const fetchImpl = fetchConRespuestas(respuestaJson({ ok: true }));
+
+      await fetchJson(URL_PRUEBA, {
+        fetchImpl,
+        sleep: sleepEspia(),
+        method: "POST",
+        body: { a: 1 },
+        userAgent: "agente-de-prueba/1.0",
+      });
+
+      const cabeceras = new Headers(fetchImpl.mock.calls[0]?.[1]?.headers);
+      expect(cabeceras.get("Accept")).toBe("application/json");
+      expect(cabeceras.get("User-Agent")).toBe("agente-de-prueba/1.0");
+    });
+
+    it("reenvia el mismo cuerpo al reintentar un 500 en POST", async () => {
+      const fetchImpl = fetchConRespuestas(
+        new Response("", { status: 500 }),
+        respuestaJson({ ok: true }),
+      );
+      const cuerpo = { offset: 20, limit: 20 };
+
+      await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia(), method: "POST", body: cuerpo });
+
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(fetchImpl.mock.calls[0]?.[1]?.body).toBe(JSON.stringify(cuerpo));
+      expect(fetchImpl.mock.calls[1]?.[1]?.body).toBe(JSON.stringify(cuerpo));
+    });
+
+    it("una peticion GET sin body no envia cuerpo ni Content-Type", async () => {
+      const fetchImpl = fetchConRespuestas(respuestaJson({ ok: true }));
+
+      await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() });
+
+      const init = fetchImpl.mock.calls[0]?.[1];
+      expect(init?.body).toBeUndefined();
+      expect(new Headers(init?.headers).get("Content-Type")).toBeNull();
+    });
+
+    it("un 404 en POST lanza HttpError sin reintentar", async () => {
+      const fetchImpl = fetchConRespuestas(new Response("", { status: 404 }));
+      const sleep = sleepEspia();
+
+      const error = await fetchJson(URL_PRUEBA, {
+        fetchImpl,
+        sleep,
+        method: "POST",
+        body: {},
+      }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(HttpError);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("errores no reintentables", () => {
     it("un 404 lanza HttpError sin reintentar", async () => {
       const fetchImpl = fetchConRespuestas(new Response("", { status: 404 }));

@@ -1,0 +1,26 @@
+{
+  "total": 3,
+  "jobPostings": [
+    {
+      "title": "Ingeniero/a de backend",
+      "externalPath": "/job/Madrid/Ingeniero-de-backend_R101",
+      "locationsText": "Madrid",
+      "postedOn": "Posted 3 Days Ago",
+      "bulletFields": ["R101"]
+    },
+    {
+      "title": "Analista de datos",
+      "externalPath": "/job/Valencia/Analista-de-datos_R102",
+      "locationsText": "Remoto",
+      "postedOn": "Posted Today",
+      "bulletFields": ["R102"]
+    },
+    {
+      "title": "Coordinador/a de operaciones",
+      "externalPath": "/job/Sevilla/Coordinador-de-operaciones_R103",
+      "locationsText": "Sevilla",
+      "postedOn": "Posted Yesterday",
+      "bulletFields": ["R103"]
+    }
+  ]
+}

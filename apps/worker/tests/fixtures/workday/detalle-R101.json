@@ -1,0 +1,11 @@
+{
+  "jobPostingInfo": {
+    "id": "acme-job-101",
+    "title": "Ingeniero/a de backend",
+    "jobDescription": "<div><p>Somos <b>acme</b>, servicios para pymes.</p><p>Stack: Python &amp; SQL.</p></div>",
+    "location": "Madrid",
+    "startDate": "2026-01-01",
+    "externalUrl": "https://acme.wd3.myworkdayjobs.com/en-US/ExternalCareers/job/Madrid/Ingeniero-de-backend_R101",
+    "jobReqId": "R101"
+  }
+}
