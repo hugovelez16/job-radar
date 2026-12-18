@@ -9,6 +9,7 @@ const ALFABETO = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const entornoAnterior = {
   totp: process.env.TOTP_SECRET,
   cookie: process.env.COOKIE_SECRET,
+  nodeEnv: process.env.NODE_ENV,
 };
 let totpSecret: string;
 
@@ -16,10 +17,20 @@ function base32Aleatorio(): string {
   return Array.from(randomBytes(32), (byte) => ALFABETO[byte % 32]).join("");
 }
 
+function fijarNodeEnv(valor: string | undefined): void {
+  const env = process.env as Record<string, string | undefined>;
+  if (valor === undefined) {
+    delete env.NODE_ENV;
+  } else {
+    env.NODE_ENV = valor;
+  }
+}
+
 beforeEach(() => {
   totpSecret = base32Aleatorio();
   process.env.TOTP_SECRET = totpSecret;
   process.env.COOKIE_SECRET = randomBytes(32).toString("hex");
+  fijarNodeEnv(entornoAnterior.nodeEnv);
   reiniciarAccesoParaTests();
 });
 
@@ -27,11 +38,12 @@ afterAll(() => {
   for (const [nombre, valor] of [
     ["TOTP_SECRET", entornoAnterior.totp],
     ["COOKIE_SECRET", entornoAnterior.cookie],
+    ["NODE_ENV", entornoAnterior.nodeEnv],
   ] as const) {
     if (valor === undefined) {
-      delete process.env[nombre];
+      delete (process.env as Record<string, string | undefined>)[nombre];
     } else {
-      process.env[nombre] = valor;
+      (process.env as Record<string, string | undefined>)[nombre] = valor;
     }
   }
   reiniciarAccesoParaTests();
@@ -162,5 +174,64 @@ describe("POST /api/login", () => {
 
     expect(respuesta.status).toBe(303);
     expect(respuesta.headers.get("location")).toBe("http://localhost:3000/ofertas");
+  });
+
+  it("omite el atributo Secure en desarrollo sobre http://localhost y http://127.0.0.1", async () => {
+    fijarNodeEnv("development");
+
+    for (const host of ["localhost:3000", "127.0.0.1:3000"]) {
+      reiniciarAccesoParaTests();
+      const respuesta = await POST(
+        peticionForm(
+          codigoTotp(totpSecret, Date.now()),
+          { host },
+          `http://${host}/api/login`,
+        ),
+      );
+
+      expect(respuesta.status).toBe(303);
+      const cookie = respuesta.headers.get("set-cookie") ?? "";
+      expect(cookie).toMatch(/^sesion=/);
+      expect(cookie).toMatch(/HttpOnly/i);
+      expect(cookie).toMatch(/SameSite=lax/i);
+      expect(cookie).not.toMatch(/;\s*Secure\b/i);
+    }
+  });
+
+  it("mantiene Secure en desarrollo si x-forwarded-proto es https o el host no es local", async () => {
+    fijarNodeEnv("development");
+
+    const porHttps = await POST(
+      peticionForm(
+        codigoTotp(totpSecret, Date.now()),
+        { host: "localhost:3000", "x-forwarded-proto": "https" },
+        "http://localhost:3000/api/login",
+      ),
+    );
+    expect(porHttps.headers.get("set-cookie") ?? "").toMatch(/;\s*Secure\b/i);
+
+    reiniciarAccesoParaTests();
+    const porHostExterno = await POST(
+      peticionForm(
+        codigoTotp(totpSecret, Date.now()),
+        { host: "192.168.1.20:3000" },
+        "http://192.168.1.20:3000/api/login",
+      ),
+    );
+    expect(porHostExterno.headers.get("set-cookie") ?? "").toMatch(/;\s*Secure\b/i);
+  });
+
+  it("mantiene Secure en produccion aunque la URL sea http://localhost", async () => {
+    fijarNodeEnv("production");
+
+    const respuesta = await POST(
+      peticionForm(
+        codigoTotp(totpSecret, Date.now()),
+        { host: "localhost:3000" },
+        "http://localhost:3000/api/login",
+      ),
+    );
+
+    expect(respuesta.headers.get("set-cookie") ?? "").toMatch(/;\s*Secure\b/i);
   });
 });
