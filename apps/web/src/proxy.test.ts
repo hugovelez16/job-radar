@@ -23,12 +23,17 @@ afterAll(() => {
   }
 });
 
-function peticion(ruta: string, cookie?: string): NextRequest {
-  const headers: Record<string, string> = {};
+function peticion(
+  ruta: string,
+  cookie?: string,
+  cabecerasExtra: Record<string, string> = {},
+  origenBase = "http://localhost",
+): NextRequest {
+  const headers: Record<string, string> = { ...cabecerasExtra };
   if (cookie !== undefined) {
     headers.cookie = `${NOMBRE_COOKIE}=${cookie}`;
   }
-  return new NextRequest(`http://localhost${ruta}`, { headers });
+  return new NextRequest(`${origenBase}${ruta}`, { headers });
 }
 
 // El proxy deja pasar la peticion con la cabecera x-middleware-next.
@@ -113,5 +118,65 @@ describe("proxy de la oferta sin sesion", () => {
 describe("config del proxy", () => {
   it("exporta config con matcher", () => {
     expect(config).toHaveProperty("matcher");
+  });
+});
+
+describe("proxy detras de reverse proxy", () => {
+  it("redirige a /login usando x-forwarded-host y x-forwarded-proto", async () => {
+    const respuesta = await proxy(
+      peticion(
+        "/ofertas",
+        undefined,
+        {
+          "x-forwarded-host": "job-radar.home.internal",
+          "x-forwarded-proto": "https",
+        },
+        "http://localhost:3000",
+      ),
+    );
+
+    expect(respuesta.status).toBe(307);
+    expect(respuesta.headers.get("location")).toBe("https://job-radar.home.internal/login");
+  });
+
+  it("redirige a /login usando host y x-forwarded-proto si falta x-forwarded-host", async () => {
+    const respuesta = await proxy(
+      peticion(
+        "/ofertas",
+        undefined,
+        {
+          host: "job-radar.home.internal",
+          "x-forwarded-proto": "https",
+        },
+        "http://localhost:3000",
+      ),
+    );
+
+    expect(respuesta.status).toBe(307);
+    expect(respuesta.headers.get("location")).toBe("https://job-radar.home.internal/login");
+  });
+
+  it("mantiene el origen de request.url sin cabeceras de proxy", async () => {
+    const respuesta = await proxy(peticion("/ofertas", undefined, {}, "http://localhost:3000"));
+
+    expect(respuesta.status).toBe(307);
+    expect(respuesta.headers.get("location")).toBe("http://localhost:3000/login");
+  });
+
+  it("cae al origen de request.url si x-forwarded-host es invalido", async () => {
+    const respuesta = await proxy(
+      peticion(
+        "/ofertas",
+        undefined,
+        {
+          "x-forwarded-host": "evil.com/ruta",
+          "x-forwarded-proto": "https",
+        },
+        "http://localhost:3000",
+      ),
+    );
+
+    expect(respuesta.status).toBe(307);
+    expect(respuesta.headers.get("location")).toBe("http://localhost:3000/login");
   });
 });

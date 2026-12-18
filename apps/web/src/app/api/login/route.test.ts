@@ -37,10 +37,18 @@ afterAll(() => {
   reiniciarAccesoParaTests();
 });
 
-function peticionForm(codigo: string): NextRequest {
-  return new NextRequest("http://localhost/api/login", {
+function peticionForm(
+  codigo: string,
+  cabecerasExtra: Record<string, string> = {},
+  url = "http://localhost/api/login",
+): NextRequest {
+  return new NextRequest(url, {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": "9.9.9.9" },
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "x-forwarded-for": "9.9.9.9",
+      ...cabecerasExtra,
+    },
     body: new URLSearchParams({ codigo }).toString(),
   });
 }
@@ -82,5 +90,77 @@ describe("POST /api/login", () => {
     expect(cookie).toMatch(/Secure/i);
     expect(cookie).toMatch(/SameSite=lax/i);
     expect(cookie).toMatch(/Max-Age=\d+/i);
+  });
+
+  it("detras del proxy redirige al origen de x-forwarded-host y x-forwarded-proto con TOTP valido", async () => {
+    const respuesta = await POST(
+      peticionForm(
+        codigoTotp(totpSecret, Date.now()),
+        {
+          "x-forwarded-host": "job-radar.home.internal",
+          "x-forwarded-proto": "https",
+        },
+        "http://localhost:3000/api/login",
+      ),
+    );
+
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe("https://job-radar.home.internal/ofertas");
+    const cookie = respuesta.headers.get("set-cookie") ?? "";
+    expect(cookie).toMatch(/^sesion=/);
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/Secure/i);
+    expect(cookie).toMatch(/SameSite=lax/i);
+    expect(cookie).toMatch(/Max-Age=\d+/i);
+    expect(cookie).not.toMatch(/Domain=/i);
+  });
+
+  it("detras del proxy redirige al origen publico cuando el TOTP es invalido", async () => {
+    const respuesta = await POST(
+      peticionForm(
+        "000000",
+        {
+          "x-forwarded-host": "job-radar.home.internal",
+          "x-forwarded-proto": "https",
+        },
+        "http://localhost:3000/api/login",
+      ),
+    );
+
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe("https://job-radar.home.internal/login?error=1");
+    expect(respuesta.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("usa la cabecera host si falta x-forwarded-host", async () => {
+    const respuesta = await POST(
+      peticionForm(
+        codigoTotp(totpSecret, Date.now()),
+        {
+          host: "job-radar.home.internal",
+          "x-forwarded-proto": "https",
+        },
+        "http://localhost:3000/api/login",
+      ),
+    );
+
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe("https://job-radar.home.internal/ofertas");
+  });
+
+  it("cae al origen de request.url si x-forwarded-host tiene formato invalido", async () => {
+    const respuesta = await POST(
+      peticionForm(
+        codigoTotp(totpSecret, Date.now()),
+        {
+          "x-forwarded-host": "evil.com/ruta",
+          "x-forwarded-proto": "https",
+        },
+        "http://localhost:3000/api/login",
+      ),
+    );
+
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe("http://localhost:3000/ofertas");
   });
 });
