@@ -148,8 +148,9 @@ jobs:
           TEST_DATABASE_URL: postgresql://radar_test@localhost:5432/radar_test
         run: npm run test --if-present -w packages/db
 
+      # web y worker importan @job-radar/db en tiempo de ejecucion y necesitan su dist.
       - name: Compilacion (db)
-        if: ${{ needs.detectar.outputs.qa_db == 'true' }}
+        if: ${{ needs.detectar.outputs.qa_db == 'true' || needs.detectar.outputs.qa_web == 'true' || needs.detectar.outputs.qa_worker == 'true' }}
         run: npm run build --if-present -w packages/db
 
       # apps/web

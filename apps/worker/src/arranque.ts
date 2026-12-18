@@ -22,10 +22,9 @@ import { iniciarEscucha } from "./bot/escuchar.js";
 import { crearClienteTelegram } from "./bot/telegram.js";
 import { esPasadaDeManana } from "./bot/manana.js";
 import { conectores } from "./conectores.js";
-import { ejecutarPasada, type DependenciasPuntuacion } from "./run.js";
+import { ejecutarPasada } from "./run.js";
 import { iniciarPlanificador, parsearHoras, ZONA_POR_DEFECTO } from "./scheduler.js";
-import { entornoMinimo, leerConfigClaude, TopeDiario } from "./scoring/claude.js";
-import { cargarPerfil } from "./scoring/perfil.js";
+import { prepararPuntuacion } from "./preparar-puntuacion.js";
 
 function esperar(ms: number): Promise<void> {
   return new Promise((resolver) => setTimeout(resolver, ms));
@@ -33,25 +32,6 @@ function esperar(ms: number): Promise<void> {
 
 function mensajeDe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-// Dependencias de la puntuacion con claude -p. Null si no hay token o la configuracion no es valida.
-function prepararPuntuacion(env: NodeJS.ProcessEnv): DependenciasPuntuacion | null {
-  if (!env.CLAUDE_CODE_OAUTH_TOKEN) {
-    console.warn("[WARNING] Puntuacion desactivada (sin CLAUDE_CODE_OAUTH_TOKEN)");
-    return null;
-  }
-
-  try {
-    const perfil = cargarPerfil(env.JOB_RADAR_PERFIL ?? "config/perfil.yaml");
-    const config = leerConfigClaude(env);
-    // Tope en memoria; el tope persistido (crearTopeDiario) se cablea en la issue #73.
-    const tope = new TopeDiario(config.maxLlamadasDia);
-    return { perfil, opciones: { config, tope, entorno: entornoMinimo(env) } };
-  } catch (error) {
-    console.warn(`[WARNING] Puntuacion desactivada: ${mensajeDe(error)}`);
-    return null;
-  }
 }
 
 // Oculta el token del bot si aparece en un mensaje de error.
@@ -144,13 +124,13 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
       "[WARNING] Bot de Telegram desactivado (sin TELEGRAM_BOT_TOKEN ni TELEGRAM_CHAT_ID)",
     );
   }
-  const puntuacion = prepararPuntuacion(env);
 
   const { db, pool } = createDb(url);
   // Un error en un cliente inactivo del pool no debe tumbar el proceso.
   pool.on("error", (error: Error) => {
     console.error(`[ERROR] Error en el pool de base de datos: ${error.message}`);
   });
+  const puntuacion = await prepararPuntuacion(env, db);
   const repositorio = crearRepositorioPasada(db);
 
   // Recepcion de los botones de estado. Solo con el bot activo.
