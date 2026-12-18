@@ -10,3 +10,4 @@ export * from "./queries/puntuaciones.js";
 export * from "./queries/lista-ofertas.js";
 export * from "./queries/detalle-oferta.js";
 export * from "./queries/resumen.js";
+export * from "./queries/candidaturas.js";
