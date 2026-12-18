@@ -26,6 +26,12 @@ export const perfilSchema = z.looseObject({
   experiencia_pedida: z.looseObject({
     aviso_sobre_anos: z.number().int().positive(),
   }),
+  candidaturas: z
+    .looseObject({
+      max_envios_dia: z.number().int().positive(),
+      pausa_minima_minutos: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 
 export type Perfil = z.infer<typeof perfilSchema>;

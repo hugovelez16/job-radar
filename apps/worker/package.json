@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@job-radar/db": "*",
+    "nodemailer": "^10.6.7",
     "undici": "^7.30.5",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
