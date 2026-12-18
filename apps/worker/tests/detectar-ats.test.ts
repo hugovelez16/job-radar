@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
+import type { LookupFunction } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { detectarAts, detectarAtsEnHtml } from "../src/discovery/detectar-ats";
+import { crearLookupSeguro, detectarAts, detectarAtsEnHtml } from "../src/discovery/detectar-ats";
 
 // Todas las pruebas usan fixtures locales o fetch simulado. Ninguna toca la red.
 
@@ -46,28 +47,82 @@ function redireccion(status: number, location?: string): Response {
   return new Response(null, { status, headers: location === undefined ? {} : { location } });
 }
 
-// Respuesta cuyo cuerpo no debe leerse: cualquier acceso a body o a text() invoca cuerpoLeido.
-function crearRespuestaEspia(cabeceras: Record<string, string>, cuerpoLeido: () => void): Response {
+// Respuesta cuyo cuerpo no debe leerse: cuerpoLeido solo se invoca ante una lectura real de datos
+// (pull del flujo o text()). Acceder a body para cancelarlo es correcto y no cuenta como lectura.
+// cuerpoCancelado se invoca cuando se cancela el flujo.
+function crearRespuestaEspia(
+  cabeceras: Record<string, string>,
+  cuerpoLeido: () => void,
+  cuerpoCancelado: () => void = () => {},
+): Response {
   const cuerpo = codificar(enlace("https://jobs.lever.co/contoso"));
   return {
     ok: true,
     status: 200,
     url: "",
     headers: new Headers(cabeceras),
-    get body() {
-      cuerpoLeido();
-      return new ReadableStream<Uint8Array>({
-        start(controlador) {
+    body: new ReadableStream<Uint8Array>(
+      {
+        pull(controlador) {
+          cuerpoLeido();
           controlador.enqueue(cuerpo);
           controlador.close();
         },
-      });
-    },
+        cancel() {
+          cuerpoCancelado();
+        },
+      },
+      { highWaterMark: 0 },
+    ),
     text: async () => {
       cuerpoLeido();
       return enlace("https://jobs.lever.co/contoso");
     },
   } as unknown as Response;
+}
+
+// Flujo espia: highWaterMark 0 evita que el constructor haga pull. leido se invoca en cada pull (lectura de datos)
+// y cancelado al cancelar el flujo.
+function crearFlujoEspia(leido: () => void, cancelado: () => void): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>(
+    {
+      pull(controlador) {
+        leido();
+        controlador.enqueue(codificar(enlace("https://jobs.lever.co/contoso")));
+        controlador.close();
+      },
+      cancel() {
+        cancelado();
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+// Lookup simulado estilo dns.lookup que siempre resuelve a las direcciones indicadas (modo all).
+function crearLookupSimulado(...direcciones: string[]) {
+  return vi.fn((_hostname: string, opciones: unknown, callback: unknown) => {
+    const lista = direcciones.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
+    (callback as (err: Error | null, addresses: unknown) => void)(null, lista);
+    void opciones;
+  });
+}
+
+// Ejecuta el lookup seguro y devuelve lo que recibio el callback como promesa.
+function ejecutarLookup(
+  lookup: LookupFunction,
+  hostname: string,
+  opciones: Record<string, unknown> = {},
+): Promise<{ err: Error | null; address: unknown; family: unknown }> {
+  return new Promise((resolve) => {
+    (lookup as unknown as (h: string, o: unknown, cb: (...args: unknown[]) => void) => void)(
+      hostname,
+      opciones,
+      (err: unknown, address: unknown, family: unknown) => {
+        resolve({ err: (err as Error | null) ?? null, address, family });
+      },
+    );
+  });
 }
 
 // Bytes totales del flujo grande de prueba: el doble del tope, para que cualquier lectura completa lo supere.
@@ -230,14 +285,19 @@ describe("detectarAts", () => {
     expect(init?.redirect).toBe("manual");
   });
 
-  it("usa globalThis.fetch cuando no se pasa opciones.fetch", async () => {
+  it("sin opciones.fetch rechaza en la conexion un dominio que resuelve a loopback y no usa globalThis.fetch", async () => {
     const fetchGlobal = vi.fn<typeof fetch>(async () => crearRespuesta(enlace("https://jobs.lever.co/contoso")));
     vi.stubGlobal("fetch", fetchGlobal);
+    const lookup = crearLookupSimulado("127.0.0.1");
 
-    const resultado = await detectarAts(URL_EMPRESA);
+    const resultado = await detectarAts("https://empresa-ejemplo.test/empleo", {
+      lookup: lookup as unknown as LookupFunction,
+    });
 
-    expect(resultado).toEqual({ ats: "lever", slug: "contoso" });
-    expect(fetchGlobal).toHaveBeenCalledTimes(1);
+    expect(resultado).toBeNull();
+    expect(lookup).toHaveBeenCalled();
+    expect(lookup.mock.calls[0]?.[0]).toBe("empresa-ejemplo.test");
+    expect(fetchGlobal).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -480,25 +540,30 @@ describe("detectarAts cuerpo y cabeceras", () => {
     ["application/json", { "content-type": "application/json" }],
     ["application/pdf", { "content-type": "application/pdf" }],
     ["ausente", {}],
-  ])("devuelve null sin leer el cuerpo si el content-type es %s", async (_descripcion, cabeceras) => {
+  ])("devuelve null sin leer y cancelando el cuerpo si el content-type es %s", async (_descripcion, cabeceras) => {
     const cuerpoLeido = vi.fn();
-    const fetchMock = fetchSecuencia(crearRespuestaEspia(cabeceras, cuerpoLeido));
+    const cuerpoCancelado = vi.fn();
+    const fetchMock = fetchSecuencia(crearRespuestaEspia(cabeceras, cuerpoLeido, cuerpoCancelado));
 
     await expect(detectarAts(URL_EMPRESA, { fetch: fetchMock })).resolves.toBeNull();
     expect(cuerpoLeido).not.toHaveBeenCalled();
+    expect(cuerpoCancelado).toHaveBeenCalled();
   });
 
-  it("devuelve null sin leer el cuerpo si Content-Length supera 2 MB", async () => {
+  it("devuelve null sin leer y cancelando el cuerpo si Content-Length supera 2 MB", async () => {
     const cuerpoLeido = vi.fn();
+    const cuerpoCancelado = vi.fn();
     const fetchMock = fetchSecuencia(
       crearRespuestaEspia(
         { "content-type": "text/html", "content-length": String(LIMITE_CUERPO + 1) },
         cuerpoLeido,
+        cuerpoCancelado,
       ),
     );
 
     await expect(detectarAts(URL_EMPRESA, { fetch: fetchMock })).resolves.toBeNull();
     expect(cuerpoLeido).not.toHaveBeenCalled();
+    expect(cuerpoCancelado).toHaveBeenCalled();
   });
 
   it("devuelve null si la respuesta no tiene cuerpo", async () => {
@@ -560,5 +625,246 @@ describe("detectarAts cuerpo y cabeceras", () => {
 
     await expect(detectarAts(URL_EMPRESA, { fetch: fetchMock })).resolves.toBeNull();
     expect(cancelar).toHaveBeenCalled();
+  });
+});
+
+describe("crearLookupSeguro", () => {
+  it.each([
+    ["127.0.0.1", ["127.0.0.1"]],
+    ["169.254.169.254", ["169.254.169.254"]],
+    ["172.18.0.5 (red de compose)", ["172.18.0.5"]],
+    ["::1", ["::1"]],
+    ["lista mixta publica y privada", ["93.184.216.34", "10.0.0.1"]],
+  ])("devuelve error y ninguna direccion si resuelve a %s", async (_descripcion, direcciones) => {
+    const interno = crearLookupSimulado(...direcciones);
+    const lookup = crearLookupSeguro(interno as unknown as LookupFunction);
+
+    const resultado = await ejecutarLookup(lookup, "empresa-ejemplo.test");
+
+    expect(resultado.err).toBeInstanceOf(Error);
+    expect(resultado.address).toBeUndefined();
+  });
+
+  it("sin all devuelve la primera direccion y su familia si todas son publicas", async () => {
+    const interno = crearLookupSimulado("93.184.216.34");
+    const lookup = crearLookupSeguro(interno as unknown as LookupFunction);
+
+    const resultado = await ejecutarLookup(lookup, "empresa-ejemplo.test");
+
+    expect(resultado.err).toBeNull();
+    expect(resultado.address).toBe("93.184.216.34");
+    expect(resultado.family).toBe(4);
+  });
+
+  it("con all true devuelve el array de direcciones si todas son publicas", async () => {
+    const interno = crearLookupSimulado("93.184.216.34");
+    const lookup = crearLookupSeguro(interno as unknown as LookupFunction);
+
+    const resultado = await ejecutarLookup(lookup, "empresa-ejemplo.test", { all: true });
+
+    expect(resultado.err).toBeNull();
+    expect(resultado.address).toEqual([{ address: "93.184.216.34", family: 4 }]);
+  });
+
+  it.each([
+    ["sin all", {}],
+    ["con all false", { all: false }],
+    ["con all true", { all: true }],
+  ])("llama siempre al lookup interno con all true (%s)", async (_descripcion, opciones) => {
+    const interno = crearLookupSimulado("93.184.216.34");
+    const lookup = crearLookupSeguro(interno as unknown as LookupFunction);
+
+    await ejecutarLookup(lookup, "empresa-ejemplo.test", opciones);
+
+    expect(interno).toHaveBeenCalledTimes(1);
+    expect(interno.mock.calls[0]?.[0]).toBe("empresa-ejemplo.test");
+    expect(interno.mock.calls[0]?.[1]).toMatchObject({ all: true });
+  });
+
+  it("propaga el error del lookup interno", async () => {
+    const fallo = new Error("ENOTFOUND");
+    const interno = vi.fn((_hostname: string, _opciones: unknown, callback: unknown) => {
+      (callback as (err: Error) => void)(fallo);
+    });
+    const lookup = crearLookupSeguro(interno as unknown as LookupFunction);
+
+    const resultado = await ejecutarLookup(lookup, "empresa-ejemplo.test");
+
+    expect(resultado.err).toBe(fallo);
+  });
+});
+
+describe("detectarAts hosts de una sola etiqueta", () => {
+  it.each([
+    ["db", "http://db/"],
+    ["redis", "http://redis/"],
+    ["postgres con ruta", "http://postgres/empleo"],
+    ["db con puntos finales", "http://db../"],
+  ])("rechaza el host %s sin llamar a fetch", async (_descripcion, url) => {
+    const fetchMock = fetchSecuencia(crearRespuesta(enlace("https://jobs.lever.co/contoso")));
+
+    await expect(detectarAts(url, { fetch: fetchMock })).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("detectarAts IPv6 que embeben IPv4 y rangos IPv4 no publicos", () => {
+  it.each([
+    ["[::7f00:1] (::/96)", "http://[::7f00:1]/"],
+    ["[::808:808] (::/96 con IPv4 publica)", "http://[::808:808]/"],
+    ["[64:ff9b::808:808] (NAT64)", "http://[64:ff9b::808:808]/"],
+    ["[2002:808:808::1] (6to4)", "http://[2002:808:808::1]/"],
+    ["192.0.0.1", "http://192.0.0.1/"],
+    ["198.18.0.1", "http://198.18.0.1/"],
+    ["198.19.255.255", "http://198.19.255.255/"],
+    ["224.0.0.1 (multicast)", "http://224.0.0.1/"],
+    ["239.255.255.250 (multicast)", "http://239.255.255.250/"],
+    ["240.0.0.1 (reservada)", "http://240.0.0.1/"],
+    ["255.255.255.255 (broadcast)", "http://255.255.255.255/"],
+  ])("rechaza el host %s sin llamar a fetch", async (_descripcion, url) => {
+    const fetchMock = fetchSecuencia(crearRespuesta(enlace("https://jobs.lever.co/contoso")));
+
+    await expect(detectarAts(url, { fetch: fetchMock })).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["[2606:4700::1111]", "http://[2606:4700::1111]/"],
+    ["192.0.1.1", "http://192.0.1.1/"],
+    ["198.20.0.1", "http://198.20.0.1/"],
+    ["223.255.255.254", "http://223.255.255.254/"],
+  ])("permite el host publico %s", async (_descripcion, url) => {
+    const fetchMock = fetchSecuencia(crearRespuesta(leerFixture("sin-ats.html")));
+
+    await expect(detectarAts(url, { fetch: fetchMock })).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("detectarAts puertos", () => {
+  it.each([
+    ["https en 8080", "https://empresa-ejemplo.test:8080/"],
+    ["http en 6379", "http://empresa-ejemplo.test:6379/"],
+    ["https en 22", "https://empresa-ejemplo.test:22/"],
+  ])("rechaza %s sin llamar a fetch", async (_descripcion, url) => {
+    const fetchMock = fetchSecuencia(crearRespuesta(enlace("https://jobs.lever.co/contoso")));
+
+    await expect(detectarAts(url, { fetch: fetchMock })).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["https en 443", "https://empresa-ejemplo.test:443/"],
+    ["http en 80", "http://empresa-ejemplo.test:80/"],
+    ["https en 80", "https://empresa-ejemplo.test:80/"],
+    ["http en 443", "http://empresa-ejemplo.test:443/"],
+  ])("permite %s", async (_descripcion, url) => {
+    const fetchMock = fetchSecuencia(crearRespuesta(leerFixture("sin-ats.html")));
+
+    await expect(detectarAts(url, { fetch: fetchMock })).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("no sigue una redireccion a un puerto no permitido", async () => {
+    const fetchMock = fetchSecuencia(
+      redireccion(302, "https://empresa-ejemplo.test:8080/x"),
+      crearRespuesta(enlace("https://jobs.lever.co/contoso")),
+    );
+
+    await expect(detectarAts(URL_EMPRESA, { fetch: fetchMock })).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("detectarAts cancelacion del cuerpo sin leerlo", () => {
+  function respuestaConFlujo(
+    status: number,
+    cabeceras: Record<string, string>,
+    leido: () => void,
+    cancelado: () => void,
+  ): Response {
+    return new Response(crearFlujoEspia(leido, cancelado), { status, headers: cabeceras });
+  }
+
+  it("cancela sin leer el cuerpo de una redireccion seguida", async () => {
+    const leido = vi.fn();
+    const cancelado = vi.fn();
+    const fetchMock = fetchSecuencia(
+      respuestaConFlujo(302, { location: "/empleo/v2" }, leido, cancelado),
+      crearRespuesta(enlace("https://jobs.lever.co/contoso")),
+    );
+
+    await expect(detectarAts(URL_EMPRESA, { fetch: fetchMock })).resolves.toEqual({
+      ats: "lever",
+      slug: "contoso",
+    });
+    expect(leido).not.toHaveBeenCalled();
+    expect(cancelado).toHaveBeenCalled();
+  });
+
+  it("cancela sin leer el cuerpo de una redireccion a un destino invalido", async () => {
+    const leido = vi.fn();
+    const cancelado = vi.fn();
+    const fetchMock = fetchSecuencia(
+      respuestaConFlujo(302, { location: "http://169.254.169.254/latest/meta-data/" }, leido, cancelado),
+    );
+
+    await expect(detectarAts(URL_EMPRESA, { fetch: fetchMock })).resolves.toBeNull();
+    expect(leido).not.toHaveBeenCalled();
+    expect(cancelado).toHaveBeenCalled();
+  });
+
+  it("cancela sin leer el cuerpo de una redireccion sin Location", async () => {
+    const leido = vi.fn();
+    const cancelado = vi.fn();
+    const fetchMock = fetchSecuencia(respuestaConFlujo(302, {}, leido, cancelado));
+
+    await expect(detectarAts(URL_EMPRESA, { fetch: fetchMock })).resolves.toBeNull();
+    expect(leido).not.toHaveBeenCalled();
+    expect(cancelado).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["404", 404],
+    ["500", 500],
+  ])("cancela sin leer el cuerpo de una respuesta %s", async (_descripcion, status) => {
+    const leido = vi.fn();
+    const cancelado = vi.fn();
+    const fetchMock = fetchSecuencia(
+      respuestaConFlujo(status, { "content-type": "text/html" }, leido, cancelado),
+    );
+
+    await expect(detectarAts(URL_EMPRESA, { fetch: fetchMock })).resolves.toBeNull();
+    expect(leido).not.toHaveBeenCalled();
+    expect(cancelado).toHaveBeenCalled();
+  });
+
+  it("cancela sin leer el cuerpo si el content-type no es html", async () => {
+    const leido = vi.fn();
+    const cancelado = vi.fn();
+    const fetchMock = fetchSecuencia(
+      respuestaConFlujo(200, { "content-type": "application/json" }, leido, cancelado),
+    );
+
+    await expect(detectarAts(URL_EMPRESA, { fetch: fetchMock })).resolves.toBeNull();
+    expect(leido).not.toHaveBeenCalled();
+    expect(cancelado).toHaveBeenCalled();
+  });
+
+  it("cancela sin leer el cuerpo si Content-Length supera 2 MB", async () => {
+    const leido = vi.fn();
+    const cancelado = vi.fn();
+    const fetchMock = fetchSecuencia(
+      respuestaConFlujo(
+        200,
+        { "content-type": "text/html", "content-length": String(LIMITE_CUERPO + 1) },
+        leido,
+        cancelado,
+      ),
+    );
+
+    await expect(detectarAts(URL_EMPRESA, { fetch: fetchMock })).resolves.toBeNull();
+    expect(leido).not.toHaveBeenCalled();
+    expect(cancelado).toHaveBeenCalled();
   });
 });
