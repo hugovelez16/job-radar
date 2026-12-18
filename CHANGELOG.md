@@ -23,6 +23,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 - Endurecimiento del despliegue y del CI: acciones fijadas a SHA, deploy solo desde `main`, webhook firmado obligatorio, CODEOWNERS y Dependabot (#1)
 
 ### Corregido
+- `fetchJson` (conectores y descubrimiento) ya no sigue redirecciones a otro origen ni lee cuerpos ilimitados: usa `redirect: "manual"`, solo sigue a mano (hasta `maxRedirecciones`, 5) saltos al mismo origen (esquema, host y puerto) y lanza `RedireccionError` sin reintentar en cualquier otro caso; el cuerpo se lee con un tope `maxBytes` (5 MiB, por `Content-Length` y cortando el stream) y lanza `CuerpoDemasiadoGrandeError` sin reintentar; un fallo de lectura del stream se reintenta como fallo de red. Tests con un `fetch` simulado sin red (#61)
 - Conector de Lever: `sueldo` incluye el periodo (`<min>-<max> <MONEDA>/<ano|mes|dia|hora>`) a partir de `salaryRange.interval`, y no inventa uno si el valor es desconocido, para que un sueldo mensual no se evalue como anual; Greenhouse no expone periodo en `pay_input_ranges` segun su documentacion publica, y queda constancia en el conector, con tests sobre respuestas grabadas sin red (#48)
 - Hooks: se elimina la regla de `baseDelPr`, se evita el ReDoS en los globs de `bloquear-env` y `proteger-ramas` bloquea escrituras Bash a `.claude/` y `.githooks/` (#23)
 - Flujo de agentes: `issue-work` quita la label `listo` al empezar y al cerrar la issue, para que una issue cerrada no conserve labels de estado (#30)
