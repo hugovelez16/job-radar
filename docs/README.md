@@ -14,5 +14,6 @@ Que leer segun la tarea:
 | Crear o preparar issues | `docs/flujo/issues.md` |
 | Siguiente trabajo previsto | Issues abiertas del repositorio (`gh issue list`) |
 | Configurar GitHub, Komodo, Telegram y el token de Claude | `docs/operaciones/configuracion-github.md` |
+| Entorno local de desarrollo con recarga en caliente y datos de ejemplo | `docs/operaciones/entorno-local.md` |
 | Migraciones en produccion: orden de despliegue, base aplicada a mano y recuperacion | `docs/operaciones/migraciones.md` |
 | Lo que busca el usuario | `config/perfil.yaml` |
