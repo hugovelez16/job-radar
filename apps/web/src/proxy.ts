@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { NOMBRE_COOKIE } from "./lib/auth/acceso";
 import { verificarSesion } from "./lib/auth/sesion";
+import { urlDeRedireccion } from "./lib/redireccion";
 
 const RUTAS_PUBLICAS = new Set(["/login", "/api/login"]);
 
@@ -20,7 +21,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (pathname === "/api" || pathname.startsWith("/api/")) {
     return new NextResponse(null, { status: 401 });
   }
-  return NextResponse.redirect(new URL("/login", request.url), 307);
+  return NextResponse.redirect(urlDeRedireccion(request, "/login"), 307);
 }
 
 export const config = {
