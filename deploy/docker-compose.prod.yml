@@ -20,12 +20,27 @@ services:
       timeout: 3s
       retries: 5
 
+  # Servicio de un solo uso: aplica las migraciones de Drizzle pendientes y termina. web y worker
+  # solo arrancan si termina con codigo 0. Usa la imagen del worker, que incluye packages/db/dist y
+  # packages/db/drizzle. Procedimiento y recuperacion en docs/operaciones/migraciones.md.
+  migrate:
+    image: ${IMAGE_BASE:-ghcr.io/hugovelez16/job-radar}/worker:${IMAGE_TAG:-latest}
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-radar}
+    command: ["node", "packages/db/dist/migrar-cli.js"]
+
   web:
     image: ${IMAGE_BASE:-ghcr.io/hugovelez16/job-radar}/web:${IMAGE_TAG:-latest}
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-radar}
       TOTP_SECRET: ${TOTP_SECRET:?define TOTP_SECRET}
@@ -39,6 +54,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-radar}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?define TELEGRAM_BOT_TOKEN}
