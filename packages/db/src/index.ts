@@ -4,3 +4,4 @@ export * from "./schema.js";
 export * from "./client.js";
 export * from "./queries/ofertas.js";
 export * from "./queries/pasada.js";
+export * from "./queries/lista-ofertas.js";
