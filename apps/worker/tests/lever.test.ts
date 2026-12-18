@@ -78,12 +78,31 @@ describe("fetchLever", () => {
       expect(oferta?.fechaPublicacion).toEqual(new Date("2026-01-01T00:00:00Z"));
     });
 
-    it("forma el sueldo con minimo, maximo y moneda cuando hay salaryRange", async () => {
+    it("forma el sueldo con minimo, maximo, moneda y periodo anual cuando hay salaryRange per-year-salary", async () => {
       const fetchImpl = fetchQueDevuelve(leerFixture("postings.json"));
 
       const [oferta] = await fetchLever(SLUG, { fetchImpl, sleep: sleepInmediato });
 
-      expect(oferta?.sueldo).toBe("60000-80000 EUR");
+      expect(oferta?.sueldo).toBe("60000-80000 EUR/ano");
+    });
+
+    it.each([
+      { interval: "per-month-salary", min: 1500, max: 2500, esperado: "1500-2500 EUR/mes" },
+      { interval: "per-day-salary", min: 100, max: 200, esperado: "100-200 EUR/dia" },
+      { interval: "per-hour-wage", min: 20, max: 30, esperado: "20-30 EUR/hora" },
+    ])("forma el sueldo con periodo $esperado para interval $interval", async ({ interval, min, max, esperado }) => {
+      const fetchImpl = fetchQueDevuelve(
+        postingsModificados((postings) => {
+          postings[0] = {
+            ...postings[0],
+            salaryRange: { min, max, currency: "EUR", interval },
+          };
+        }),
+      );
+
+      const [oferta] = await fetchLever(SLUG, { fetchImpl, sleep: sleepInmediato });
+
+      expect(oferta?.sueldo).toBe(esperado);
     });
   });
 
@@ -95,6 +114,36 @@ describe("fetchLever", () => {
 
       expect(ofertas[1]?.idExterno).toBe(ID_SIN_SALARIO);
       expect(ofertas[1]?.sueldo).toBeUndefined();
+    });
+
+    it("omite el periodo cuando interval es desconocido (per-week-salary)", async () => {
+      const fetchImpl = fetchQueDevuelve(
+        postingsModificados((postings) => {
+          postings[0] = {
+            ...postings[0],
+            salaryRange: { min: 60000, max: 80000, currency: "EUR", interval: "per-week-salary" },
+          };
+        }),
+      );
+
+      const [oferta] = await fetchLever(SLUG, { fetchImpl, sleep: sleepInmediato });
+
+      expect(oferta?.sueldo).toBe("60000-80000 EUR");
+    });
+
+    it("omite el periodo cuando salaryRange no trae interval", async () => {
+      const fetchImpl = fetchQueDevuelve(
+        postingsModificados((postings) => {
+          postings[0] = {
+            ...postings[0],
+            salaryRange: { min: 60000, max: 80000, currency: "EUR" },
+          };
+        }),
+      );
+
+      const [oferta] = await fetchLever(SLUG, { fetchImpl, sleep: sleepInmediato });
+
+      expect(oferta?.sueldo).toBe("60000-80000 EUR");
     });
 
     it("deja sueldo indefinido cuando salaryRange no tiene moneda", async () => {

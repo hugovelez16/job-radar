@@ -9,6 +9,14 @@ import {
 
 const BASE_URL = "https://api.lever.co/v0/postings";
 
+/** Periodos de salaryRange.interval de la Postings API de Lever (salaryRange: currency, interval, min, max). */
+const PERIODOS: ReadonlyMap<string, string> = new Map([
+  ["per-year-salary", "ano"],
+  ["per-month-salary", "mes"],
+  ["per-day-salary", "dia"],
+  ["per-hour-wage", "hora"],
+]);
+
 function parsearFechaEpoch(valor: unknown): Date | undefined {
   if (typeof valor !== "number") {
     return undefined;
@@ -21,11 +29,12 @@ function formatearSueldo(rango: unknown): string | undefined {
   if (!esRegistro(rango)) {
     return undefined;
   }
-  const { min, max, currency: moneda } = rango;
+  const { min, max, currency: moneda, interval } = rango;
   if (typeof min !== "number" || typeof max !== "number" || typeof moneda !== "string") {
     return undefined;
   }
-  return `${min}-${max} ${moneda}`;
+  const periodo = typeof interval === "string" ? PERIODOS.get(interval) : undefined;
+  return periodo ? `${min}-${max} ${moneda}/${periodo}` : `${min}-${max} ${moneda}`;
 }
 
 function normalizarPosting(slug: string, posting: unknown): OfertaNormalizada {
