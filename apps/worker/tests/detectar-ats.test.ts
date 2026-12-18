@@ -635,6 +635,15 @@ describe("crearLookupSeguro", () => {
     ["172.18.0.5 (red de compose)", ["172.18.0.5"]],
     ["::1", ["::1"]],
     ["lista mixta publica y privada", ["93.184.216.34", "10.0.0.1"]],
+    ["ff02::1 (multicast)", ["ff02::1"]],
+    ["fec0::1 (site-local)", ["fec0::1"]],
+    ["2001::1 (Teredo)", ["2001::1"]],
+    ["64:ff9b:1::1 (NAT64 local)", ["64:ff9b:1::1"]],
+    ["::ffff:0:808:808 (IPv4 traducida)", ["::ffff:0:808:808"]],
+    ["192.0.2.1 (documentacion)", ["192.0.2.1"]],
+    ["198.51.100.1 (documentacion)", ["198.51.100.1"]],
+    ["203.0.113.1 (documentacion)", ["203.0.113.1"]],
+    ["192.88.99.1 (6to4 anycast reservada)", ["192.88.99.1"]],
   ])("devuelve error y ninguna direccion si resuelve a %s", async (_descripcion, direcciones) => {
     const interno = crearLookupSimulado(...direcciones);
     const lookup = crearLookupSeguro(interno as unknown as LookupFunction);
@@ -692,6 +701,16 @@ describe("crearLookupSeguro", () => {
 
     expect(resultado.err).toBe(fallo);
   });
+
+  it("con all true rechaza una lista mixta con una IP publica y una de un rango nuevo", async () => {
+    const interno = crearLookupSimulado("93.184.216.34", "192.0.2.1");
+    const lookup = crearLookupSeguro(interno as unknown as LookupFunction);
+
+    const resultado = await ejecutarLookup(lookup, "empresa-ejemplo.test", { all: true });
+
+    expect(resultado.err).toBeInstanceOf(Error);
+    expect(resultado.address).toBeUndefined();
+  });
 });
 
 describe("detectarAts hosts de una sola etiqueta", () => {
@@ -721,6 +740,28 @@ describe("detectarAts IPv6 que embeben IPv4 y rangos IPv4 no publicos", () => {
     ["239.255.255.250 (multicast)", "http://239.255.255.250/"],
     ["240.0.0.1 (reservada)", "http://240.0.0.1/"],
     ["255.255.255.255 (broadcast)", "http://255.255.255.255/"],
+    ["[ff00::1] (multicast, limite inferior de ff00::/8)", "http://[ff00::1]/"],
+    ["[ff02::1] (multicast)", "http://[ff02::1]/"],
+    ["[fec0::1] (site-local)", "http://[fec0::1]/"],
+    ["[feff::1] (site-local, limite superior de fec0::/10)", "http://[feff::1]/"],
+    ["[2001::1] (Teredo, limite inferior de 2001::/32)", "http://[2001::1]/"],
+    ["[2001:0:4136:e378::1] (Teredo)", "http://[2001:0:4136:e378::1]/"],
+    [
+      "[2001:0:ffff:ffff:ffff:ffff:ffff:ffff] (Teredo, limite superior de 2001::/32)",
+      "http://[2001:0:ffff:ffff:ffff:ffff:ffff:ffff]/",
+    ],
+    ["[64:ff9b:1::1] (NAT64 local)", "http://[64:ff9b:1::1]/"],
+    ["[64:ff9b:1:ffff::1] (NAT64 local, dentro de 64:ff9b:1::/48)", "http://[64:ff9b:1:ffff::1]/"],
+    ["[::ffff:0:808:808] (IPv4 traducida con IPv4 publica dentro)", "http://[::ffff:0:808:808]/"],
+    ["192.0.2.0 (documentacion, inicio de 192.0.2.0/24)", "http://192.0.2.0/"],
+    ["192.0.2.1 (documentacion)", "http://192.0.2.1/"],
+    ["192.0.2.255 (documentacion, fin de 192.0.2.0/24)", "http://192.0.2.255/"],
+    ["198.51.100.1 (documentacion)", "http://198.51.100.1/"],
+    ["198.51.100.255 (documentacion, fin de 198.51.100.0/24)", "http://198.51.100.255/"],
+    ["203.0.113.1 (documentacion)", "http://203.0.113.1/"],
+    ["203.0.113.255 (documentacion, fin de 203.0.113.0/24)", "http://203.0.113.255/"],
+    ["192.88.99.1 (6to4 anycast reservada)", "http://192.88.99.1/"],
+    ["192.88.99.255 (6to4 anycast reservada, fin de 192.88.99.0/24)", "http://192.88.99.255/"],
   ])("rechaza el host %s sin llamar a fetch", async (_descripcion, url) => {
     const fetchMock = fetchSecuencia(crearRespuesta(enlace("https://jobs.lever.co/contoso")));
 
@@ -733,6 +774,12 @@ describe("detectarAts IPv6 que embeben IPv4 y rangos IPv4 no publicos", () => {
     ["192.0.1.1", "http://192.0.1.1/"],
     ["198.20.0.1", "http://198.20.0.1/"],
     ["223.255.255.254", "http://223.255.255.254/"],
+    ["[2001:4860:4860::8888] (fuera de 2001::/32)", "http://[2001:4860:4860::8888]/"],
+    ["[64:ff9b:2::1] (fuera de 64:ff9b:1::/48)", "http://[64:ff9b:2::1]/"],
+    ["192.0.3.1 (fuera de 192.0.2.0/24)", "http://192.0.3.1/"],
+    ["198.51.101.1 (fuera de 198.51.100.0/24)", "http://198.51.101.1/"],
+    ["203.0.114.1 (fuera de 203.0.113.0/24)", "http://203.0.114.1/"],
+    ["192.88.100.1 (fuera de 192.88.99.0/24)", "http://192.88.100.1/"],
   ])("permite el host publico %s", async (_descripcion, url) => {
     const fetchMock = fetchSecuencia(crearRespuesta(leerFixture("sin-ats.html")));
 
