@@ -68,6 +68,16 @@ services:
       JOB_RADAR_SMTP_PASS: ${JOB_RADAR_SMTP_PASS:?define JOB_RADAR_SMTP_PASS}
       JOB_RADAR_SMTP_FROM: ${JOB_RADAR_SMTP_FROM:?define JOB_RADAR_SMTP_FROM}
       JOB_RADAR_CV_PATH: ${JOB_RADAR_CV_PATH:?define JOB_RADAR_CV_PATH}
+      # Variables opcionales (publicas, van en claro en el environment del stack de Komodo).
+      # No se pasan CLAUDE_EJECUTABLE (fija el binario ejecutado por el worker en la imagen) ni
+      # JOB_RADAR_PERFIL (el perfil versionado config/perfil.yaml va empaquetado en la imagen):
+      # no deben cambiarse en produccion.
+      RESUMEN_SIN_OFERTAS: ${RESUMEN_SIN_OFERTAS:-mensaje}
+      UMBRAL_DESTACADA: ${UMBRAL_DESTACADA:-80}
+      CLAUDE_MODELO: ${CLAUDE_MODELO:-sonnet}
+      CLAUDE_MAX_LLAMADAS_DIA: ${CLAUDE_MAX_LLAMADAS_DIA:-30}
+      CLAUDE_TIMEOUT_MS: ${CLAUDE_TIMEOUT_MS:-120000}
+      JOB_RADAR_HORAS: "${JOB_RADAR_HORAS:-08:00,20:00}"
       TZ: Europe/Madrid
 
 volumes:
