@@ -59,6 +59,7 @@ async function ejecutarConGuion(guion: Paso[], overrides: Partial<OpcionesEscuch
     return paso;
   });
   const actualizarEstado = vi.fn<DepsCallback["actualizarEstado"]>(async () => true);
+  const actualizarEmpresa = vi.fn<DepsCallback["actualizarEmpresa"]>(async () => true);
   const onError = vi.fn<OpcionesEscucha["onError"]>();
   const esperar = vi.fn<NonNullable<OpcionesEscucha["esperar"]>>(async () => undefined);
 
@@ -66,6 +67,7 @@ async function ejecutarConGuion(guion: Paso[], overrides: Partial<OpcionesEscuch
     cliente,
     chatId: CHAT_ID,
     actualizarEstado,
+    actualizarEmpresa,
     onError,
     esperar,
     ...overrides,
@@ -77,6 +79,7 @@ async function ejecutarConGuion(guion: Paso[], overrides: Partial<OpcionesEscuch
   return {
     obtener: vi.mocked(cliente.obtenerActualizaciones),
     actualizarEstado,
+    actualizarEmpresa,
     onError,
     esperar,
     cliente,
@@ -113,6 +116,16 @@ describe("iniciarEscucha", () => {
       [1, "interesa"],
       [2, "descartada"],
     ]);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("un callback emp:5:a recibido por el bucle llama a actualizarEmpresa(5, 'aprobada')", async () => {
+    const { actualizarEmpresa, actualizarEstado, onError } = await ejecutarConGuion([
+      [callbackValido(1, "emp:5:a")],
+    ]);
+
+    expect(actualizarEmpresa.mock.calls).toEqual([[5, "aprobada"]]);
+    expect(actualizarEstado).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
   });
 
@@ -183,6 +196,7 @@ describe("iniciarEscucha", () => {
       cliente,
       chatId: CHAT_ID,
       actualizarEstado: vi.fn(async () => true),
+      actualizarEmpresa: vi.fn(async () => true),
       onError: vi.fn(),
       esperar,
     });
@@ -204,6 +218,7 @@ describe("iniciarEscucha", () => {
       cliente,
       chatId: CHAT_ID,
       actualizarEstado,
+      actualizarEmpresa: vi.fn(async () => true),
       onError: vi.fn(),
       esperar: vi.fn(async () => undefined),
     });
@@ -227,6 +242,7 @@ describe("iniciarEscucha", () => {
       cliente,
       chatId: CHAT_ID,
       actualizarEstado: vi.fn(async () => true),
+      actualizarEmpresa: vi.fn(async () => true),
       onError: vi.fn(),
       esperar,
     });

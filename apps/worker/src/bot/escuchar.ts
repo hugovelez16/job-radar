@@ -13,6 +13,7 @@ export interface OpcionesEscucha {
   cliente: ClienteTelegram;
   chatId: string;
   actualizarEstado: DepsCallback["actualizarEstado"];
+  actualizarEmpresa: DepsCallback["actualizarEmpresa"];
   onError: (error: unknown) => void;
   esperar?: (ms: number) => Promise<void>;
   timeoutSegundos?: number;
@@ -28,10 +29,10 @@ function esperarPorDefecto(ms: number): Promise<void> {
 }
 
 export function iniciarEscucha(opciones: OpcionesEscucha): Escucha {
-  const { cliente, chatId, actualizarEstado, onError } = opciones;
+  const { cliente, chatId, actualizarEstado, actualizarEmpresa, onError } = opciones;
   const esperar = opciones.esperar ?? esperarPorDefecto;
   const timeoutSegundos = opciones.timeoutSegundos ?? TIMEOUT_SONDEO_SEGUNDOS;
-  const deps: DepsCallback = { cliente, chatId, actualizarEstado };
+  const deps: DepsCallback = { cliente, chatId, actualizarEstado, actualizarEmpresa };
 
   let detenido = false;
   let offset = 0;
