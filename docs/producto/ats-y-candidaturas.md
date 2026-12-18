@@ -173,7 +173,7 @@ El criterio de revisar el CV actual no se puede cumplir aqui: el CV real esta fu
 
 ## Recomendacion final y orden de implementacion
 
-1. #52 (ADR): fijar la decision y los limites del envio de candidaturas; incluir aqui el resultado de este analisis sobre las vias (a), (b) y (c).
+1. Hecho (#52): `docs/decisiones/ADR-0004-envio-de-candidaturas.md` fija el envio por correo uno a uno con aprobacion en Telegram y sus limites. Las vias por formulario (a), (b) y (c) de este documento no estan cubiertas por ese ADR: la eleccion de (a) y (c) necesitaria su propio ADR antes de implementarse.
 2. CV base en espanol e ingles con las reglas de maquetacion, mas la revision con el agente de seleccion (propietario, fuera de git).
 3. Via (c) transversal: ficha de candidatura por oferta con los datos de contacto, el CV adecuado y respuestas sugeridas, en la web interna (#14), con el registro de estado ya existente.
 4. #53 y #54: envio por correo solo para ofertas que publican un correo de candidatura, con aprobacion en Telegram.
