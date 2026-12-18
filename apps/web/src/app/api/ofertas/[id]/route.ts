@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { NOMBRE_COOKIE, obtenerAcceso } from "../../../../lib/auth/acceso";
 import { obtenerDb } from "../../../../lib/db";
 import { parsearFormulario } from "../../../../lib/ofertas/formulario";
+import { urlDeRedireccion } from "../../../../lib/redireccion";
 
 export const dynamic = "force-dynamic";
 
@@ -45,5 +46,5 @@ export async function POST(request: NextRequest, { params }: Contexto): Promise<
     return new NextResponse(null, { status: 404 });
   }
 
-  return NextResponse.redirect(new URL(`/ofertas/${numero}`, request.url), 303);
+  return NextResponse.redirect(urlDeRedireccion(request, `/ofertas/${numero}`), 303);
 }
