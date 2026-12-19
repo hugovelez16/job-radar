@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  acortarResumen,
   clasificarPuntuacion,
   construirFiltroConsultaOfertas,
   construirUrlOfertas,
@@ -9,6 +10,69 @@ import {
   etiquetaModalidad,
   parsearFiltrosOfertas,
 } from "./listado";
+
+describe("acortarResumen", () => {
+  it.each([
+    ["null", null],
+    ["vacio", ""],
+    ["solo espacios y saltos de linea", " \n\t  "],
+  ])("con resumen %s devuelve null", (_nombre, resumen) => {
+    expect(acortarResumen(resumen)).toBeNull();
+  });
+
+  it("devuelve el texto tal cual si cabe en el maximo", () => {
+    expect(acortarResumen("Ingeniero backend en Madrid.")).toBe("Ingeniero backend en Madrid.");
+  });
+
+  it("colapsa espacios y saltos de linea en un solo espacio y recorta los extremos", () => {
+    expect(acortarResumen("  Linea uno.\n\n  Linea   dos.\t Fin.  ")).toBe(
+      "Linea uno. Linea dos. Fin.",
+    );
+  });
+
+  it("acepta exactamente 140 caracteres sin cortar", () => {
+    const texto = "a".repeat(140);
+
+    expect(acortarResumen(texto)).toBe(texto);
+  });
+
+  it("con 141 caracteres corta en el ultimo espacio de la segunda mitad y anade '...'", () => {
+    const texto = `${"a".repeat(130)} ${"b".repeat(10)}`;
+
+    expect(acortarResumen(texto)).toBe(`${"a".repeat(130)}...`);
+  });
+
+  it("si el ultimo espacio cae en la primera mitad corta duro y el total no supera el maximo", () => {
+    const texto = `${"a".repeat(10)} ${"b".repeat(200)}`;
+
+    const resultado = acortarResumen(texto);
+
+    expect(resultado).toBe(`${"a".repeat(10)} ${"b".repeat(126)}...`);
+    expect(Array.from(resultado ?? "")).toHaveLength(140);
+  });
+
+  it("respeta un maximo explicito", () => {
+    expect(acortarResumen("uno dos tres cuatro", 12)).toBe("uno dos...");
+  });
+
+  it("el resultado nunca supera el maximo y termina en '...' cuando corta", () => {
+    const texto = "palabra ".repeat(80).trim();
+
+    const resultado = acortarResumen(texto) ?? "";
+
+    expect(Array.from(resultado).length).toBeLessThanOrEqual(140);
+    expect(resultado.endsWith("...")).toBe(true);
+  });
+
+  it("no parte un par sustituto (emoji) al cortar", () => {
+    const emoji = "\u{1F600}";
+    const texto = `${"a".repeat(136)}${emoji}${"b".repeat(20)}`;
+
+    const resultado = acortarResumen(texto);
+
+    expect(resultado).toBe(`${"a".repeat(136)}${emoji}...`);
+  });
+});
 
 describe("parsearFiltrosOfertas", () => {
   it("devuelve valores por defecto cuando no hay parametros", () => {

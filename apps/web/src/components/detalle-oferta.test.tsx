@@ -45,6 +45,7 @@ function ofertaDePrueba(
     modelo: null,
     desglose: null,
     modalidad: "desconocida",
+    resumen: null,
     ...sobrescribe,
   };
 }
@@ -232,6 +233,50 @@ describe("DetalleOferta", () => {
 
     const formInteresa = formularios.find((f) => f.includes('value="interesa"'));
     expect(formInteresa).toContain('aria-pressed="true"');
+  });
+});
+
+describe("DetalleOferta - resumen", () => {
+  it("con resumen muestra un h2 'Resumen' enlazado con aria-labelledby y el texto del resumen", () => {
+    const html = render({
+      oferta: ofertaDePrueba({ resumen: "Backend en Node.js para una fintech en Madrid." }),
+    });
+
+    expect(html).toMatch(/<section[^>]*aria-labelledby="resumen-titulo"/);
+    expect(html).toMatch(/<h2 id="resumen-titulo"[^>]*>Resumen<\/h2>/);
+    expect(html).toContain("Backend en Node.js para una fintech en Madrid.");
+  });
+
+  it("muestra el resumen antes de la seccion de descripcion", () => {
+    const html = render({
+      oferta: ofertaDePrueba({ resumen: "Resumen de prueba." }),
+    });
+
+    const posicionResumen = html.indexOf('id="resumen-titulo"');
+    const posicionDescripcion = html.indexOf('id="descripcion-titulo"');
+    expect(posicionResumen).toBeGreaterThan(-1);
+    expect(posicionDescripcion).toBeGreaterThan(-1);
+    expect(posicionResumen).toBeLessThan(posicionDescripcion);
+  });
+
+  it("escapa el resumen: una etiqueta o un atributo se ven como texto y no crean elementos", () => {
+    const html = render({
+      oferta: ofertaDePrueba({
+        resumen: "<b>negrita</b> y <img src=x onerror=alert(1)>",
+      }),
+    });
+
+    expect(html).toContain("&lt;b&gt;negrita&lt;/b&gt;");
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(html).not.toMatch(/<b>|<img/);
+  });
+
+  it("con resumen null no muestra ninguna seccion de resumen y sigue mostrando la descripcion", () => {
+    const html = render({ oferta: ofertaDePrueba({ resumen: null }) });
+
+    expect(html).not.toContain("resumen-titulo");
+    expect(html).not.toMatch(/<h2[^>]*>Resumen<\/h2>/);
+    expect(html).toContain('id="descripcion-titulo"');
   });
 });
 

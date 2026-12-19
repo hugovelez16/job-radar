@@ -13,6 +13,7 @@ function filaDePrueba(sobrescribe: Partial<FilaListaOfertas> = {}): FilaListaOfe
     puntuacion: 86,
     estado: "nueva",
     modalidad: "desconocida",
+    resumen: null,
     ...sobrescribe,
   };
 }
@@ -284,6 +285,49 @@ describe("ListaOfertas", () => {
     expect(filasHtml[2]).toContain("Presencial");
     expect(filasHtml[3]).not.toMatch(/Remoto|Hibrido|Presencial/);
     expect(filasHtml[3]).not.toContain("desconocida");
+  });
+
+  it("muestra el resumen acortado bajo el titulo, fuera del enlace", () => {
+    const filas: FilaListaOfertas[] = [
+      filaDePrueba({
+        id: 21,
+        titulo: "Ingeniero DevOps",
+        resumen: "Puesto DevOps en remoto para una fintech.",
+      }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={filas} total={1} pagina={1} porPagina={50} q="" />,
+    );
+
+    const cuerpo = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? "";
+    const trHtml = cuerpo.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)?.[0] ?? "";
+    expect(trHtml).toContain("Puesto DevOps en remoto para una fintech.");
+    const enlace = trHtml.match(/<a\b[^>]*href="\/ofertas\/21"[^>]*>([\s\S]*?)<\/a>/);
+    expect(enlace?.[1]).toBe("Ingeniero DevOps");
+  });
+
+  it("acorta un resumen largo con '...' y no pinta el texto completo", () => {
+    const resumenLargo = "palabra ".repeat(60).trim();
+    const filas: FilaListaOfertas[] = [filaDePrueba({ id: 22, resumen: resumenLargo })];
+
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={filas} total={1} pagina={1} porPagina={50} q="" />,
+    );
+
+    expect(html).not.toContain(resumenLargo);
+    expect(html).toMatch(/palabra\.\.\./);
+  });
+
+  it("sin resumen la celda del puesto contiene solo el titulo", () => {
+    const filas: FilaListaOfertas[] = [filaDePrueba({ id: 23, titulo: "SRE Junior", resumen: null })];
+
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={filas} total={1} pagina={1} porPagina={50} q="" />,
+    );
+
+    const celda = html.match(/<td[^>]*data-label="Puesto"[^>]*>([\s\S]*?)<\/td>/)?.[1] ?? "";
+    expect(celda.replace(/<[^>]+>/g, "").trim()).toBe("SRE Junior");
   });
 
   it("ofrece el filtro Modalidad y lo conserva en paginacion y enlaces de descartadas", () => {

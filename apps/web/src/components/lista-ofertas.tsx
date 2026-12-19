@@ -1,5 +1,6 @@
 import type { FilaListaOfertas, ModalidadFiltrable } from "@job-radar/db";
 import {
+  acortarResumen,
   clasificarPuntuacion,
   construirUrlOfertas,
   ESTADO_FILTRO_TODAS,
@@ -213,12 +214,14 @@ export function ListaOfertas({
                 {filas.map((fila) => {
                   const puntuacion = clasificarPuntuacion(fila.puntuacion);
                   const textoModalidad = etiquetaModalidad(fila.modalidad);
+                  const resumen = acortarResumen(fila.resumen);
                   return (
                     <tr key={fila.id}>
                       <td className={styles.celdaTitulo} data-label="Puesto">
                         <EnlaceFila className={styles.enlaceOferta} href={`/ofertas/${fila.id}`}>
                           {fila.titulo}
                         </EnlaceFila>
+                        {resumen ? <p className={styles.resumen}>{resumen}</p> : null}
                       </td>
                       <td data-label="Empresa">
                         <span className={styles.valorTexto}>{fila.empresa}</span>
