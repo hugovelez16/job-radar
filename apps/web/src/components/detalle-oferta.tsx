@@ -4,6 +4,7 @@ import {
   type DetalleOferta as DatosDetalleOferta,
   type EstadoDetalleOferta as EstadoOferta,
 } from "@job-radar/db";
+import { estructurarDescripcion } from "../lib/ofertas/descripcion";
 import { MAX_NOTA, separarNotas } from "../lib/ofertas/formulario";
 import { clasificarPuntuacion, etiquetaEstado, etiquetaModalidad } from "../lib/ofertas/listado";
 import styles from "./detalle-oferta.module.css";
@@ -64,6 +65,50 @@ function FormularioRapido({ ruta, estado, etiqueta, activo, nota, cvEnviado }: F
         {etiqueta}
       </button>
     </form>
+  );
+}
+
+// Pinta la descripcion como bloques semanticos; todo el contenido va como texto de React.
+function DescripcionEstructurada({ texto }: { texto: string }) {
+  const bloques = estructurarDescripcion(texto);
+  if (bloques.length === 0) {
+    return (
+      <div className={styles.descripcion}>
+        <p>Sin descripcion.</p>
+      </div>
+    );
+  }
+  return (
+    <div className={styles.descripcion}>
+      {bloques.map((bloque, indice) => {
+        if (bloque.tipo === "titulo") {
+          return (
+            <h3 key={`bloque-${indice}`} className={styles.seccionTitulo}>
+              {bloque.texto}
+            </h3>
+          );
+        }
+        if (bloque.tipo === "parrafo") {
+          return <p key={`bloque-${indice}`}>{bloque.texto}</p>;
+        }
+        return (
+          <ul key={`bloque-${indice}`}>
+            {bloque.items.map((item, posicion) => (
+              <li key={`item-${posicion}`}>
+                {item.texto}
+                {item.subitems.length > 0 ? (
+                  <ul>
+                    {item.subitems.map((subitem, subposicion) => (
+                      <li key={`subitem-${subposicion}`}>{subitem}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        );
+      })}
+    </div>
   );
 }
 
@@ -223,7 +268,7 @@ export function DetalleOferta({ oferta, error }: Props) {
           <h2 id="descripcion-titulo" className={styles.subtitulo}>
             Descripcion
           </h2>
-          <pre className={styles.descripcion}>{oferta.texto}</pre>
+          <DescripcionEstructurada texto={oferta.texto} />
         </section>
 
         {desglose !== null ? <SeccionDesglose desglose={desglose} /> : null}

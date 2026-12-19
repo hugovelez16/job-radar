@@ -280,12 +280,53 @@
 
 .descripcion {
   margin: 0;
-  white-space: pre-wrap;
+  max-width: 70ch;
+  min-width: 0;
   overflow-wrap: anywhere;
   font-family: var(--font-sans);
   font-size: 0.9375rem;
   line-height: 1.65;
   color: var(--foreground);
+}
+
+.descripcion > :first-child {
+  margin-top: 0;
+}
+
+.descripcion > :last-child {
+  margin-bottom: 0;
+}
+
+.seccionTitulo {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.005em;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.descripcion p {
+  margin: 0 0 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.descripcion ul {
+  margin: 0 0 0.875rem;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+
+.descripcion ul ul {
+  margin: 0.25rem 0 0;
+  list-style: circle;
+}
+
+.descripcion li {
+  margin: 0 0 0.375rem;
+  padding-left: 0.125rem;
+  overflow-wrap: anywhere;
 }
 
 .tablaContenedor {
