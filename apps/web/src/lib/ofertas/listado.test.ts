@@ -120,6 +120,29 @@ describe("construirFiltroConsultaOfertas", () => {
   });
 });
 
+describe("estado rechazada_por_agente en el listado", () => {
+  it("parsearFiltrosOfertas acepta el estado y lo devuelve tal cual", () => {
+    expect(parsearFiltrosOfertas({ estado: "rechazada_por_agente" })).toEqual({
+      estado: "rechazada_por_agente",
+      q: "",
+      pagina: 1,
+    });
+  });
+
+  it("construirFiltroConsultaOfertas pasa el estado a la consulta de BD sin incluir descartadas", () => {
+    expect(construirFiltroConsultaOfertas({ estado: "rechazada_por_agente", q: "" })).toEqual({
+      estado: "rechazada_por_agente",
+      busqueda: undefined,
+    });
+  });
+
+  it("construirUrlOfertas conserva el estado en la URL", () => {
+    expect(construirUrlOfertas({ estado: "rechazada_por_agente" })).toContain(
+      "estado=rechazada_por_agente",
+    );
+  });
+});
+
 describe("modalidad en el listado", () => {
   it("parsea modalidades validas y trata 'todas', vacio, arrays y desconocidas como sin filtro", () => {
     expect(parsearFiltrosOfertas({ modalidad: "remoto" }).modalidad).toBe("remoto");
@@ -183,5 +206,7 @@ describe("etiquetaEstado y etiquetaFiltroEstado", () => {
     expect(etiquetaEstado("descartada")).toBe("Descartada");
     expect(etiquetaFiltroEstado("descartada")).toBe("Descartada");
     expect(etiquetaFiltroEstado("todas")).toBe("Todas incluidas descartadas");
+    expect(etiquetaEstado("rechazada_por_agente")).toBe("Rechazada por el agente");
+    expect(etiquetaFiltroEstado("rechazada_por_agente")).toBe("Rechazada por el agente");
   });
 });
