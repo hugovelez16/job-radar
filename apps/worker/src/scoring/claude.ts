@@ -8,7 +8,9 @@ import {
   ESQUEMA_SALIDA_JSON,
   construirPromptOferta,
   construirPromptSistema,
+  extraerVeredicto,
   salidaPuntuacionSchema,
+  type Veredicto,
 } from "./prompt.js";
 
 export type RazonSinPuntuar =
@@ -25,6 +27,10 @@ export type ResultadoPuntuacion =
       desglose: DesglosePuntuacion;
       motivos: string[];
       modelo: string;
+      veredicto: Veredicto;
+      motivoVeredicto: string | null;
+      // Solo presente si el veredicto no era valido y se trato como aceptar.
+      avisoVeredicto?: string;
     }
   | { estado: "sin_puntuar"; razon: RazonSinPuntuar; detalle: string };
 
@@ -270,6 +276,18 @@ function sinPuntuar(razon: RazonSinPuntuar, detalle: string): ResultadoPuntuacio
   return { estado: "sin_puntuar", razon, detalle: limitarDetalle(detalle) };
 }
 
+// Quita el veredicto del objeto estructurado: el esquema de baremo no lo conoce.
+function sinVeredicto(salida: unknown): unknown {
+  if (typeof salida !== "object" || salida === null || Array.isArray(salida)) {
+    return salida;
+  }
+  return Object.fromEntries(
+    Object.entries(salida).filter(
+      ([clave]) => clave !== "veredicto" && clave !== "motivo_veredicto",
+    ),
+  );
+}
+
 // Nunca lanza. Todo fallo se devuelve como sin_puntuar.
 export async function puntuarOferta(
   oferta: OfertaNormalizada,
@@ -324,10 +342,13 @@ export async function puntuarOferta(
     return sinPuntuar("error_api", redactar(motivo));
   }
 
-  const validado = salidaPuntuacionSchema.safeParse(campos.structured_output);
+  const validado = salidaPuntuacionSchema.safeParse(sinVeredicto(campos.structured_output));
   if (!validado.success) {
     return sinPuntuar("salida_invalida", "La salida estructurada no cumple el esquema");
   }
+
+  // Un veredicto ausente o invalido no invalida la salida: se trata como aceptar.
+  const veredicto = extraerVeredicto(campos.structured_output);
 
   const { motivos, ...juicio } = validado.data;
   let calculo: ResultadoBaremo;
@@ -343,6 +364,9 @@ export async function puntuarOferta(
     desglose: calculo.desglose,
     motivos,
     modelo: config.modelo,
+    veredicto: veredicto.veredicto,
+    motivoVeredicto: veredicto.motivo,
+    ...(veredicto.aviso !== undefined ? { avisoVeredicto: veredicto.aviso } : {}),
   };
 }
 

@@ -142,6 +142,14 @@ describe("construirArgumentos", () => {
     expect(JSON.parse(valor ?? "null")).toEqual(ESQUEMA_SALIDA_JSON);
   });
 
+  it("el JSON Schema exige veredicto y motivo_veredicto", () => {
+    const esquema = JSON.parse(valorTras(args, "--json-schema") ?? "null") as {
+      required: string[];
+    };
+
+    expect(esquema.required).toEqual(expect.arrayContaining(["veredicto", "motivo_veredicto"]));
+  });
+
   it("desactiva todas las herramientas integradas con --tools vacio", () => {
     expect(valorTras(args, "--tools")).toBe("");
   });
@@ -335,7 +343,10 @@ describe("puntuarOferta con el ejecutable falso", () => {
       desglose: expect.objectContaining({ version: 1, prioridad: "aprender", total: 85 }),
       motivos: ["Puesto DevOps", "Remoto en Espana"],
       modelo: "sonnet",
+      veredicto: "aceptar",
+      motivoVeredicto: "Encaja con el perfil",
     });
+    expect(resultado).not.toHaveProperty("avisoVeredicto");
   });
 
   it("modo ok devuelve un desglose con las ocho variables del baremo y la puntuacion en 0..100", async () => {
@@ -570,5 +581,57 @@ describe("puntuarLote", () => {
     );
 
     expect(resultados).toEqual([]);
+  });
+});
+
+describe("puntuarOferta, veredicto del modelo", () => {
+  it("modo rechaza devuelve puntuada con veredicto rechazar y su motivo, sin fallar la validacion", async () => {
+    const { entorno } = entornoFalso("rechaza");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado).toMatchObject({
+      estado: "puntuada",
+      puntuacion: 85,
+      motivos: ["Puesto DevOps", "Remoto en Espana"],
+      veredicto: "rechazar",
+      motivoVeredicto: "Exige ingles nativo",
+    });
+    expect(resultado).not.toHaveProperty("avisoVeredicto");
+  });
+
+  it("modo sin_veredicto sigue siendo puntuada, con veredicto aceptar, motivo null y aviso", async () => {
+    const { entorno } = entornoFalso("sin_veredicto");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado).toMatchObject({
+      estado: "puntuada",
+      puntuacion: 85,
+      veredicto: "aceptar",
+      motivoVeredicto: null,
+    });
+    expect(resultado).toHaveProperty("avisoVeredicto", expect.any(String));
+  });
+
+  it("modo veredicto_invalido sigue siendo puntuada, con veredicto aceptar y aviso", async () => {
+    const { entorno } = entornoFalso("veredicto_invalido");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado).toMatchObject({
+      estado: "puntuada",
+      veredicto: "aceptar",
+      motivoVeredicto: null,
+    });
+    expect(resultado).toHaveProperty("avisoVeredicto", expect.any(String));
+  });
+
+  it("un veredicto ausente no convierte la salida en sin_puntuar", async () => {
+    const { entorno } = entornoFalso("sin_veredicto");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado.estado).toBe("puntuada");
   });
 });
