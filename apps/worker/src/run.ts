@@ -42,6 +42,8 @@ export interface PuntuacionAGuardar {
   desglose: DesglosePuntuacion | null;
   // Solo se incluye cuando el agente rechazo la oferta.
   rechazada?: boolean;
+  // Solo se incluye cuando hay un valor (null si el modelo no dio un resumen valido).
+  resumen?: string | null;
 }
 
 // Oferta activa sin puntuacion, leida de la base de datos en una pasada anterior.
@@ -350,6 +352,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
             modelo: resultado.modelo,
             desglose: resultado.desglose,
             ...(rechazada ? { rechazada: true } : {}),
+            ...(resultado.resumen !== undefined ? { resumen: resultado.resumen } : {}),
           });
           ofertasPuntuadas++;
           if (rechazada) {
@@ -358,6 +361,11 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
           if (resultado.avisoVeredicto !== undefined) {
             log.warn(
               `[WARNING] Oferta ${candidata.ofertaId} sin veredicto valido, se trata como aceptar: ${resultado.avisoVeredicto}`,
+            );
+          }
+          if (resultado.avisoResumen !== undefined) {
+            log.warn(
+              `[WARNING] Oferta ${candidata.ofertaId} sin resumen valido, se guarda sin resumen: ${resultado.avisoResumen}`,
             );
           }
         } catch (error) {

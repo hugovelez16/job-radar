@@ -6,8 +6,10 @@ import { cargarPerfil } from "../src/scoring/perfil.js";
 import {
   ETIQUETA_OFERTA,
   ESQUEMA_SALIDA_JSON,
+  LONGITUD_MAXIMA_RESUMEN,
   construirPromptOferta,
   construirPromptSistema,
+  extraerResumen,
   extraerVeredicto,
   salidaPuntuacionSchema,
 } from "../src/scoring/prompt.js";
@@ -101,6 +103,27 @@ describe("construirPromptSistema", () => {
     expect(sistema).toContain("aceptar");
     expect(sistema).toContain("rechazar");
     expect(sistema).toContain("motivo_veredicto");
+  });
+
+  // El perfil YAML tambien contiene la palabra 'resumen' (clave del perfil), por eso solo se
+  // miran las instrucciones, que van antes del bloque del perfil.
+  const instrucciones = sistema.slice(0, sistema.indexOf("Perfil de busqueda"));
+
+  it("pide un resumen de 2 a 4 frases en espanol basado solo en la oferta", () => {
+    expect(instrucciones).toContain("resumen");
+    expect(instrucciones).toMatch(/resumen de 2 a 4 frases/);
+    expect(instrucciones).toMatch(/espanol/i);
+    expect(instrucciones.toLowerCase()).toMatch(/resumen[^.]*solo[^.]*oferta/);
+  });
+
+  it("las instrucciones piden que el resumen cubra stack, condiciones y puntos a vigilar", () => {
+    for (const punto of ["stack", "condiciones", "vigilar"]) {
+      expect(instrucciones.toLowerCase()).toContain(punto);
+    }
+  });
+
+  it("indica que el resumen no incluye datos personales del perfil", () => {
+    expect(instrucciones.toLowerCase()).toMatch(/datos personales/);
   });
 });
 
@@ -230,17 +253,37 @@ describe("construirPromptOferta", () => {
 describe("ESQUEMA_SALIDA_JSON", () => {
   const propiedades = ESQUEMA_SALIDA_JSON.properties as Record<
     string,
-    { type?: string; enum?: unknown[]; minItems?: number; maxItems?: number; maxLength?: number }
+    {
+      type?: string;
+      enum?: unknown[];
+      minItems?: number;
+      maxItems?: number;
+      minLength?: number;
+      maxLength?: number;
+    }
   >;
 
-  it("es un objeto sin propiedades extra que exige las siete claves de juicio, los motivos y el veredicto", () => {
+  it("es un objeto sin propiedades extra que exige las siete claves de juicio, los motivos, el veredicto y el resumen", () => {
     expect(ESQUEMA_SALIDA_JSON).toMatchObject({
       type: "object",
       additionalProperties: false,
     });
     expect([...(ESQUEMA_SALIDA_JSON.required as string[])].sort()).toEqual(
-      [...Object.keys(CAMPOS_JUICIO), "motivos", "veredicto", "motivo_veredicto"].sort(),
+      [...Object.keys(CAMPOS_JUICIO), "motivos", "veredicto", "motivo_veredicto", "resumen"].sort(),
     );
+  });
+
+  it("resumen es un string de 1 a 600 caracteres", () => {
+    expect(propiedades.resumen).toEqual({
+      type: "string",
+      minLength: 1,
+      maxLength: 600,
+    });
+  });
+
+  it("LONGITUD_MAXIMA_RESUMEN vale 600 y coincide con el maximo del esquema", () => {
+    expect(LONGITUD_MAXIMA_RESUMEN).toBe(600);
+    expect(propiedades.resumen?.maxLength).toBe(LONGITUD_MAXIMA_RESUMEN);
   });
 
   it("veredicto es un string con enum aceptar o rechazar", () => {
@@ -402,6 +445,98 @@ describe("extraerVeredicto", () => {
       resultado = extraerVeredicto(salida);
     }).not.toThrow();
     expect(resultado).toMatchObject({ veredicto: "aceptar", motivo: null });
+    expect(typeof resultado?.aviso).toBe("string");
+  });
+});
+
+describe("extraerResumen", () => {
+  it("con un resumen valido lo devuelve sin aviso", () => {
+    const resultado = extraerResumen({
+      resumen: "Backend en Node.js para una fintech en Madrid. Remoto desde Espana.",
+    });
+
+    expect(resultado).toEqual({
+      resumen: "Backend en Node.js para una fintech en Madrid. Remoto desde Espana.",
+    });
+    expect(resultado).not.toHaveProperty("aviso");
+  });
+
+  it("recorta los espacios y saltos de linea de los extremos", () => {
+    const resultado = extraerResumen({ resumen: "  Platform Engineer en Granada.\n " });
+
+    expect(resultado).toEqual({ resumen: "Platform Engineer en Granada." });
+    expect(resultado).not.toHaveProperty("aviso");
+  });
+
+  it("acepta exactamente 600 caracteres", () => {
+    const texto = "x".repeat(600);
+
+    const resultado = extraerResumen({ resumen: texto });
+
+    expect(resultado).toEqual({ resumen: texto });
+    expect(resultado).not.toHaveProperty("aviso");
+  });
+
+  it("mide la longitud despues de recortar espacios", () => {
+    const texto = "x".repeat(600);
+
+    const resultado = extraerResumen({ resumen: `  ${texto}  ` });
+
+    expect(resultado).toEqual({ resumen: texto });
+  });
+
+  it("con mas de 600 caracteres devuelve resumen null con aviso y no trunca", () => {
+    const resultado = extraerResumen({ resumen: "x".repeat(601) });
+
+    expect(resultado).toMatchObject({ resumen: null });
+    expect(typeof resultado.aviso).toBe("string");
+    expect(resultado.aviso?.length).toBeGreaterThan(0);
+  });
+
+  it("sin el campo resumen devuelve null con aviso en espanol que menciona el resumen", () => {
+    const resultado = extraerResumen({ puesto: "prioritario", veredicto: "aceptar" });
+
+    expect(resultado).toMatchObject({ resumen: null });
+    expect(typeof resultado.aviso).toBe("string");
+    expect(resultado.aviso).toMatch(/resumen/);
+  });
+
+  it.each([
+    ["vacio", ""],
+    ["solo espacios", "   \n  "],
+  ])("con resumen %s devuelve null con aviso", (_nombre, valor) => {
+    const resultado = extraerResumen({ resumen: valor });
+
+    expect(resultado).toMatchObject({ resumen: null });
+    expect(typeof resultado.aviso).toBe("string");
+  });
+
+  it.each([
+    ["un numero", 42],
+    ["null", null],
+    ["un array", ["Resumen"]],
+    ["un objeto", { texto: "Resumen" }],
+    ["un booleano", true],
+  ])("con resumen que es %s devuelve null con aviso", (_nombre, valor) => {
+    const resultado = extraerResumen({ resumen: valor });
+
+    expect(resultado).toMatchObject({ resumen: null });
+    expect(typeof resultado.aviso).toBe("string");
+  });
+
+  it.each([
+    ["null", null],
+    ["un texto", "Resumen"],
+    ["un numero", 7],
+    ["indefinido", undefined],
+    ["un array", ["Resumen"]],
+  ])("si la salida es %s devuelve null con aviso y no lanza", (_nombre, salida) => {
+    let resultado: ReturnType<typeof extraerResumen> | undefined;
+
+    expect(() => {
+      resultado = extraerResumen(salida);
+    }).not.toThrow();
+    expect(resultado).toMatchObject({ resumen: null });
     expect(typeof resultado?.aviso).toBe("string");
   });
 });

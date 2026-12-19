@@ -3,7 +3,8 @@
 // Solo para tests: no contacta con ningun servicio ni usa credenciales reales.
 //
 // Modo segun CLAUDE_FALSO_MODO: ok (def.), fuera_rango, sin_structured, no_json,
-// is_error, salida_1, lento, rechaza, sin_veredicto, veredicto_invalido.
+// is_error, salida_1, lento, rechaza, sin_veredicto, veredicto_invalido,
+// sin_resumen, resumen_vacio, resumen_tipo, resumen_largo.
 // Si CLAUDE_FALSO_REGISTRO existe, escribe en esa ruta { argv, stdin, envKeys }.
 
 import { writeFileSync } from "node:fs";
@@ -51,6 +52,7 @@ const resultadoOk = {
     motivos: ["Puesto DevOps", "Remoto en Espana"],
     veredicto: "aceptar",
     motivo_veredicto: "Encaja con el perfil",
+    resumen: "Puesto de plataforma en remoto desde Espana, con Kubernetes y Terraform.",
   },
 };
 
@@ -63,7 +65,14 @@ const juicioSinVeredicto = {
   region_contratacion: "compatible",
   huso_horario: "compatible",
   motivos: ["Puesto DevOps", "Remoto en Espana"],
+  resumen: "Puesto de plataforma en remoto desde Espana, con Kubernetes y Terraform.",
 };
+
+// Salida con veredicto pero con el campo resumen alterado o ausente.
+const conResumen = (resumen) => ({
+  ...resultadoOk.structured_output,
+  resumen,
+});
 
 switch (modo) {
   case "rechaza":
@@ -91,6 +100,21 @@ switch (modo) {
     break;
   case "ok":
     responder(resultadoOk);
+    break;
+  case "sin_resumen": {
+    const sinResumen = { ...resultadoOk.structured_output };
+    delete sinResumen.resumen;
+    responder({ ...resultadoOk, structured_output: sinResumen });
+    break;
+  }
+  case "resumen_vacio":
+    responder({ ...resultadoOk, structured_output: conResumen("   ") });
+    break;
+  case "resumen_tipo":
+    responder({ ...resultadoOk, structured_output: conResumen(42) });
+    break;
+  case "resumen_largo":
+    responder({ ...resultadoOk, structured_output: conResumen("x".repeat(601)) });
     break;
   case "fuera_rango":
     responder({
