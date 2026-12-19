@@ -123,6 +123,8 @@ export interface ResumenPasada {
   // Pendientes de pasadas anteriores incluidas en la puntuacion, sin contar duplicadas de las nuevas.
   ofertasPendientes: number;
   errores: ErrorEjecucion[];
+  // Ofertas sin puntuar por el tope diario y por fallos de claude -p (para los avisos).
+  claude: { topeAlcanzado: number; fallos: number };
 }
 
 // Oferta a puntuar en esta pasada: nueva, o pendiente de una pasada anterior.
@@ -215,6 +217,8 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
   let ofertasDescartadas = 0;
   let ofertasSinPuntuar = 0;
   let ofertasPendientes = 0;
+  let claudeTope = 0;
+  let claudeFallos = 0;
 
   function registrarFallo(empresaId: number, mensaje: string): void {
     fallos++;
@@ -310,6 +314,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     } catch (error) {
       for (const candidata of pasan) {
         ofertasSinPuntuar++;
+        claudeFallos++;
         registrarErrorPuntuacion(
           candidata.empresaId,
           `Oferta ${candidata.ofertaId} sin puntuar: ${mensajeDe(error)}`,
@@ -349,8 +354,10 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
       ofertasSinPuntuar++;
       if (resultado.razon === "tope_diario") {
         topeAlcanzado++;
+        claudeTope++;
         continue;
       }
+      claudeFallos++;
       const mensaje = `[WARNING] Oferta ${candidata.ofertaId} sin puntuar (${resultado.razon}): ${resultado.detalle}`;
       errores.push({ empresaId: candidata.empresaId, mensaje });
       log.warn(mensaje);
@@ -419,5 +426,6 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     ofertasSinPuntuar,
     ofertasPendientes,
     errores,
+    claude: { topeAlcanzado: claudeTope, fallos: claudeFallos },
   };
 }

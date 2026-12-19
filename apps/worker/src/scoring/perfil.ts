@@ -96,6 +96,11 @@ export const perfilSchema = z
     experiencia_pedida: z.looseObject({
       aviso_sobre_anos: z.number().int().positive(),
     }),
+    avisos: z
+      .looseObject({
+        errores: z.looseObject({ ventana_horas: z.number().positive() }).optional(),
+      })
+      .optional(),
     baremo: z.looseObject({
       pesos: z.partialRecord(z.enum(PRIORIDADES), juegoPesos),
       factores: z.object({

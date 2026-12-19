@@ -179,6 +179,15 @@ describe("iniciarEscucha", () => {
     expect(ordenEspera).toBeLessThan(obtener.mock.invocationCallOrder[2]);
   });
 
+  it("onRecuperada se llama una vez cuando un sondeo funciona tras fallar, y no sin fallo previo", async () => {
+    const onRecuperada = vi.fn();
+    await ejecutarConGuion([[], new Error("[ERROR] Telegram getUpdates fallo: HTTP 500"), [], []], {
+      onRecuperada,
+    });
+
+    expect(onRecuperada).toHaveBeenCalledTimes(1);
+  });
+
   it("no vuelve a consultar hasta que termina la espera tras un fallo", async () => {
     const espera = diferido<void>();
     let llamadas = 0;
