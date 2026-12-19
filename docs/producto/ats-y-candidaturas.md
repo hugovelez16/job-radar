@@ -101,13 +101,15 @@ Identificado desde los enlaces de las paginas corporativas publicas. En ningun c
 | Empresa | ATS o portal | URL | Notas |
 |---|---|---|---|
 | Airbus | Workday | https://ag.wd3.myworkdayjobs.com/en-US/Airbus | Todos los enlaces de busqueda de airbus.com/en/careers apuntan aqui. La pagina oficial de FAQ indica que hay que crear una cuenta de candidato antes de enviar (https://www.airbus.com/en/careers/careers-faqs) [OF]; no nombra Workday. El portal se pinta con JavaScript y no se pudo ver el formulario. |
-| BBVA | Workday | https://bbva.wd3.myworkdayjobs.com | Enlaces de bbva.com/es/empleo/. El destino de "Deja tu CV" (acortador) no se vio. |
+| BBVA | Workday | https://bbva.wd3.myworkdayjobs.com/BBVA | Enlaces de bbva.com/es/empleo/. El destino de "Deja tu CV" (acortador) no se vio. Con conector (#125): slug `bbva.wd3/BBVA`, endpoint `POST https://bbva.wd3.myworkdayjobs.com/wday/cxs/bbva/BBVA/jobs` (578 ofertas el 2026-12-19). Su `robots.txt` permite `/BBVA/` y veta `/BBVA_Turkey/`. |
 | Santander | Workday | https://santander.wd3.myworkdayjobs.com/es/SantanderCareers | Enlace de santander.com/es/trabaja-con-nosotros. Contenido por JavaScript. |
-| Kyndryl | Avature | https://kyndryl.avature.net/en_US/careersmarketplace/SearchJobs | Todos los enlaces de kyndryl.com/es/es/careers apuntan aqui. Avature no esta entre los ATS detectados; muestra "Login" y una Talent Community. |
-| Mapfre | no verificado | no verificado | Las tres URLs de empleo probadas devolvieron 404. |
-| Indra | no verificado | https://www.indragroup.com/en/join-us-1 | Control de navegador (Radware): no se siguio, por la regla 9. |
-| T-Systems | portal de Telekom | https://careers.telekom.com/de/jobs?search=T-Systems | 403 al abrirlo; ATS de fondo no identificado. |
-| Trevenque | propio, sin ATS externo visible | https://www.trevenque.es/quienes-somos/trabaja-con-nosotros/ | Formulario de CV en la propia pagina; campos no vistos. Falta confirmar que es la empresa de Granada. |
+| Kyndryl | Avature | https://kyndryl.avature.net/en_US/careersmarketplace/SearchJobs | Todos los enlaces de kyndryl.com/es/es/careers apuntan aqui. Avature no esta entre los ATS detectados; muestra "Login" y una Talent Community. Sin conector (#125): su `robots.txt` permite `/careersmarketplace`, pero no hay API JSON documentada y no se implementa un conector de Avature aqui (issue aparte si interesa). |
+| Mapfre | no localizado | no localizado | #125 (2026-12-19): `/trabaja-con-nosotros/` da 404 y su `robots.txt` solo permite todo y declara el sitemap; la busqueda no revelo un portal con ATS (los agregadores solo citan "Trabajar en MAPFRE" con registro). Sin conector. |
+| Indra | no localizado | https://www.indragroup.com/en/join-us-1 | #125: la pagina no enlaza a ningun ATS en su HTML y el portal se pinta por JavaScript tras un control de navegador (Radware) que la regla 9 prohibe saltar. Solo se vio Workable para Indra UK e Irlanda (`apply.workable.com/indra-uk`), que no cubre Espana. Sin conector. |
+| T-Systems | portal de Telekom | https://careers.telekom.com/de/jobs?search=T-Systems | #125: 403 tanto en la pagina como en `robots.txt`; no se puede comprobar si la regla 9 permite leerlo. Sin conector. |
+| Trevenque | propio, sin ATS externo visible | https://www.trevenque.es/quienes-somos/trabaja-con-nosotros/ | Formulario de CV en la propia pagina; campos no vistos. #125: sin enlaces a ningun ATS; su `robots.txt` solo veta `/wp-admin/`, pero no hay un listado de ofertas estructurado que leer. Falta confirmar que es la empresa de Granada. Sin conector. |
+
+Alternativa para Kyndryl, Mapfre, Indra, T-Systems y Trevenque (#125): el agente explorador (ADR-0005) con su hook de la regla 9, o esperar a un conector de Avature (Kyndryl). Hasta entonces `/empresas` las muestra como aprobadas sin conector. Las empresas viven en la base de datos y la siembra no modifica filas existentes: para que BBVA recoja ofertas, el propietario debe fijar en su fila `ats = workday`, `ats_slug = bbva.wd3/BBVA` y `url_empleo = https://bbva.wd3.myworkdayjobs.com/BBVA`.
 
 Consecuencia: tres de las ocho semillas (Airbus, BBVA, Santander) usan Workday, que es el ATS con peor encaje para automatizar (cuenta de candidato probable, terminos que prohiben robots, sin API para candidatos). Esto cambia el orden: el mayor numero de semillas cae en la via (c).
 

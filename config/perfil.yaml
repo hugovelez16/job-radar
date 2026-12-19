@@ -273,7 +273,10 @@ baremo:
 # Nombre solo, o objeto con nombre, ats y ats_slug (juntos) y url_empleo opcional.
 empresas_semilla:
   - Kyndryl
-  - BBVA
+  - nombre: BBVA   # Workday (docs/producto/ats-y-candidaturas.md, #125)
+    ats: workday
+    ats_slug: bbva.wd3/BBVA
+    url_empleo: https://bbva.wd3.myworkdayjobs.com/BBVA
   - nombre: Santander   # Workday (docs/producto/ats-y-candidaturas.md)
     ats: workday
     ats_slug: santander.wd3/SantanderCareers
