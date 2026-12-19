@@ -9,6 +9,7 @@ export const LIMITE_OFERTAS_MAXIMO = 200;
 
 export interface FiltroListaOfertas {
   estado?: EstadoListaOferta;
+  incluirDescartadas?: boolean;
   busqueda?: string;
   limite?: number;
   desplazamiento?: number;
@@ -58,11 +59,13 @@ function normalizarDesplazamiento(desplazamiento: number | undefined): number {
 }
 
 function construirCondiciones(
-  filtro: Pick<FiltroListaOfertas, "estado" | "busqueda">,
+  filtro: Pick<FiltroListaOfertas, "estado" | "incluirDescartadas" | "busqueda">,
 ): SQL | undefined {
   const condiciones: SQL[] = [eq(ofertas.desaparecida, false)];
   if (filtro.estado) {
     condiciones.push(sql`${estadoEfectivo} = ${filtro.estado}`);
+  } else if (!filtro.incluirDescartadas) {
+    condiciones.push(sql`${estadoEfectivo} <> 'descartada'`);
   }
   const busquedaLimpia = filtro.busqueda?.trim() ?? "";
   if (busquedaLimpia !== "") {
@@ -78,7 +81,7 @@ function construirCondiciones(
   return and(...condiciones);
 }
 
-// Ofertas no desaparecidas, por puntuacion descendente (nulas al final) y luego id descendente.
+// Ofertas no desaparecidas (sin descartadas por defecto), por puntuacion descendente (nulas al final) y luego id descendente.
 export async function listarOfertas(
   db: Db,
   filtro: FiltroListaOfertas = {},
@@ -108,7 +111,7 @@ export async function listarOfertas(
 // Total de ofertas visibles que coinciden con el filtro y busqueda actuales.
 export async function contarOfertas(
   db: Db,
-  filtro: Pick<FiltroListaOfertas, "estado" | "busqueda"> = {},
+  filtro: Pick<FiltroListaOfertas, "estado" | "incluirDescartadas" | "busqueda"> = {},
 ): Promise<number> {
   const [fila] = await db
     .select({ total: count() })
