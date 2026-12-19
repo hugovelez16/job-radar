@@ -104,6 +104,12 @@
   outline-offset: 2px;
 }
 
+.enlaceActivo {
+  background-color: var(--muted);
+  border-color: var(--border);
+  font-weight: 600;
+}
+
 .enlaceExportar {
   border-color: var(--border);
   background-color: var(--background);
