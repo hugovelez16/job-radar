@@ -1091,6 +1091,99 @@ describe("ejecutarPasada", () => {
       });
     });
 
+    describe("resumen de la oferta", () => {
+      function repoConId101(): Partial<RepositorioPasada> {
+        return { guardarOferta: vi.fn(async () => ({ id: 101, creada: true })) };
+      }
+
+      it("pasa el resumen del resultado a guardarPuntuacion", async () => {
+        const resumen = "Backend en Node.js para una fintech. Remoto desde Espana.";
+        const puntuarLote = loteSimulado(() => ({ ...puntuada(70), resumen }));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({ resumen, puntuacion: 70 }),
+        );
+      });
+
+      it("con resumen null guarda resumen null sin marcar la oferta como rechazada", async () => {
+        const puntuarLote = loteSimulado(() => ({ ...puntuada(70), resumen: null }));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({ resumen: null, motivo: "encaje con backend" }),
+        );
+      });
+
+      it("con avisoResumen registra un [WARNING] que empieza por el id, guarda la oferta y no falla la pasada", async () => {
+        const aviso = "resumen ausente o invalido";
+        const puntuarLote = loteSimulado(() => ({
+          ...puntuada(70),
+          resumen: null,
+          avisoResumen: aviso,
+        }));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado, log } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(log.warn).toHaveBeenCalledWith(
+          expect.stringMatching(/^\[WARNING\] Oferta 101 sin resumen valido/),
+        );
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({ resumen: null, motivo: "encaje con backend" }),
+        );
+        expect(resumen).toMatchObject({
+          resultado: "ok",
+          ofertasPuntuadas: 1,
+          ofertasSinPuntuar: 0,
+        });
+        expect(resumen.errores).toEqual([]);
+      });
+
+      it("sin avisoResumen no registra el aviso de resumen", async () => {
+        const puntuarLote = loteSimulado(() => ({ ...puntuada(70), resumen: "Resumen valido." }));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, log } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        const avisos = vi.mocked(log.warn).mock.calls.filter(([mensaje]) =>
+          mensaje.includes("sin resumen valido"),
+        );
+        expect(avisos).toEqual([]);
+      });
+    });
+
     describe("reintento de pendientes", () => {
       // Oferta de una pasada anterior, sin puntuacion, tal como la devuelve el repositorio.
       function pendiente(

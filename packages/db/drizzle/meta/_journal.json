@@ -29,6 +29,13 @@
       "when": 1797688341128,
       "tag": "0003_rechazada_por_agente",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797689704331,
+      "tag": "0004_resumen_oferta",
+      "breakpoints": true
     }
   ]
 }

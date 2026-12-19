@@ -30,11 +30,21 @@ export interface FilaListaOfertas {
   puntuacion: number | null;
   estado: EstadoListaOferta;
   modalidad: ModalidadOferta;
+  // Resumen de la puntuacion mas reciente; null si no hay puntuacion o no tiene resumen.
+  resumen: string | null;
 }
 
 // Puntuacion mas reciente de la oferta, o null si no tiene.
 const puntuacionReciente = sql<number | null>`(
   select p.puntuacion from puntuaciones p
+  where p.oferta_id = ${ofertas.id}
+  order by p.creada_en desc, p.id desc
+  limit 1
+)`;
+
+// Resumen de la puntuacion mas reciente de la oferta, o null si no tiene.
+const resumenReciente = sql<string | null>`(
+  select p.resumen from puntuaciones p
   where p.oferta_id = ${ofertas.id}
   order by p.creada_en desc, p.id desc
   limit 1
@@ -106,6 +116,7 @@ export async function listarOfertas(
       ubicacion: ofertas.ubicacion,
       sueldo: ofertas.sueldo,
       puntuacion: puntuacionReciente,
+      resumen: resumenReciente,
       estado: estadoEfectivo,
       // Solo para calcular la modalidad; no se devuelve.
       texto: ofertas.texto,

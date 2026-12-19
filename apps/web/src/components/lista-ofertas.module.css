@@ -210,6 +210,19 @@
   color: var(--foreground);
 }
 
+/* Resumen secundario bajo el titulo; se limita a dos lineas en todas las vistas. */
+.resumen {
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
 .enlaceOferta {
   color: var(--link);
   font-weight: 600;

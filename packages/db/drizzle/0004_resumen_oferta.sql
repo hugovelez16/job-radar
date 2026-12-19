@@ -1,0 +1,1 @@
+ALTER TABLE "puntuaciones" ADD COLUMN "resumen" text;

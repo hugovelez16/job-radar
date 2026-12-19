@@ -9,6 +9,8 @@ export interface NuevaPuntuacionOferta {
   modelo: string | null;
   // Opcional: las puntuaciones sin baremo (o anteriores) se guardan con desglose null.
   desglose?: DesglosePuntuacion | null;
+  // Opcional: resumen de la oferta redactado por el agente. Sin valor se guarda null.
+  resumen?: string | null;
   // Opcional: el agente descarta la oferta. Solo cambia el estado si la puntuacion se inserta
   // y la oferta esta en 'nueva' o sin fila de estado; un estado asignado por el usuario se respeta.
   rechazada?: boolean;
@@ -35,12 +37,14 @@ export async function guardarPuntuacion(
     entrada.desglose === null || entrada.desglose === undefined
       ? null
       : JSON.stringify(entrada.desglose);
+  const resumen = entrada.resumen ?? null;
 
   return db.transaction(async (tx) => {
     const resultado = await tx.execute<{ id: number }>(sql`
-      INSERT INTO puntuaciones (oferta_id, puntuacion, motivo, modelo, desglose)
+      INSERT INTO puntuaciones (oferta_id, puntuacion, motivo, modelo, desglose, resumen)
       SELECT ${entrada.ofertaId}::integer, ${entrada.puntuacion}::integer,
-             ${entrada.motivo}::text, ${entrada.modelo}::text, ${desglose}::jsonb
+             ${entrada.motivo}::text, ${entrada.modelo}::text, ${desglose}::jsonb,
+             ${resumen}::text
       WHERE NOT EXISTS (
         SELECT 1 FROM puntuaciones WHERE oferta_id = ${entrada.ofertaId}::integer
       )

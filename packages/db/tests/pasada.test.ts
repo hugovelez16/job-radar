@@ -217,6 +217,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       expect(filas[0]?.desglose).toEqual(desglose);
     });
 
+    it("guarda el resumen recibido en la puntuacion de la oferta", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      const resumen = "Backend en Node.js para plataforma de pagos. Remoto desde Espana.";
+
+      await repo.guardarPuntuacion(id, {
+        puntuacion: 65,
+        motivo: "Con resumen",
+        modelo: "sonnet",
+        resumen,
+      });
+
+      const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+      expect(filas[0]?.resumen).toBe(resumen);
+    });
+
+    it("sin resumen deja la columna resumen a null", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await repo.guardarPuntuacion(id, { puntuacion: 65, motivo: "Sin resumen", modelo: "sonnet" });
+
+      const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+      expect(filas[0]?.resumen).toBeNull();
+    });
+
     it("una segunda puntuacion para la misma oferta devuelve creada=false y no duplica la fila", async () => {
       const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
       await repo.guardarPuntuacion(id, { puntuacion: 65, motivo: "Primera", modelo: "sonnet" });

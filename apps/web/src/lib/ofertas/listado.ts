@@ -160,3 +160,27 @@ export function etiquetaFiltroEstado(estado: FiltroEstadoOfertas): string {
   }
   return ETIQUETAS_ESTADO[estado];
 }
+
+const SUFIJO_RESUMEN = "...";
+
+// Colapsa los espacios y recorta el resumen. Si no cabe en el maximo, corta en el ultimo espacio
+// de la segunda mitad del limite (o corta duro) y anade "...". Se cuenta por caracteres, no por
+// unidades de codigo, para no partir pares sustitutos.
+export function acortarResumen(resumen: string | null, maximo = 140): string | null {
+  if (resumen === null) {
+    return null;
+  }
+  const texto = resumen.replace(/\s+/g, " ").trim();
+  if (texto === "") {
+    return null;
+  }
+  const caracteres = Array.from(texto);
+  if (caracteres.length <= maximo) {
+    return texto;
+  }
+  const limite = Math.max(0, maximo - SUFIJO_RESUMEN.length);
+  const candidatos = caracteres.slice(0, limite);
+  const ultimoEspacio = candidatos.lastIndexOf(" ");
+  const corte = ultimoEspacio >= limite / 2 ? ultimoEspacio : limite;
+  return `${candidatos.slice(0, corte).join("")}${SUFIJO_RESUMEN}`;
+}

@@ -8,6 +8,7 @@ import {
   ESQUEMA_SALIDA_JSON,
   construirPromptOferta,
   construirPromptSistema,
+  extraerResumen,
   extraerVeredicto,
   salidaPuntuacionSchema,
   type Veredicto,
@@ -31,6 +32,10 @@ export type ResultadoPuntuacion =
       motivoVeredicto: string | null;
       // Solo presente si el veredicto no era valido y se trato como aceptar.
       avisoVeredicto?: string;
+      // Resumen de la oferta en espanol, o null si el modelo no dio uno valido.
+      resumen: string | null;
+      // Solo presente si el resumen no era valido; la oferta se guarda sin resumen.
+      avisoResumen?: string;
     }
   | { estado: "sin_puntuar"; razon: RazonSinPuntuar; detalle: string };
 
@@ -276,15 +281,15 @@ function sinPuntuar(razon: RazonSinPuntuar, detalle: string): ResultadoPuntuacio
   return { estado: "sin_puntuar", razon, detalle: limitarDetalle(detalle) };
 }
 
-// Quita el veredicto del objeto estructurado: el esquema de baremo no lo conoce.
-function sinVeredicto(salida: unknown): unknown {
+// Quita el veredicto y el resumen del objeto estructurado: el esquema de baremo no los conoce.
+const CLAVES_AUXILIARES = ["veredicto", "motivo_veredicto", "resumen"];
+
+function sinCamposAuxiliares(salida: unknown): unknown {
   if (typeof salida !== "object" || salida === null || Array.isArray(salida)) {
     return salida;
   }
   return Object.fromEntries(
-    Object.entries(salida).filter(
-      ([clave]) => clave !== "veredicto" && clave !== "motivo_veredicto",
-    ),
+    Object.entries(salida).filter(([clave]) => !CLAVES_AUXILIARES.includes(clave)),
   );
 }
 
@@ -342,13 +347,15 @@ export async function puntuarOferta(
     return sinPuntuar("error_api", redactar(motivo));
   }
 
-  const validado = salidaPuntuacionSchema.safeParse(sinVeredicto(campos.structured_output));
+  const validado = salidaPuntuacionSchema.safeParse(sinCamposAuxiliares(campos.structured_output));
   if (!validado.success) {
     return sinPuntuar("salida_invalida", "La salida estructurada no cumple el esquema");
   }
 
   // Un veredicto ausente o invalido no invalida la salida: se trata como aceptar.
   const veredicto = extraerVeredicto(campos.structured_output);
+  // Un resumen ausente o invalido tampoco invalida la salida: se guarda sin resumen.
+  const resumen = extraerResumen(campos.structured_output);
 
   const { motivos, ...juicio } = validado.data;
   let calculo: ResultadoBaremo;
@@ -367,6 +374,8 @@ export async function puntuarOferta(
     veredicto: veredicto.veredicto,
     motivoVeredicto: veredicto.motivo,
     ...(veredicto.aviso !== undefined ? { avisoVeredicto: veredicto.aviso } : {}),
+    resumen: resumen.resumen,
+    ...(resumen.aviso !== undefined ? { avisoResumen: resumen.aviso } : {}),
   };
 }
 

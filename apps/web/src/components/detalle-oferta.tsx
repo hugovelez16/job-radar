@@ -264,6 +264,15 @@ export function DetalleOferta({ oferta, error }: Props) {
       </header>
 
       <div className={styles.cuerpo}>
+        {oferta.resumen ? (
+          <section className={styles.tarjeta} aria-labelledby="resumen-titulo">
+            <h2 id="resumen-titulo" className={styles.subtitulo}>
+              Resumen
+            </h2>
+            <p className={styles.resumen}>{oferta.resumen}</p>
+          </section>
+        ) : null}
+
         <section className={styles.tarjeta} aria-labelledby="descripcion-titulo">
           <h2 id="descripcion-titulo" className={styles.subtitulo}>
             Descripcion
