@@ -1,7 +1,28 @@
-import type { DetalleOferta as DatosDetalleOferta } from "@job-radar/db";
+import type {
+  DesglosePuntuacion,
+  DetalleOferta as DatosDetalleOferta,
+} from "@job-radar/db";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DetalleOferta } from "./detalle-oferta";
+
+// Desglose de ejemplo: los pesos suman 100 y el total cuadra con puntos menos penalizaciones.
+const DESGLOSE_PRUEBA: DesglosePuntuacion = {
+  version: 1,
+  prioridad: "sueldo",
+  variables: [
+    { variable: "puesto", peso: 25, factor: 0.53, puntos: 13.25, detalle: "aceptable" },
+    { variable: "aprendizaje", peso: 15, factor: 1, puntos: 15, detalle: "alto" },
+    { variable: "ubicacion", peso: 20, factor: 1, puntos: 20, detalle: "granada" },
+    { variable: "ambitos", peso: 5, factor: 0, puntos: 0, detalle: "ninguno" },
+    { variable: "sueldo", peso: 15, factor: 0.5, puntos: 7.5, detalle: "medio 42500 EUR" },
+    { variable: "tipo_empresa", peso: 10, factor: 1, puntos: 10, detalle: "preferida" },
+    { variable: "contrato", peso: 5, factor: 0.5, puntos: 2.5, detalle: "temporal" },
+    { variable: "experiencia", peso: 5, factor: 1, puntos: 5, detalle: "no indica" },
+  ],
+  penalizaciones: [{ variable: "huso_no_compatible", puntos: 20, detalle: "no_compatible" }],
+  total: 53,
+};
 
 function ofertaDePrueba(
   sobrescribe: Partial<DatosDetalleOferta> = {},
@@ -22,8 +43,14 @@ function ofertaDePrueba(
     puntuacion: 72,
     motivo: "Encaja con el perfil",
     modelo: null,
+    desglose: null,
     ...sobrescribe,
   };
+}
+
+// Devuelve las filas <tr> del HTML que contienen el texto indicado.
+function filasCon(html: string, texto: string): string[] {
+  return (html.match(/<tr\b[\s\S]*?<\/tr>/g) ?? []).filter((fila) => fila.includes(texto));
 }
 
 function render(props: { oferta: DatosDetalleOferta; error?: string }): string {
@@ -165,5 +192,88 @@ describe("DetalleOferta", () => {
 
     const formInteresa = formularios.find((f) => f.includes('value="interesa"'));
     expect(formInteresa).toContain('aria-pressed="true"');
+  });
+});
+
+describe("DetalleOferta - desglose de la puntuacion", () => {
+  it("con desglose muestra el encabezado 'Desglose de la puntuacion'", () => {
+    const html = render({ oferta: ofertaDePrueba({ desglose: DESGLOSE_PRUEBA }) });
+
+    expect(html).toMatch(/<h2\b[^>]*>Desglose de la puntuacion<\/h2>/);
+  });
+
+  it("pinta una fila por variable con su etiqueta legible", () => {
+    const html = render({ oferta: ofertaDePrueba({ desglose: DESGLOSE_PRUEBA }) });
+
+    for (const etiqueta of [
+      "Puesto",
+      "Aprendizaje",
+      "Ubicacion",
+      "Ambitos",
+      "Sueldo",
+      "Tipo de empresa",
+      "Contrato",
+      "Experiencia",
+    ]) {
+      expect(filasCon(html, etiqueta), etiqueta).toHaveLength(1);
+    }
+    expect(html).not.toContain(">tipo_empresa<");
+  });
+
+  it("muestra el factor como porcentaje entero", () => {
+    const html = render({ oferta: ofertaDePrueba({ desglose: DESGLOSE_PRUEBA }) });
+
+    const filaPuesto = filasCon(html, "Puesto");
+    expect(filaPuesto[0]).toContain("53 %");
+    const filaSueldo = filasCon(html, "Sueldo");
+    expect(filaSueldo[0]).toContain("50 %");
+  });
+
+  it("pinta la penalizacion 'Huso no compatible' con -20", () => {
+    const html = render({ oferta: ofertaDePrueba({ desglose: DESGLOSE_PRUEBA }) });
+
+    const filas = filasCon(html, "Huso no compatible");
+    expect(filas).toHaveLength(1);
+    expect(filas[0]).toContain("-20");
+    expect(html).not.toContain("--20");
+  });
+
+  it("pinta una fila Total con el total del desglose", () => {
+    const html = render({ oferta: ofertaDePrueba({ desglose: DESGLOSE_PRUEBA }) });
+
+    const filas = filasCon(html, "Total");
+    expect(filas).toHaveLength(1);
+    expect(filas[0]).toContain(">53<");
+  });
+
+  it("muestra la clave tal cual cuando la penalizacion no tiene etiqueta conocida", () => {
+    const html = render({
+      oferta: ofertaDePrueba({
+        desglose: {
+          ...DESGLOSE_PRUEBA,
+          penalizaciones: [{ variable: "otra_penalizacion", puntos: 5, detalle: "x" }],
+        },
+      }),
+    });
+
+    expect(filasCon(html, "otra_penalizacion")).toHaveLength(1);
+  });
+
+  it("con desglose null no muestra la seccion y sigue mostrando el motivo", () => {
+    const html = render({ oferta: ofertaDePrueba({ desglose: null }) });
+
+    expect(html).not.toContain("Desglose de la puntuacion");
+    expect(filasCon(html, "Total")).toHaveLength(0);
+    expect(html).toContain("Encaja con el perfil");
+  });
+
+  it("no muestra la seccion si las variables del desglose no son una lista", () => {
+    const html = render({
+      oferta: ofertaDePrueba({
+        desglose: { ...DESGLOSE_PRUEBA, variables: null } as unknown as DesglosePuntuacion,
+      }),
+    });
+
+    expect(html).not.toContain("Desglose de la puntuacion");
   });
 });

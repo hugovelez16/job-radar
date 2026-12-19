@@ -41,6 +41,28 @@ function contarEtiquetasCualquiera(texto: string): number {
   return texto.match(/<\s*\/?\s*oferta_no_confiable\s*>/gi)?.length ?? 0;
 }
 
+// Valores cerrados de cada campo del juicio del modelo (docs/producto/baremo-de-puntuacion.md).
+const CAMPOS_JUICIO: Record<string, readonly string[]> = {
+  puesto: ["prioritario", "aceptable", "baja_prioridad", "fuera"],
+  aprendizaje: ["alto", "medio", "bajo"],
+  tipo_empresa: ["preferida", "posible", "otra", "desconocida"],
+  contrato: ["indefinido", "temporal_con_opcion_a_indefinido", "temporal", "freelance", "desconocido"],
+  idioma: ["compatible", "no_compatible", "desconocido"],
+  region_contratacion: ["compatible", "no_compatible", "desconocida"],
+  huso_horario: ["compatible", "no_compatible", "desconocido"],
+};
+
+const JUICIO_VALIDO = {
+  puesto: "prioritario",
+  aprendizaje: "alto",
+  tipo_empresa: "preferida",
+  contrato: "indefinido",
+  idioma: "compatible",
+  region_contratacion: "compatible",
+  huso_horario: "compatible",
+  motivos: ["Puesto DevOps", "Remoto en Espana"],
+};
+
 describe("construirPromptSistema", () => {
   const sistema = construirPromptSistema(perfilReal);
 
@@ -55,6 +77,46 @@ describe("construirPromptSistema", () => {
 
   it("incluye datos del perfil", () => {
     expect(sistema).toContain("DevOps");
+  });
+
+  it("incluye el perfil serializado en YAML con la prioridad elegida", () => {
+    expect(sistema).toContain("prioridad_principal: aprender");
+  });
+
+  it("ya no pide un entero de 0 a 100", () => {
+    expect(sistema).not.toMatch(/entero de 0 a 100/);
+  });
+
+  it("pide de 1 a 5 motivos breves", () => {
+    expect(sistema).toContain("1 a 5");
+  });
+
+  it.each(Object.keys(CAMPOS_JUICIO))("menciona el campo %s del juicio", (campo) => {
+    expect(sistema).toContain(campo);
+  });
+});
+
+describe("construirPromptSistema, datos del perfil que no se envian", () => {
+  const sistema = construirPromptSistema(perfilReal);
+
+  it("no incluye baremo, zonas, europa_explicita ni sufijos_estado_fuera_de_europa", () => {
+    expect(sistema).not.toContain("europa_explicita");
+    expect(sistema).not.toContain("zonas:");
+    expect(sistema).not.toContain("baremo:");
+    expect(sistema).not.toContain("sufijos_estado");
+  });
+
+  it("sigue incluyendo prioridad_principal y puestos", () => {
+    expect(sistema).toContain("prioridad_principal");
+    expect(sistema).toContain("puestos");
+  });
+
+  it("no modifica el perfil recibido", () => {
+    const copia = structuredClone(perfilReal);
+
+    construirPromptSistema(perfilReal);
+
+    expect(perfilReal).toEqual(copia);
   });
 });
 
@@ -157,31 +219,75 @@ describe("construirPromptOferta", () => {
   });
 });
 
-describe("ESQUEMA_SALIDA_JSON y salidaPuntuacionSchema", () => {
-  const salidaValida = { puntuacion: 82, motivos: ["Puesto DevOps"] };
+describe("ESQUEMA_SALIDA_JSON", () => {
+  const propiedades = ESQUEMA_SALIDA_JSON.properties as Record<
+    string,
+    { type?: string; enum?: unknown[]; minItems?: number; maxItems?: number }
+  >;
 
-  it("acepta una salida valida", () => {
-    expect(salidaPuntuacionSchema.safeParse(salidaValida).success).toBe(true);
+  it("es un objeto sin propiedades extra que exige las siete claves de juicio y los motivos", () => {
+    expect(ESQUEMA_SALIDA_JSON).toMatchObject({
+      type: "object",
+      additionalProperties: false,
+    });
+    expect([...(ESQUEMA_SALIDA_JSON.required as string[])].sort()).toEqual(
+      [...Object.keys(CAMPOS_JUICIO), "motivos"].sort(),
+    );
+  });
+
+  it("no incluye la antigua puntuacion numerica", () => {
+    expect(Object.keys(propiedades)).not.toContain("puntuacion");
+  });
+
+  it.each(Object.entries(CAMPOS_JUICIO))(
+    "el campo %s es un string con enum de valores cerrados",
+    (campo, valores) => {
+      expect(propiedades[campo]).toMatchObject({ type: "string" });
+      expect(propiedades[campo]?.enum).toEqual([...valores]);
+    },
+  );
+
+  it("motivos es un array de 1 a 5 cadenas", () => {
+    expect(propiedades.motivos).toMatchObject({ type: "array", minItems: 1, maxItems: 5 });
+  });
+});
+
+describe("salidaPuntuacionSchema", () => {
+  it("acepta un juicio valido con motivos", () => {
+    expect(salidaPuntuacionSchema.safeParse(JUICIO_VALIDO).success).toBe(true);
+  });
+
+  it.each(Object.entries(CAMPOS_JUICIO))("rechaza un valor fuera de enum en %s", (campo) => {
+    const entrada = { ...JUICIO_VALIDO, [campo]: "valor_inventado" };
+
+    expect(salidaPuntuacionSchema.safeParse(entrada).success).toBe(false);
+  });
+
+  it("rechaza el puesto jefe, que no es un valor del esquema", () => {
+    expect(salidaPuntuacionSchema.safeParse({ ...JUICIO_VALIDO, puesto: "jefe" }).success).toBe(false);
   });
 
   it.each([
-    ["puntuacion 150", { ...salidaValida, puntuacion: 150 }],
-    ["puntuacion -1", { ...salidaValida, puntuacion: -1 }],
-    ["puntuacion decimal", { ...salidaValida, puntuacion: 50.5 }],
-    ["motivos vacios", { ...salidaValida, motivos: [] }],
-    [
-      "campo extra",
-      { ...salidaValida, modelo: "sonnet" as const },
-    ],
+    ["clave extra modelo", { ...JUICIO_VALIDO, modelo: "sonnet" }],
+    ["la antigua puntuacion numerica", { ...JUICIO_VALIDO, puntuacion: 82 }],
   ])("rechaza %s", (_nombre, entrada) => {
     expect(salidaPuntuacionSchema.safeParse(entrada).success).toBe(false);
   });
 
-  it("el JSON Schema exige los mismos campos y no admite propiedades extra", () => {
-    expect(ESQUEMA_SALIDA_JSON).toMatchObject({
-      type: "object",
-      additionalProperties: false,
-      required: ["puntuacion", "motivos"],
-    });
+  it.each(Object.keys(CAMPOS_JUICIO))("rechaza la ausencia del campo %s", (campo) => {
+    const entrada: Record<string, unknown> = { ...JUICIO_VALIDO };
+    delete entrada[campo];
+
+    expect(salidaPuntuacionSchema.safeParse(entrada).success).toBe(false);
+  });
+
+  it("rechaza motivos vacios", () => {
+    expect(salidaPuntuacionSchema.safeParse({ ...JUICIO_VALIDO, motivos: [] }).success).toBe(false);
+  });
+
+  it("rechaza mas de 5 motivos", () => {
+    const motivos = ["a", "b", "c", "d", "e", "f"];
+
+    expect(salidaPuntuacionSchema.safeParse({ ...JUICIO_VALIDO, motivos }).success).toBe(false);
   });
 });

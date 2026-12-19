@@ -39,6 +39,30 @@ export interface ErrorEjecucion {
   mensaje: string;
 }
 
+// Desglose de una puntuacion: cada variable del baremo con su peso, factor y puntos,
+// y las penalizaciones aplicadas. Se guarda en puntuaciones.desglose (jsonb).
+export interface VariableDesglose {
+  variable: string;
+  peso: number;
+  factor: number;
+  puntos: number;
+  detalle: string;
+}
+
+export interface PenalizacionDesglose {
+  variable: string;
+  puntos: number;
+  detalle: string;
+}
+
+export interface DesglosePuntuacion {
+  version: 1;
+  prioridad: string;
+  variables: VariableDesglose[];
+  penalizaciones: PenalizacionDesglose[];
+  total: number;
+}
+
 export const empresas = pgTable(
   "empresas",
   {
@@ -88,6 +112,7 @@ export const puntuaciones = pgTable(
     puntuacion: integer("puntuacion").notNull(),
     motivo: text("motivo").notNull(),
     modelo: text("modelo"),
+    desglose: jsonb("desglose").$type<DesglosePuntuacion>(),
     creadaEn: timestamp("creada_en", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

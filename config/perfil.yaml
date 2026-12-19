@@ -17,11 +17,100 @@ candidato:
   idioma_trabajo: preferiblemente espanol; ingles diario aceptable
 
 ubicacion:
+  # Niveles de ubicacion que pasan el filtro duro (docs/producto/baremo-de-puntuacion.md).
+  # Valores posibles: granada, andalucia, espana, europa, remoto_espana, remoto_europa,
+  # remoto_global. Presencial o hibrido fuera de Europa y remoto limitado a una region
+  # fuera de Europa se descartan siempre; una ubicacion no reconocida pasa con aviso.
   aceptadas:
-    - granada_presencial_o_hibrido
+    - granada
+    - andalucia
+    - espana
+    - europa
     - remoto_espana
-    - remoto_fuera_de_espana
+    - remoto_europa
+    - remoto_global
   fuera_de_granada: solo si no es gran ciudad; con mudanza solo si el sueldo lo compensa
+  # Palabras que identifican cada zona en el campo de ubicacion de la oferta. Se comparan
+  # sin tildes, en minusculas y como palabra completa. Si una parte nombra fuera_de_europa
+  # (o termina en un sufijo de estado de EE. UU.), gana fuera_de_europa salvo que la misma
+  # parte nombre tambien un termino de europa_explicita: asi "Cordoba, Argentina" o
+  # "Cambridge, MA" no cuentan como Espana o Europa. Si no, gana la zona mas concreta
+  # (granada, andalucia, espana, europa, en ese orden).
+  # Europa = Europa geografica, incluidos Reino Unido y Suiza (supuesto de la issue #111).
+  europa_explicita:
+    [europe, europa, emea, eu, european union, union europea, cet, cest, espana, spain]
+  # Ultimo tramo tras una coma ("Raleigh, NC"). Sin DE (Delaware), que choca con Alemania.
+  sufijos_estado_fuera_de_europa:
+    [al, ak, az, ar, ca, co, ct, fl, ga, hi, id, il, in, ia, ks, ky, la, me, md, ma, mi,
+     mn, ms, mo, mt, ne, nv, nh, nj, nm, ny, nc, nd, oh, ok, or, pa, ri, sc, sd, tn, tx,
+     ut, vt, va, wa, wv, wi, wy, dc, on, bc, qc, ab]
+  zonas:
+    granada: [granada]
+    andalucia:
+      [andalucia, andalusia, sevilla, seville, malaga, cordoba, almeria, jaen, huelva, cadiz,
+       jerez, marbella, motril, algeciras]
+    espana:
+      [espana, spain, madrid, barcelona, valencia, bilbao, zaragoza, alicante, murcia,
+       valladolid, vigo, gijon, oviedo, santander, pamplona, san sebastian, donostia,
+       vitoria, a coruna, la coruna, palma, las palmas, tenerife, salamanca, burgos,
+       leon, cantabria, cataluna, catalonia, galicia, asturias, pais vasco, basque country,
+       navarra, aragon, castilla, extremadura, canarias, baleares]
+    europa:
+      [europe, europa, emea, eu, european union, union europea, cet, cest,
+       portugal, lisboa, lisbon, porto, oporto, braga,
+       francia, france, paris, lyon, toulouse, marseille, nantes, bordeaux, lille,
+       alemania, germany, deutschland, berlin, munich, munchen, hamburg, frankfurt,
+       cologne, koln, stuttgart, dusseldorf,
+       italia, italy, milan, milano, rome, roma, turin, torino, bologna, florence,
+       reino unido, united kingdom, uk, great britain, england, scotland, wales,
+       northern ireland, london, londres, manchester, edinburgh, glasgow, bristol,
+       cambridge, oxford, birmingham, leeds, belfast,
+       irlanda, ireland, dublin, cork,
+       paises bajos, netherlands, holanda, holland, amsterdam, rotterdam, utrecht,
+       eindhoven, the hague,
+       belgica, belgium, brussels, bruselas, antwerp, ghent,
+       luxemburgo, luxembourg,
+       suiza, switzerland, zurich, geneva, ginebra, basel, lausanne, bern,
+       austria, vienna, viena, graz,
+       dinamarca, denmark, copenhagen, copenhague, aarhus,
+       suecia, sweden, stockholm, estocolmo, gothenburg, malmo,
+       noruega, norway, oslo, bergen,
+       finlandia, finland, helsinki, espoo, tampere,
+       islandia, iceland, reykjavik,
+       polonia, poland, warsaw, varsovia, krakow, cracovia, wroclaw, gdansk, poznan,
+       chequia, republica checa, czech republic, czechia, prague, praga, brno,
+       eslovaquia, slovakia, bratislava,
+       hungria, hungary, budapest,
+       rumania, romania, bucharest, bucarest, cluj, cluj-napoca, iasi,
+       bulgaria, sofia,
+       grecia, greece, athens, atenas, thessaloniki,
+       croacia, croatia, zagreb,
+       eslovenia, slovenia, ljubljana,
+       serbia, belgrade, belgrado,
+       bosnia, montenegro, albania, tirana, macedonia del norte, north macedonia, kosovo,
+       estonia, tallinn, letonia, latvia, riga, lituania, lithuania, vilnius,
+       malta, chipre, cyprus, andorra, monaco, liechtenstein, san marino,
+       ucrania, ukraine, kyiv, kiev, lviv, moldavia, moldova]
+    fuera_de_europa:
+      [united states, usa, us, u.s., u.s.a., estados unidos, eeuu, ee. uu., america,
+       americas, north america, norteamerica, canada, toronto, vancouver, montreal,
+       new york, nyc, san francisco, bay area, seattle, austin, boston, chicago,
+       los angeles, denver, atlanta, miami, dallas, houston, washington, portland,
+       san diego, san jose, philadelphia, phoenix, salt lake city,
+       latam, latin america, latinoamerica, south america, sudamerica, mexico,
+       ciudad de mexico, mexico city, brazil, brasil, sao paulo, argentina,
+       buenos aires, colombia, bogota, medellin, chile, santiago de chile, peru, lima,
+       uruguay, montevideo, costa rica, venezuela, caracas, ecuador, quito, bolivia,
+       paraguay, guatemala, panama, cuba, puerto rico, dominican republic,
+       republica dominicana, el salvador, honduras, nicaragua,
+       california, texas, florida, massachusetts, illinois, georgia, colorado, virginia,
+       north carolina, ontario, quebec, british columbia, alberta,
+       apac, asia, asia pacific, india, bangalore, bengaluru, hyderabad, pune, mumbai,
+       delhi, chennai, singapore, singapur, japan, japon, tokyo, china, beijing,
+       shanghai, hong kong, taiwan, korea, seoul, philippines, manila, vietnam,
+       indonesia, malaysia, thailand, australia, sydney, melbourne, new zealand,
+       auckland, israel, tel aviv, dubai, uae, united arab emirates, saudi arabia,
+       qatar, turkey, turquia, istanbul, egypt, south africa, nigeria, kenya]
   contratacion_remoto_extranjero:
     - contrato_laboral_en_espana
     - autonomo_facturando
@@ -54,9 +143,15 @@ puestos:
   baja_prioridad:
     - Soporte tecnico N2 / N3 de infraestructura
 
+# Cada ambito suma en el baremo si alguna de sus palabras clave aparece en el titulo o
+# el texto de la oferta (sin tildes, minusculas, palabra completa).
 ambitos_que_suben_puntuacion:
-  - AWS y cloud
-  - Redes y ciberseguridad
+  - nombre: AWS y cloud
+    palabras_clave: [aws, amazon web services, azure, gcp, google cloud, cloud]
+  - nombre: Redes y ciberseguridad
+    palabras_clave:
+      [redes, networking, network, firewall, firewalls, vpn, ciberseguridad,
+       cybersecurity, seguridad, security]
 ambitos_neutros:
   - Terraform
   - Kubernetes
@@ -77,6 +172,102 @@ experiencia_pedida:
 tipos_de_empresa:
   preferidas: [consultora_o_servicios_it, banca_seguros_tech_corporativa, proveedor_cloud_msp_integrador_redes]
   posibles: [startup]   # menos estabilidad, se valora
+
+# Baremo de puntuacion (analisis y ejemplos en docs/producto/baremo-de-puntuacion.md).
+# Puntuacion = suma de peso * factor de cada variable, menos penalizaciones, entre 0 y 100.
+# El codigo calcula ubicacion, sueldo, experiencia y ambitos; el modelo clasifica puesto,
+# aprendizaje, tipo_empresa, contrato, idioma, region de contratacion y huso horario.
+# Se valida al arrancar el worker: si algo no cuadra, no arranca.
+baremo:
+  # Un juego de pesos por prioridad_principal; se usa el de la prioridad elegida.
+  # Cada juego tiene las ocho variables, enteros de 0 a 100 que suman 100.
+  pesos:
+    aprender:
+      puesto: 25
+      aprendizaje: 20
+      ubicacion: 20
+      ambitos: 10
+      sueldo: 10
+      tipo_empresa: 5
+      contrato: 5
+      experiencia: 5
+    sueldo:
+      puesto: 20
+      aprendizaje: 5
+      ubicacion: 20
+      ambitos: 10
+      sueldo: 30
+      tipo_empresa: 5
+      contrato: 5
+      experiencia: 5
+    estabilidad:
+      puesto: 20
+      aprendizaje: 5
+      ubicacion: 20
+      ambitos: 5
+      sueldo: 15
+      tipo_empresa: 15
+      contrato: 15
+      experiencia: 5
+    flexibilidad:
+      puesto: 20
+      aprendizaje: 10
+      ubicacion: 35
+      ambitos: 10
+      sueldo: 10
+      tipo_empresa: 5
+      contrato: 5
+      experiencia: 5
+  # Factores de 0 a 1 de cada valor. 1 = encaje pleno, 0 = no aporta.
+  factores:
+    ubicacion:
+      granada: 1
+      remoto_espana: 1
+      remoto_europa: 0.85
+      andalucia: 0.7
+      remoto_global: 0.6
+      espana: 0.5
+      europa: 0.35
+      desconocida: 0.4
+    puesto:
+      prioritario: 1
+      aceptable: 0.6
+      baja_prioridad: 0.25
+      fuera: 0
+    aprendizaje:
+      alto: 1
+      medio: 0.5
+      bajo: 0.1
+    tipo_empresa:
+      preferida: 1
+      posible: 0.6
+      otra: 0.3
+      desconocida: 0.5
+    contrato:
+      indefinido: 1
+      temporal_con_opcion_a_indefinido: 0.8
+      temporal: 0.4
+      freelance: 0.3
+      desconocido: 0.6
+    ambitos:
+      ninguno: 0
+      uno: 0.7
+      dos_o_mas: 1
+  sueldo:
+    objetivo: 35000   # bruto anual en EUR con el que el sueldo aporta su peso entero
+    sin_dato: 0.5     # factor si no se publica o no se entiende: no penaliza, resta certeza
+    # Cambio orientativo a EUR para comparar sueldos en otra moneda. Otra moneda = sin dato.
+    tipos_de_cambio:
+      USD: 0.92
+      GBP: 1.17
+      CHF: 1.05
+  experiencia:
+    resta_por_ano: 0.25   # factor = 1 - resta_por_ano * (anos pedidos - aviso_sobre_anos)
+  # Puntos que se restan cuando el modelo detecta una incompatibilidad.
+  penalizaciones:
+    idioma_no_compatible: 60
+    region_no_compatible: 60
+    huso_no_compatible: 20
 
 # El worker las crea en `empresas` al arrancar (docs/operaciones/primer-arranque.md).
 # Nombre solo, o objeto con nombre, ats y ats_slug (juntos) y url_empleo opcional.

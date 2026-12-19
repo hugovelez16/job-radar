@@ -1,3 +1,4 @@
+import type { DesglosePuntuacion } from "@job-radar/db";
 import type { Ats, OfertaNormalizada } from "./connectors/types.js";
 import { puntuarLote, type OpcionesPuntuacion, type ResultadoPuntuacion } from "./scoring/claude.js";
 import type { Perfil } from "./scoring/perfil.js";
@@ -38,6 +39,7 @@ export interface PuntuacionAGuardar {
   puntuacion: number;
   motivo: string;
   modelo: string;
+  desglose: DesglosePuntuacion | null;
 }
 
 // Oferta activa sin puntuacion, leida de la base de datos en una pasada anterior.
@@ -331,6 +333,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
             puntuacion: resultado.puntuacion,
             motivo: resultado.motivos.join("; "),
             modelo: resultado.modelo,
+            desglose: resultado.desglose,
           });
           ofertasPuntuadas++;
         } catch (error) {
