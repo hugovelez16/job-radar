@@ -1,9 +1,16 @@
-import { estadoOfertaEnum, type EstadoListaOferta } from "@job-radar/db";
+import {
+  estadoOfertaEnum,
+  type EstadoListaOferta,
+  type FiltroListaOfertas,
+} from "@job-radar/db";
 
 export const ESTADOS_OFERTA = estadoOfertaEnum.enumValues;
+export const ESTADO_FILTRO_TODAS = "todas" as const;
 export const MAX_BUSQUEDA = 120;
 export const UMBRAL_PUNTUACION_ALTA = 80;
 export const UMBRAL_PUNTUACION_MEDIA = 50;
+
+export type FiltroEstadoOfertas = EstadoListaOferta | typeof ESTADO_FILTRO_TODAS;
 
 export interface ParametrosListaRaw {
   estado?: string | string[];
@@ -12,7 +19,7 @@ export interface ParametrosListaRaw {
 }
 
 export interface FiltrosListaOfertas {
-  estado?: EstadoListaOferta;
+  estado?: FiltroEstadoOfertas;
   q: string;
   pagina: number;
 }
@@ -36,8 +43,11 @@ function cadenaSimple(valor: string | string[] | undefined): string | undefined 
   return typeof valor === "string" ? valor : undefined;
 }
 
-function parsearEstado(valor: string | string[] | undefined): EstadoListaOferta | undefined {
+function parsearEstado(valor: string | string[] | undefined): FiltroEstadoOfertas | undefined {
   const texto = cadenaSimple(valor);
+  if (texto === ESTADO_FILTRO_TODAS) {
+    return ESTADO_FILTRO_TODAS;
+  }
   return ESTADOS_OFERTA.find((estado) => estado === texto);
 }
 
@@ -62,8 +72,24 @@ export function parsearFiltrosOfertas(params: ParametrosListaRaw): FiltrosListaO
   };
 }
 
+export function construirFiltroConsultaOfertas(
+  filtros: Pick<FiltrosListaOfertas, "estado" | "q">,
+): Pick<FiltroListaOfertas, "estado" | "incluirDescartadas" | "busqueda"> {
+  const busqueda = filtros.q || undefined;
+  if (filtros.estado === ESTADO_FILTRO_TODAS) {
+    return {
+      incluirDescartadas: true,
+      busqueda,
+    };
+  }
+  return {
+    estado: filtros.estado,
+    busqueda,
+  };
+}
+
 export function construirUrlOfertas(opciones: {
-  estado?: EstadoListaOferta;
+  estado?: FiltroEstadoOfertas;
   q?: string;
   pagina?: number;
 }): string {
@@ -96,5 +122,12 @@ export function clasificarPuntuacion(puntuacion: number | null): ClasificacionPu
 }
 
 export function etiquetaEstado(estado: EstadoListaOferta): string {
+  return ETIQUETAS_ESTADO[estado];
+}
+
+export function etiquetaFiltroEstado(estado: FiltroEstadoOfertas): string {
+  if (estado === ESTADO_FILTRO_TODAS) {
+    return "Todas incluidas descartadas";
+  }
   return ETIQUETAS_ESTADO[estado];
 }
