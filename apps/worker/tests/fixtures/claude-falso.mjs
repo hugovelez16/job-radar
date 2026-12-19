@@ -41,7 +41,13 @@ const resultadoOk = {
   is_error: false,
   result: "",
   structured_output: {
-    puntuacion: 82,
+    puesto: "prioritario",
+    aprendizaje: "alto",
+    tipo_empresa: "preferida",
+    contrato: "indefinido",
+    idioma: "compatible",
+    region_contratacion: "compatible",
+    huso_horario: "compatible",
     motivos: ["Puesto DevOps", "Remoto en Espana"],
   },
 };
@@ -53,7 +59,7 @@ switch (modo) {
   case "fuera_rango":
     responder({
       ...resultadoOk,
-      structured_output: { puntuacion: 150, motivos: ["Fuera de rango"] },
+      structured_output: { ...resultadoOk.structured_output, puesto: "jefe", motivos: ["Fuera de rango"] },
     });
     break;
   case "sin_structured":

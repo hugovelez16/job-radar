@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { parse, stringify } from "yaml";
 import { describe, it, expect } from "vitest";
 import {
   cargarPerfil,
@@ -10,26 +12,28 @@ const RUTA_PERFIL_REAL = fileURLToPath(
   new URL("../../../config/perfil.yaml", import.meta.url),
 );
 
-// Perfil minimo valido. Los casos invalidos se generan sustituyendo fragmentos
-// de este texto, para que cada prueba cambie solo el campo que estudia.
-const PERFIL_BASE = `version: 1
-ubicacion:
-  aceptadas:
-    - granada_presencial_o_hibrido
-sueldo:
-  moneda: EUR
-  minimo_orientativo: 20000
-descartes:
-  - Helpdesk de usuarios como tarea principal
-experiencia_pedida:
-  aviso_sobre_anos: 3
-`;
+type Nodo = Record<string, unknown>;
 
-function sustituir(base: string, buscado: string, reemplazo: string): string {
-  if (!base.includes(buscado)) {
-    throw new Error(`[ERROR] Fragmento no encontrado en la base de prueba: ${buscado}`);
+// Perfil real ya parseado. Cada caso invalido lo clona (structuredClone) y cambia
+// solo el campo que estudia; luego se serializa con stringify y se parsea.
+const PERFIL_REAL_CRUDO = parse(readFileSync(RUTA_PERFIL_REAL, "utf8")) as Nodo;
+
+function nodo(padre: Nodo, clave: string): Nodo {
+  const hijo = padre[clave];
+  if (typeof hijo !== "object" || hijo === null) {
+    throw new Error(`[ERROR] Clave ausente en el perfil de prueba: ${clave}`);
   }
-  return base.replace(buscado, reemplazo);
+  return hijo as Nodo;
+}
+
+function variante(mutar: (perfil: Nodo) => void): string {
+  const copia = structuredClone(PERFIL_REAL_CRUDO);
+  mutar(copia);
+  return stringify(copia);
+}
+
+function juegoDe(perfil: Nodo, prioridad: string): Nodo {
+  return nodo(nodo(nodo(perfil, "baremo"), "pesos"), prioridad);
 }
 
 describe("perfil", () => {
@@ -41,26 +45,30 @@ describe("perfil", () => {
         version: 1,
         sueldo: { moneda: "EUR", minimo_orientativo: 20000 },
         experiencia_pedida: { aviso_sobre_anos: 3 },
+        prioridad_principal: "aprender",
       });
       expect(perfil.ubicacion.aceptadas).toEqual(
         expect.arrayContaining([
-          "granada_presencial_o_hibrido",
+          "granada",
+          "andalucia",
+          "espana",
+          "europa",
           "remoto_espana",
-          "remoto_fuera_de_espana",
+          "remoto_europa",
+          "remoto_global",
         ]),
       );
       expect(perfil.descartes.length).toBeGreaterThan(0);
     });
+
+    it("el perfil real parseado desde texto coincide con cargarPerfil", () => {
+      const desdeTexto = parsearPerfil(stringify(PERFIL_REAL_CRUDO));
+
+      expect(desdeTexto).toEqual(cargarPerfil(RUTA_PERFIL_REAL));
+    });
   });
 
   describe("parsearPerfil", () => {
-    it("acepta el perfil minimo valido de la base de prueba", () => {
-      const perfil = parsearPerfil(PERFIL_BASE);
-
-      expect(perfil.ubicacion.aceptadas).toEqual(["granada_presencial_o_hibrido"]);
-      expect(perfil.descartes).toEqual(["Helpdesk de usuarios como tarea principal"]);
-    });
-
     it("rechaza un YAML que no parsea con PerfilInvalidoError", () => {
       const yamlRoto = "version: 1\nubicacion: [sin cerrar\n";
 
@@ -69,11 +77,9 @@ describe("perfil", () => {
     });
 
     it("rechaza minimo_orientativo como texto e indica la ruta del campo", () => {
-      const yaml = sustituir(
-        PERFIL_BASE,
-        "minimo_orientativo: 20000",
-        "minimo_orientativo: veinte mil",
-      );
+      const yaml = variante((p) => {
+        nodo(p, "sueldo").minimo_orientativo = "veinte mil";
+      });
 
       expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
       expect(() => parsearPerfil(yaml)).toThrow(/^Perfil invalido:/);
@@ -81,11 +87,9 @@ describe("perfil", () => {
     });
 
     it("rechaza un perfil sin el campo descartes", () => {
-      const yaml = sustituir(
-        PERFIL_BASE,
-        "descartes:\n  - Helpdesk de usuarios como tarea principal\n",
-        "",
-      );
+      const yaml = variante((p) => {
+        delete p.descartes;
+      });
 
       expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
       expect(() => parsearPerfil(yaml)).toThrow(/^Perfil invalido:/);
@@ -93,11 +97,9 @@ describe("perfil", () => {
     });
 
     it("rechaza una ubicacion aceptada con valor desconocido", () => {
-      const yaml = sustituir(
-        PERFIL_BASE,
-        "    - granada_presencial_o_hibrido\n",
-        "    - madrid_presencial\n",
-      );
+      const yaml = variante((p) => {
+        nodo(p, "ubicacion").aceptadas = ["granada", "madrid_presencial"];
+      });
 
       expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
       expect(() => parsearPerfil(yaml)).toThrow(/^Perfil invalido:/);
@@ -105,15 +107,155 @@ describe("perfil", () => {
     });
 
     it("rechaza ubicacion.aceptadas vacio", () => {
-      const yaml = sustituir(
-        PERFIL_BASE,
-        "  aceptadas:\n    - granada_presencial_o_hibrido\n",
-        "  aceptadas: []\n",
-      );
+      const yaml = variante((p) => {
+        nodo(p, "ubicacion").aceptadas = [];
+      });
 
       expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
       expect(() => parsearPerfil(yaml)).toThrow(/^Perfil invalido:/);
       expect(() => parsearPerfil(yaml)).toThrow(/ubicacion\.aceptadas/);
+    });
+
+    it("rechaza ubicacion.europa_explicita vacio", () => {
+      const yaml = variante((p) => {
+        nodo(p, "ubicacion").europa_explicita = [];
+      });
+
+      expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+      expect(() => parsearPerfil(yaml)).toThrow(/ubicacion\.europa_explicita/);
+    });
+
+    it("rechaza ubicacion.europa_explicita con una cadena vacia", () => {
+      const yaml = variante((p) => {
+        nodo(p, "ubicacion").europa_explicita = ["europe", ""];
+      });
+
+      expect(() => parsearPerfil(yaml)).toThrow(/ubicacion\.europa_explicita/);
+    });
+
+    it("rechaza un perfil sin ubicacion.europa_explicita", () => {
+      const yaml = variante((p) => {
+        delete nodo(p, "ubicacion").europa_explicita;
+      });
+
+      expect(() => parsearPerfil(yaml)).toThrow(/ubicacion\.europa_explicita/);
+    });
+
+    it("acepta ubicacion.sufijos_estado_fuera_de_europa vacio", () => {
+      const yaml = variante((p) => {
+        nodo(p, "ubicacion").sufijos_estado_fuera_de_europa = [];
+      });
+
+      expect(() => parsearPerfil(yaml)).not.toThrow();
+    });
+
+    it("rechaza ubicacion.sufijos_estado_fuera_de_europa con un valor que no es texto", () => {
+      const yaml = variante((p) => {
+        nodo(p, "ubicacion").sufijos_estado_fuera_de_europa = ["ma", 12];
+      });
+
+      expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+      expect(() => parsearPerfil(yaml)).toThrow(/ubicacion\.sufijos_estado_fuera_de_europa/);
+    });
+
+    it("rechaza el valor antiguo remoto_fuera_de_espana en ubicacion.aceptadas", () => {
+      const yaml = variante((p) => {
+        nodo(p, "ubicacion").aceptadas = ["granada", "remoto_fuera_de_espana"];
+      });
+
+      expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+      expect(() => parsearPerfil(yaml)).toThrow(/ubicacion\.aceptadas/);
+    });
+
+    describe("baremo.pesos", () => {
+      it("rechaza un juego cuyos pesos no suman 100 con un mensaje que dice suman", () => {
+        const yaml = variante((p) => {
+          juegoDe(p, "aprender").puesto = 20;
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/suman/);
+      });
+
+      it("rechaza un peso que no es entero", () => {
+        const yaml = variante((p) => {
+          juegoDe(p, "aprender").puesto = 25.5;
+          juegoDe(p, "aprender").ubicacion = 19.5;
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/baremo\.pesos\.aprender/);
+      });
+
+      it("rechaza un peso mayor que 100", () => {
+        const yaml = variante((p) => {
+          juegoDe(p, "aprender").puesto = 101;
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/baremo\.pesos\.aprender/);
+      });
+
+      it("rechaza un juego al que le falta una de las ocho variables", () => {
+        const yaml = variante((p) => {
+          delete juegoDe(p, "sueldo").contrato;
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/baremo\.pesos\.sueldo/);
+      });
+
+      it("rechaza un perfil sin el juego de la prioridad_principal", () => {
+        const yaml = variante((p) => {
+          delete nodo(nodo(p, "baremo"), "pesos").aprender;
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/baremo\.pesos\.aprender/);
+      });
+    });
+
+    describe("baremo.factores y penalizaciones", () => {
+      it("rechaza un factor mayor que 1", () => {
+        const yaml = variante((p) => {
+          nodo(nodo(nodo(p, "baremo"), "factores"), "puesto").prioritario = 1.2;
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/baremo\.factores\.puesto/);
+      });
+
+      it("rechaza un factor negativo", () => {
+        const yaml = variante((p) => {
+          nodo(nodo(nodo(p, "baremo"), "factores"), "contrato").freelance = -0.1;
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/baremo\.factores\.contrato/);
+      });
+
+      it("rechaza una penalizacion mayor que 100", () => {
+        const yaml = variante((p) => {
+          nodo(nodo(p, "baremo"), "penalizaciones").idioma_no_compatible = 101;
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/baremo\.penalizaciones/);
+      });
+    });
+
+    describe("baremo.sueldo", () => {
+      it.each([
+        ["igual al minimo orientativo", 20000],
+        ["por debajo del minimo orientativo", 15000],
+      ])("rechaza sueldo.objetivo %s", (_descripcion, objetivo) => {
+        const yaml = variante((p) => {
+          nodo(nodo(p, "baremo"), "sueldo").objetivo = objetivo;
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/objetivo/);
+      });
     });
   });
 });

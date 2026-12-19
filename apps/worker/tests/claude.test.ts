@@ -317,7 +317,7 @@ describe("TopeDiario", () => {
 });
 
 describe("puntuarOferta con el ejecutable falso", () => {
-  it("modo ok devuelve la puntuacion y los motivos del modelo", async () => {
+  it("modo ok devuelve la puntuacion calculada por el codigo y los motivos del modelo", async () => {
     const { entorno } = entornoFalso("ok");
 
     const resultado = await puntuarOferta(
@@ -326,12 +326,39 @@ describe("puntuarOferta con el ejecutable falso", () => {
       opciones(entorno),
     );
 
+    // Oferta remota en Espana sin ambitos, anos ni sueldo, con el juicio del modo ok:
+    // puesto 25 + aprendizaje 20 + ubicacion 20 + ambitos 0 + sueldo sin dato 5
+    // + tipo 5 + contrato 5 + experiencia sin anos 5 = 85. Sin penalizaciones.
     expect(resultado).toEqual({
       estado: "puntuada",
-      puntuacion: 82,
+      puntuacion: 85,
+      desglose: expect.objectContaining({ version: 1, prioridad: "aprender", total: 85 }),
       motivos: ["Puesto DevOps", "Remoto en Espana"],
       modelo: "sonnet",
     });
+  });
+
+  it("modo ok devuelve un desglose con las ocho variables del baremo y la puntuacion en 0..100", async () => {
+    const { entorno } = entornoFalso("ok");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado.estado).toBe("puntuada");
+    if (resultado.estado !== "puntuada") {
+      return;
+    }
+    expect(resultado.puntuacion).toBeGreaterThanOrEqual(0);
+    expect(resultado.puntuacion).toBeLessThanOrEqual(100);
+    expect(resultado.desglose.variables.map((v) => v.variable)).toEqual([
+      "puesto",
+      "aprendizaje",
+      "ubicacion",
+      "ambitos",
+      "sueldo",
+      "tipo_empresa",
+      "contrato",
+      "experiencia",
+    ]);
   });
 
   it("envia la oferta por stdin y no en argv", async () => {
@@ -505,8 +532,8 @@ describe("puntuarLote", () => {
     );
 
     expect(resultados).toHaveLength(3);
-    expect(resultados[0]).toMatchObject({ estado: "puntuada", puntuacion: 82 });
-    expect(resultados[1]).toMatchObject({ estado: "puntuada", puntuacion: 82 });
+    expect(resultados[0]).toMatchObject({ estado: "puntuada", puntuacion: 85 });
+    expect(resultados[1]).toMatchObject({ estado: "puntuada", puntuacion: 85 });
     expect(resultados[2]).toMatchObject({
       estado: "sin_puntuar",
       razon: "tope_diario",
