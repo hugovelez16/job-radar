@@ -1,5 +1,6 @@
 import { desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../client.js";
+import { detectarModalidad, type ModalidadOferta } from "../modalidad.js";
 import {
   empresas,
   estadoOfertaEnum,
@@ -16,6 +17,7 @@ export interface DetalleOferta {
   titulo: string;
   empresa: string;
   ubicacion: string | null;
+  modalidad: ModalidadOferta;
   sueldo: string | null;
   url: string;
   texto: string;
@@ -82,6 +84,11 @@ export async function obtenerDetalleOferta(db: Db, id: number): Promise<DetalleO
 
   return {
     ...fila,
+    modalidad: detectarModalidad({
+      ubicacion: fila.ubicacion,
+      titulo: fila.titulo,
+      texto: fila.texto,
+    }),
     puntuacion: puntuacion?.puntuacion ?? null,
     motivo: puntuacion?.motivo ?? null,
     modelo: puntuacion?.modelo ?? null,
