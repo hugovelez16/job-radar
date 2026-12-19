@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { contarPuntuacionesDesde, guardarPuntuacion } from "../src/queries/puntuaciones";
-import { puntuaciones } from "../src/schema";
+import { puntuaciones, type DesglosePuntuacion } from "../src/schema";
 import {
   insertarEmpresa,
   insertarOferta,
@@ -146,6 +146,43 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("guardarPuntuacion", () => {
 
     const filas = await filasDe(ofertaId);
     expect(filas[0]?.modelo).toBeNull();
+  });
+
+  it("guarda el desglose como JSON en la columna desglose", async () => {
+    const desglose: DesglosePuntuacion = {
+      version: 1,
+      prioridad: "estabilidad",
+      variables: [
+        { variable: "contrato", peso: 15, factor: 0.5, puntos: 7.5, detalle: "temporal" },
+      ],
+      penalizaciones: [{ variable: "idioma_no_compatible", puntos: 30, detalle: "no_compatible" }],
+      total: 0,
+    };
+
+    const resultado = await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 0,
+      motivo: "Con desglose",
+      modelo: "sonnet",
+      desglose,
+    });
+
+    expect(resultado).toEqual({ creada: true });
+    const filas = await filasDe(ofertaId);
+    expect(filas[0]?.desglose).toEqual(desglose);
+  });
+
+  it("sin desglose guarda la columna desglose a null", async () => {
+    await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 40,
+      motivo: "Sin desglose",
+      modelo: "sonnet",
+    });
+
+    const filas = await filasDe(ofertaId);
+    expect(filas[0]).toMatchObject({ puntuacion: 40, motivo: "Sin desglose" });
+    expect(filas[0]?.desglose).toBeNull();
   });
 
   it("segunda llamada para la misma oferta devuelve creada=false, no inserta y conserva la primera", async () => {

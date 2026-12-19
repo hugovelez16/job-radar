@@ -7,6 +7,7 @@ import {
   ofertas,
   puntuaciones,
   resultadoEjecucionEnum,
+  type DesglosePuntuacion,
   type ErrorEjecucion,
 } from "../schema.js";
 import { upsertOferta, type EntradaOferta } from "./ofertas.js";
@@ -35,6 +36,7 @@ export interface PuntuacionPasada {
   puntuacion: number;
   motivo: string;
   modelo: string;
+  desglose?: DesglosePuntuacion | null;
 }
 
 // Oferta activa sin puntuacion, con los campos que necesita el worker para puntuarla.

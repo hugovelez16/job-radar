@@ -6,6 +6,7 @@ import {
   estadosOferta,
   ofertas,
   puntuaciones,
+  type DesglosePuntuacion,
 } from "../schema.js";
 
 export type EstadoDetalleOferta = (typeof estadoOfertaEnum.enumValues)[number];
@@ -26,6 +27,8 @@ export interface DetalleOferta {
   puntuacion: number | null;
   motivo: string | null;
   modelo: string | null;
+  // Desglose de la puntuacion mas reciente; null si no hay puntuacion o es anterior al baremo.
+  desglose: DesglosePuntuacion | null;
 }
 
 export interface EstadoYNotas {
@@ -70,6 +73,7 @@ export async function obtenerDetalleOferta(db: Db, id: number): Promise<DetalleO
       puntuacion: puntuaciones.puntuacion,
       motivo: puntuaciones.motivo,
       modelo: puntuaciones.modelo,
+      desglose: puntuaciones.desglose,
     })
     .from(puntuaciones)
     .where(eq(puntuaciones.ofertaId, id))
@@ -81,6 +85,7 @@ export async function obtenerDetalleOferta(db: Db, id: number): Promise<DetalleO
     puntuacion: puntuacion?.puntuacion ?? null,
     motivo: puntuacion?.motivo ?? null,
     modelo: puntuacion?.modelo ?? null,
+    desglose: puntuacion?.desglose ?? null,
   };
 }
 
