@@ -296,3 +296,5 @@ avisos:
   detalle_por_oferta: [puesto, empresa, ubicacion, sueldo_si_hay]
   marcar_ofertas_muy_buenas: true
   enlace_a_detalle: true   # enlace a la web interna con la oferta y su puntuacion
+  errores:
+    ventana_horas: 6   # una misma causa no vuelve a avisar dentro de esta ventana
