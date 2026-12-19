@@ -61,3 +61,4 @@ En la regla 8 se anade a la lista de secretos la contrasena de aplicacion del co
 - La seccion `candidaturas` de `config/perfil.yaml` pasa a ser fuente unica de los limites de envio.
 - `docs/producto/vision.md` deja de excluir el envio de candidaturas y describe el envio con aprobacion.
 - Hay que aplicar los cambios de `CLAUDE.md` propuestos arriba antes de implementar #53 y #54; hasta entonces la regla 10 vigente solo cubre al agente que puntua.
+- Texto aplicado en `CLAUDE.md` por la issue #107: regla 8 ampliada y regla 9 bis tal cual; la regla 10 es la de ADR-0005, que sustituye a la propuesta aqui y la incluye.
