@@ -9,7 +9,10 @@ import { redirect } from "next/navigation";
 import { ListaOfertas } from "../../components/lista-ofertas";
 import { NOMBRE_COOKIE, obtenerAcceso } from "../../lib/auth/acceso";
 import { obtenerDb } from "../../lib/db";
-import { parsearFiltrosOfertas } from "../../lib/ofertas/listado";
+import {
+  construirFiltroConsultaOfertas,
+  parsearFiltrosOfertas,
+} from "../../lib/ofertas/listado";
 
 export const dynamic = "force-dynamic";
 
@@ -34,12 +37,16 @@ export default async function OfertasPage({ searchParams }: Props) {
 
   const filtros = parsearFiltrosOfertas(await searchParams);
   const db = obtenerDb();
-  const filtroConsulta = {
-    estado: filtros.estado,
-    busqueda: filtros.q || undefined,
-  };
+  const filtroConsulta = construirFiltroConsultaOfertas(filtros);
 
   const total = await contarOfertas(db, filtroConsulta);
+  const descartadasOcultas =
+    total === 0 && !filtros.estado
+      ? await contarOfertas(db, {
+          estado: "descartada",
+          busqueda: filtros.q || undefined,
+        })
+      : 0;
   const totalPaginas = Math.max(1, Math.ceil(total / LIMITE_OFERTAS_POR_DEFECTO));
   const paginaActual = Math.min(filtros.pagina, totalPaginas);
   const filas =
@@ -59,6 +66,7 @@ export default async function OfertasPage({ searchParams }: Props) {
       porPagina={LIMITE_OFERTAS_POR_DEFECTO}
       estado={filtros.estado}
       q={filtros.q}
+      descartadasOcultas={descartadasOcultas}
     />
   );
 }

@@ -116,20 +116,102 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
     expect(ids).toEqual([visible]);
   });
 
-  it("sin filtro devuelve las ofertas de todos los estados con su estado", async () => {
-    const a = await insertarOferta(db, { empresaId, idExterno: "a" });
-    const b = await insertarOferta(db, { empresaId, idExterno: "b" });
-    await fijarEstado(b, "descartada");
+  it("sin filtro excluye las ofertas descartadas y el total y la paginacion coinciden", async () => {
+    const nuevaSinFila = await insertarOferta(db, { empresaId, idExterno: "a" });
+    const nuevaConFila = await insertarOferta(db, { empresaId, idExterno: "b" });
+    const interesa = await insertarOferta(db, { empresaId, idExterno: "c" });
+    const aplicada = await insertarOferta(db, { empresaId, idExterno: "d" });
+    const entrevista = await insertarOferta(db, { empresaId, idExterno: "e" });
+    const descartada = await insertarOferta(db, { empresaId, idExterno: "f" });
+    await fijarEstado(nuevaConFila, "nueva");
+    await fijarEstado(interesa, "interesa");
+    await fijarEstado(aplicada, "aplicada");
+    await fijarEstado(entrevista, "entrevista");
+    await fijarEstado(descartada, "descartada");
+    await puntuar(descartada, 100);
+    await puntuar(interesa, 90);
+    await puntuar(aplicada, 80);
+    await puntuar(entrevista, 70);
+    await puntuar(nuevaConFila, 60);
+    await puntuar(nuevaSinFila, 50);
 
     const filas = await listarOfertas(db);
+    const total = await contarOfertas(db);
+
+    expect(filas.map((fila) => [fila.id, fila.estado])).toEqual([
+      [interesa, "interesa"],
+      [aplicada, "aplicada"],
+      [entrevista, "entrevista"],
+      [nuevaConFila, "nueva"],
+      [nuevaSinFila, "nueva"],
+    ]);
+    expect(total).toBe(5);
+
+    const pagina1 = await listarOfertas(db, { limite: 2, desplazamiento: 0 });
+    const pagina2 = await listarOfertas(db, { limite: 2, desplazamiento: 2 });
+    const pagina3 = await listarOfertas(db, { limite: 2, desplazamiento: 4 });
+    expect([...pagina1, ...pagina2, ...pagina3].map((fila) => fila.id)).toEqual([
+      interesa,
+      aplicada,
+      entrevista,
+      nuevaConFila,
+      nuevaSinFila,
+    ]);
+  });
+
+  it("con estado 'descartada' muestra solo las descartadas no desaparecidas y su total coincide", async () => {
+    await insertarOferta(db, { empresaId, idExterno: "a" });
+    const descartada = await insertarOferta(db, { empresaId, idExterno: "b" });
+    const descartadaDesaparecida = await insertarOferta(db, {
+      empresaId,
+      idExterno: "c",
+      desaparecida: true,
+    });
+    await fijarEstado(descartada, "descartada");
+    await fijarEstado(descartadaDesaparecida, "descartada");
+
+    const filas = await listarOfertas(db, { estado: "descartada" });
+
+    expect(filas.map((fila) => [fila.id, fila.estado])).toEqual([[descartada, "descartada"]]);
+    expect(await contarOfertas(db, { estado: "descartada" })).toBe(1);
+  });
+
+  it("con incluirDescartadas incluye todos los estados no desaparecidos y su total coincide", async () => {
+    const nueva = await insertarOferta(db, { empresaId, idExterno: "a" });
+    const interesa = await insertarOferta(db, { empresaId, idExterno: "b" });
+    const descartada = await insertarOferta(db, { empresaId, idExterno: "c" });
+    const desaparecida = await insertarOferta(db, {
+      empresaId,
+      idExterno: "d",
+      desaparecida: true,
+    });
+    await fijarEstado(interesa, "interesa");
+    await fijarEstado(descartada, "descartada");
+    await fijarEstado(desaparecida, "descartada");
+
+    const filas = await listarOfertas(db, { incluirDescartadas: true });
 
     expect(filas.map((fila) => [fila.id, fila.estado])).toEqual(
       expect.arrayContaining([
-        [a, "nueva"],
-        [b, "descartada"],
+        [nueva, "nueva"],
+        [interesa, "interesa"],
+        [descartada, "descartada"],
       ]),
     );
-    expect(filas).toHaveLength(2);
+    expect(filas).toHaveLength(3);
+    expect(await contarOfertas(db, { incluirDescartadas: true })).toBe(3);
+  });
+
+  it("prioriza el filtro de estado concreto frente a incluirDescartadas", async () => {
+    const interesa = await insertarOferta(db, { empresaId, idExterno: "a" });
+    const descartada = await insertarOferta(db, { empresaId, idExterno: "b" });
+    await fijarEstado(interesa, "interesa");
+    await fijarEstado(descartada, "descartada");
+
+    const filas = await listarOfertas(db, { estado: "interesa", incluirDescartadas: true });
+
+    expect(filas.map((fila) => [fila.id, fila.estado])).toEqual([[interesa, "interesa"]]);
+    expect(await contarOfertas(db, { estado: "interesa", incluirDescartadas: true })).toBe(1);
   });
 
   it("filtra por estado", async () => {
@@ -238,6 +320,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
     const sinCoincidencias = await listarOfertas(db, { estado: "descartada", busqueda: "devops" });
     expect(sinCoincidencias).toEqual([]);
     expect(await contarOfertas(db, { estado: "descartada", busqueda: "devops" })).toBe(0);
+
+    // La oferta descartada no aparece en la busqueda por defecto, pero si con estado descartada o incluirDescartadas.
+    expect(await listarOfertas(db, { busqueda: "analista" })).toEqual([]);
+    expect(await contarOfertas(db, { busqueda: "analista" })).toBe(0);
+    expect((await listarOfertas(db, { estado: "descartada", busqueda: "analista" })).map((fila) => fila.id)).toEqual([c]);
+    expect(await contarOfertas(db, { estado: "descartada", busqueda: "analista" })).toBe(1);
+    expect(
+      (await listarOfertas(db, { incluirDescartadas: true, busqueda: "analista" })).map(
+        (fila) => fila.id,
+      ),
+    ).toEqual([c]);
+    expect(await contarOfertas(db, { incluirDescartadas: true, busqueda: "analista" })).toBe(1);
   });
 
   it("escapa comodines LIKE y trata entradas con sintaxis SQL de forma parametrizada", async () => {

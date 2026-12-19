@@ -1,10 +1,13 @@
-import type { EstadoListaOferta, FilaListaOfertas } from "@job-radar/db";
+import type { FilaListaOfertas } from "@job-radar/db";
 import {
   clasificarPuntuacion,
   construirUrlOfertas,
+  ESTADO_FILTRO_TODAS,
   ESTADOS_OFERTA,
   etiquetaEstado,
+  etiquetaFiltroEstado,
   MAX_BUSQUEDA,
+  type FiltroEstadoOfertas,
 } from "../lib/ofertas/listado";
 import styles from "./lista-ofertas.module.css";
 
@@ -13,12 +16,17 @@ export interface PropsListaOfertas {
   total: number;
   pagina: number;
   porPagina: number;
-  estado?: EstadoListaOferta;
+  estado?: FiltroEstadoOfertas;
   q: string;
+  descartadasOcultas?: number;
 }
 
 function textoTotal(total: number): string {
   return total === 1 ? "1 oferta" : `${total} ofertas`;
+}
+
+function textoDescartadas(cantidad: number): string {
+  return cantidad === 1 ? "1 oferta descartada" : `${cantidad} ofertas descartadas`;
 }
 
 export function ListaOfertas({
@@ -28,6 +36,7 @@ export function ListaOfertas({
   porPagina,
   estado,
   q,
+  descartadasOcultas = 0,
 }: PropsListaOfertas) {
   const hayFiltros = Boolean(estado) || q !== "";
   const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
@@ -70,12 +79,13 @@ export function ListaOfertas({
             Estado
           </label>
           <select id="estado" name="estado" defaultValue={estado ?? ""} className={styles.selector}>
-            <option value="">Todos</option>
+            <option value="">Todas excepto descartadas</option>
             {ESTADOS_OFERTA.map((valor) => (
               <option key={valor} value={valor}>
                 {etiquetaEstado(valor)}
               </option>
             ))}
+            <option value={ESTADO_FILTRO_TODAS}>Todas incluidas descartadas</option>
           </select>
         </div>
 
@@ -93,14 +103,55 @@ export function ListaOfertas({
 
       {filas.length === 0 ? (
         <div className={styles.vacio} role="status">
-          {hayFiltros ? (
+          {!hayFiltros && descartadasOcultas > 0 ? (
+            <>
+              <h2 className={styles.vacioTitulo}>Solo hay ofertas descartadas</h2>
+              <p className={styles.vacioTexto}>
+                Hay {textoDescartadas(descartadasOcultas)} que se{" "}
+                {descartadasOcultas === 1 ? "oculta" : "ocultan"} por defecto. Puedes abrir ese
+                filtro para {descartadasOcultas === 1 ? "revisarla" : "revisarlas"} o cambiar su
+                estado.
+              </p>
+              <div className={styles.vacioAccion}>
+                <a
+                  href={construirUrlOfertas({ estado: "descartada" })}
+                  className={styles.botonPrimario}
+                >
+                  Ver descartadas
+                </a>
+              </div>
+            </>
+          ) : hayFiltros && !estado && descartadasOcultas > 0 ? (
+            <>
+              <h2 className={styles.vacioTitulo}>No hay ofertas que coincidan</h2>
+              <p className={styles.vacioTexto}>
+                No se han encontrado ofertas activas con la busqueda &ldquo;{q}&rdquo;, pero hay{" "}
+                {textoDescartadas(descartadasOcultas)} que{" "}
+                {descartadasOcultas === 1
+                  ? "coincide y se oculta"
+                  : "coinciden y se ocultan"}{" "}
+                por defecto.
+              </p>
+              <div className={styles.vacioAccion}>
+                <a
+                  href={construirUrlOfertas({ estado: "descartada", q })}
+                  className={styles.botonPrimario}
+                >
+                  Ver descartadas
+                </a>
+                <a href="/ofertas" className={styles.botonSecundario}>
+                  Quitar filtros
+                </a>
+              </div>
+            </>
+          ) : hayFiltros ? (
             <>
               <h2 className={styles.vacioTitulo}>No hay ofertas que coincidan</h2>
               <p className={styles.vacioTexto}>
                 No se han encontrado ofertas para los criterios seleccionados
-                {estado ? ` (estado: ${etiquetaEstado(estado)})` : ""}
+                {estado ? ` (estado: ${etiquetaFiltroEstado(estado)})` : ""}
                 {q ? ` con la busqueda "${q}"` : ""}. Prueba a ajustar los filtros o vuelve al
-                listado completo.
+                listado principal.
               </p>
               <div className={styles.vacioAccion}>
                 <a href="/ofertas" className={styles.botonPrimario}>
