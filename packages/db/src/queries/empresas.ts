@@ -1,6 +1,35 @@
-import { and, asc, eq, gte } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../client.js";
-import { empresas } from "../schema.js";
+import {
+  ejecuciones,
+  empresas,
+  estadoEmpresaEnum,
+  type ErrorEjecucion,
+} from "../schema.js";
+import type { ResultadoEjecucion } from "./pasada.js";
+
+export type EstadoEmpresa = (typeof estadoEmpresaEnum.enumValues)[number];
+export type ResultadoUltimaPasadaEmpresa = ResultadoEjecucion | null;
+
+export const LIMITE_EMPRESAS_POR_DEFECTO = 50;
+export const LIMITE_EMPRESAS_MAXIMO = 200;
+
+export interface FiltroListaEmpresas {
+  estado?: EstadoEmpresa;
+  limite?: number;
+  desplazamiento?: number;
+}
+
+export interface FilaListaEmpresas {
+  id: number;
+  nombre: string;
+  ats: string | null;
+  atsSlug: string | null;
+  estado: EstadoEmpresa;
+  ofertasActivas: number;
+  ultimaPasadaFecha: Date | null;
+  ultimaPasadaResultado: ResultadoUltimaPasadaEmpresa;
+}
 
 export interface EntradaCandidata {
   nombre: string;
@@ -96,4 +125,167 @@ export async function actualizarEstadoEmpresa(
     .where(and(eq(empresas.id, empresaId), eq(empresas.estado, "candidata")))
     .returning({ id: empresas.id });
   return filas.length > 0;
+}
+
+// Nombre calificado de tabla para evitar colision con ofertas.id cuando la consulta solo tiene una tabla en FROM.
+const ofertasActivasSubconsulta = sql<number>`(
+  select count(*)::int from ofertas o
+  where o.empresa_id = "empresas"."id" and o.desaparecida = false
+)`;
+
+const ordenEstado = sql<number>`case ${empresas.estado}
+  when 'candidata' then 0
+  when 'aprobada' then 1
+  else 2
+end`;
+
+function normalizarLimiteEmpresas(limite: number | undefined): number {
+  if (typeof limite !== "number" || !Number.isFinite(limite)) {
+    return LIMITE_EMPRESAS_POR_DEFECTO;
+  }
+  const entero = Math.trunc(limite);
+  if (entero < 1) {
+    return LIMITE_EMPRESAS_POR_DEFECTO;
+  }
+  return Math.min(entero, LIMITE_EMPRESAS_MAXIMO);
+}
+
+function normalizarDesplazamientoEmpresas(desplazamiento: number | undefined): number {
+  if (typeof desplazamiento !== "number" || !Number.isFinite(desplazamiento)) {
+    return 0;
+  }
+  return Math.max(0, Math.trunc(desplazamiento));
+}
+
+function esErrorDeConectorEmpresa(error: ErrorEjecucion): boolean {
+  if (typeof error.mensaje !== "string") {
+    return true;
+  }
+  if (error.mensaje.startsWith("[WARNING]")) {
+    return false;
+  }
+  if (
+    error.mensaje.startsWith("Oferta ") ||
+    error.mensaje.startsWith("Pendientes sin consultar")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+interface UltimaEjecucionFinalizada {
+  inicio: Date;
+  fin: Date | null;
+  resultado: ResultadoEjecucion;
+  errores: ErrorEjecucion[];
+}
+
+function calcularUltimaPasada(
+  empresa: { id: number; estado: EstadoEmpresa; creadaEn: Date },
+  ultimaEjecucion: UltimaEjecucionFinalizada | null,
+): { fecha: Date | null; resultado: ResultadoUltimaPasadaEmpresa } {
+  if (empresa.estado !== "aprobada" || ultimaEjecucion === null) {
+    return { fecha: null, resultado: null };
+  }
+
+  const referenciaFin = ultimaEjecucion.fin ?? ultimaEjecucion.inicio;
+  if (empresa.creadaEn.getTime() > referenciaFin.getTime()) {
+    return { fecha: null, resultado: null };
+  }
+
+  if (ultimaEjecucion.resultado === "error") {
+    return { fecha: ultimaEjecucion.inicio, resultado: "error" };
+  }
+  if (ultimaEjecucion.resultado === "ok") {
+    return { fecha: ultimaEjecucion.inicio, resultado: "ok" };
+  }
+
+  // En una pasada parcial, la empresa tiene error solo si hay un fallo de conector para ella.
+  const falloEmpresa = ultimaEjecucion.errores.some(
+    (err) => err.empresaId === empresa.id && esErrorDeConectorEmpresa(err),
+  );
+  return {
+    fecha: ultimaEjecucion.inicio,
+    resultado: falloEmpresa ? "error" : "ok",
+  };
+}
+
+/**
+ * Lista empresas con su numero de ofertas activas y el resultado de la ultima pasada
+ * finalizada para cada empresa aprobada. Orden: candidatas, aprobadas, descartadas y nombre.
+ */
+export async function listarEmpresas(
+  db: Db,
+  filtro: FiltroListaEmpresas = {},
+): Promise<FilaListaEmpresas[]> {
+  const limite = normalizarLimiteEmpresas(filtro.limite);
+  const desplazamiento = normalizarDesplazamientoEmpresas(filtro.desplazamiento);
+
+  const condicion = filtro.estado ? eq(empresas.estado, filtro.estado) : undefined;
+
+  const filas = await db
+    .select({
+      id: empresas.id,
+      nombre: empresas.nombre,
+      ats: empresas.ats,
+      atsSlug: empresas.atsSlug,
+      estado: empresas.estado,
+      creadaEn: empresas.creadaEn,
+      ofertasActivas: ofertasActivasSubconsulta,
+    })
+    .from(empresas)
+    .where(condicion)
+    .orderBy(ordenEstado, sql`lower(${empresas.nombre}) asc`, asc(empresas.id))
+    .limit(limite)
+    .offset(desplazamiento);
+
+  if (filas.length === 0) {
+    return [];
+  }
+
+  const [ultimaFila] = await db
+    .select({
+      inicio: ejecuciones.inicio,
+      fin: ejecuciones.fin,
+      resultado: ejecuciones.resultado,
+      errores: ejecuciones.errores,
+    })
+    .from(ejecuciones)
+    .where(isNotNull(ejecuciones.resultado))
+    .orderBy(desc(ejecuciones.inicio), desc(ejecuciones.id))
+    .limit(1);
+
+  const ultimaEjecucion: UltimaEjecucionFinalizada | null =
+    ultimaFila && ultimaFila.resultado !== null
+      ? {
+          inicio: ultimaFila.inicio,
+          fin: ultimaFila.fin,
+          resultado: ultimaFila.resultado,
+          errores: Array.isArray(ultimaFila.errores) ? ultimaFila.errores : [],
+        }
+      : null;
+
+  return filas.map((fila) => {
+    const ultima = calcularUltimaPasada(fila, ultimaEjecucion);
+    return {
+      id: fila.id,
+      nombre: fila.nombre,
+      ats: fila.ats,
+      atsSlug: fila.atsSlug,
+      estado: fila.estado,
+      ofertasActivas: Number(fila.ofertasActivas ?? 0),
+      ultimaPasadaFecha: ultima.fecha,
+      ultimaPasadaResultado: ultima.resultado,
+    };
+  });
+}
+
+/** Total de empresas que coinciden con el filtro de estado (o todas si no se indica). */
+export async function contarEmpresas(
+  db: Db,
+  filtro: Pick<FiltroListaEmpresas, "estado"> = {},
+): Promise<number> {
+  const condicion = filtro.estado ? eq(empresas.estado, filtro.estado) : undefined;
+  const [fila] = await db.select({ total: count() }).from(empresas).where(condicion);
+  return Number(fila?.total ?? 0);
 }
