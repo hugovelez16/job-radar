@@ -115,6 +115,20 @@ describe("proxy de la oferta sin sesion", () => {
   });
 });
 
+describe("proxy de empresas y ejecuciones", () => {
+  it("redirige a /login con 307 /empresas y /ejecuciones sin sesion", async () => {
+    expect(redirigeA(await proxy(peticion("/empresas")), "/login")).toBe(true);
+    expect(redirigeA(await proxy(peticion("/ejecuciones")), "/login")).toBe(true);
+  });
+
+  it("deja pasar /empresas y /ejecuciones con una sesion vigente", async () => {
+    const valido = firmarSesion(secreto, Date.now(), DURACION_MS);
+
+    expect(dejaPasar(await proxy(peticion("/empresas", valido)))).toBe(true);
+    expect(dejaPasar(await proxy(peticion("/ejecuciones", valido)))).toBe(true);
+  });
+});
+
 describe("config del proxy", () => {
   it("exporta config con matcher", () => {
     expect(config).toHaveProperty("matcher");

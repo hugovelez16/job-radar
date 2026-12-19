@@ -1,6 +1,19 @@
+import type { ReactNode } from "react";
 import styles from "./cabecera-app.module.css";
 
-export function CabeceraApp() {
+export type RutaApp = "/ofertas" | "/empresas" | "/ejecuciones";
+
+const ENLACES_NAVEGACION: readonly { href: RutaApp; etiqueta: string }[] = [
+  { href: "/ofertas", etiqueta: "Ofertas" },
+  { href: "/empresas", etiqueta: "Empresas" },
+  { href: "/ejecuciones", etiqueta: "Ejecuciones" },
+];
+
+export interface PropsCabeceraApp {
+  rutaActiva?: RutaApp;
+}
+
+export function CabeceraApp({ rutaActiva }: PropsCabeceraApp = {}) {
   return (
     <>
       <a className={styles.saltar} href="#contenido">
@@ -29,9 +42,19 @@ export function CabeceraApp() {
           </a>
 
           <nav className={styles.navegacion} aria-label="Navegacion principal">
-            <a className={styles.enlace} href="/ofertas">
-              Ofertas
-            </a>
+            {ENLACES_NAVEGACION.map(({ href, etiqueta }) => {
+              const activo = rutaActiva === href;
+              return (
+                <a
+                  key={href}
+                  className={activo ? `${styles.enlace} ${styles.enlaceActivo}` : styles.enlace}
+                  href={href}
+                  aria-current={activo ? "page" : undefined}
+                >
+                  {etiqueta}
+                </a>
+              );
+            })}
             <a
               className={`${styles.enlace} ${styles.enlaceExportar}`}
               href="/api/exportar"
@@ -57,6 +80,23 @@ export function CabeceraApp() {
           </nav>
         </div>
       </header>
+    </>
+  );
+}
+
+export function MarcoApp({
+  rutaActiva,
+  children,
+}: {
+  rutaActiva?: RutaApp;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <CabeceraApp rutaActiva={rutaActiva} />
+      <main id="contenido" className={styles.contenido}>
+        {children}
+      </main>
     </>
   );
 }

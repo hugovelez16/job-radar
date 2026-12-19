@@ -1,0 +1,554 @@
+.pagina {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.cabeceraPagina {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.titulo {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.resumenTotal {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.barraFiltros {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+}
+
+.campoEstado {
+  flex: 0 1 14rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 10rem;
+}
+
+.etiqueta {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.selector {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--input);
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.selector:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-color: var(--ring);
+}
+
+.accionesFiltro {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.botonPrimario {
+  min-height: 2.5rem;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  transition: background-color 150ms ease;
+}
+
+.botonPrimario:hover {
+  background-color: var(--primary-hover);
+}
+
+.botonPrimario:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.botonSecundario {
+  min-height: 2.5rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.botonSecundario:hover {
+  background-color: var(--muted);
+  border-color: var(--input);
+}
+
+.botonSecundario:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.tablaContenedor {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.tabla {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.tabla thead th {
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted-foreground);
+  background-color: var(--muted);
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.tabla tbody tr {
+  border-bottom: 1px solid var(--border);
+  transition: background-color 120ms ease;
+}
+
+.tabla tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.tabla tbody tr:hover {
+  background-color: var(--row-hover);
+}
+
+.tabla tbody td {
+  padding: 0.875rem 1rem;
+  vertical-align: middle;
+  color: var(--foreground);
+}
+
+.celdaNombre {
+  font-weight: 600;
+}
+
+.bloqueNombre {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.valorTexto {
+  color: var(--foreground);
+}
+
+.valorSecundario {
+  color: var(--muted-foreground);
+}
+
+.valorNumerico {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.875rem;
+}
+
+.avisoConector {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.125rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--warning-border);
+  background-color: var(--warning-bg);
+  color: var(--warning-fg);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.avisoConectorTitulo {
+  font-weight: 600;
+}
+
+.estado {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1875rem 0.625rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.estado[data-estado="candidata"] {
+  background-color: var(--estado-interesa-bg);
+  color: var(--estado-interesa-fg);
+  border-color: var(--estado-interesa-border);
+}
+
+.estado[data-estado="aprobada"] {
+  background-color: var(--score-high-bg);
+  color: var(--score-high-fg);
+  border-color: var(--score-high-border);
+}
+
+.estado[data-estado="descartada"] {
+  background-color: var(--estado-descartada-bg);
+  color: var(--estado-descartada-fg);
+  border-color: var(--estado-descartada-border);
+}
+
+.bloquePasada {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+}
+
+.fechaPasada {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.resultado {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.resultado[data-resultado="ok"] {
+  background-color: var(--score-high-bg);
+  color: var(--score-high-fg);
+  border-color: var(--score-high-border);
+}
+
+.resultado[data-resultado="parcial"] {
+  background-color: var(--warning-bg);
+  color: var(--warning-fg);
+  border-color: var(--warning-border);
+}
+
+.resultado[data-resultado="error"] {
+  background-color: var(--destructive-surface);
+  color: var(--destructive);
+  border-color: var(--destructive-border);
+}
+
+.accionesFila {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.formAcciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.botonAprobar,
+.botonDescartar {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+}
+
+.botonAprobar {
+  border: 1px solid var(--score-high-border);
+  background-color: var(--score-high-bg);
+  color: var(--score-high-fg);
+}
+
+.botonAprobar:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.botonDescartar {
+  border: 1px solid var(--destructive-border);
+  background-color: var(--destructive-surface);
+  color: var(--destructive);
+}
+
+.botonDescartar:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.botonAprobar:focus-visible,
+.botonDescartar:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.botonAprobar:disabled,
+.botonDescartar:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.errorAccion {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--destructive);
+}
+
+.vacio {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.vacioTitulo {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.vacioTexto {
+  margin: 0;
+  max-width: 34rem;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+}
+
+.vacioAccion {
+  margin-top: 0.5rem;
+}
+
+.paginacion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding-top: 0.25rem;
+}
+
+.paginacionInfo {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.paginacionControles {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.paginaDeshabilitada {
+  min-height: 2.5rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+@media (max-width: 767px) {
+  .barraFiltros {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .campoEstado {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .accionesFiltro {
+    width: 100%;
+  }
+
+  .accionesFiltro > * {
+    flex: 1 1 auto;
+  }
+
+  .tablaContenedor {
+    background-color: transparent;
+    border: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .tabla,
+  .tabla tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .tabla thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .tabla tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .tabla tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    background-color: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-card);
+    padding: 1rem;
+  }
+
+  .tabla tbody tr:last-child {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tabla tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0;
+    font-size: 0.875rem;
+  }
+
+  .tabla tbody td::before {
+    content: attr(data-label);
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
+    flex-shrink: 0;
+  }
+
+  .tabla tbody td.celdaNombre {
+    display: block;
+    padding-bottom: 0.5rem;
+    margin-bottom: 0.125rem;
+    border-bottom: 1px solid var(--border);
+    font-size: 1rem;
+    line-height: 1.35;
+  }
+
+  .tabla tbody td.celdaNombre::before {
+    content: none;
+  }
+
+  .bloquePasada {
+    justify-content: flex-end;
+  }
+
+  .paginacion {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+
+  .paginacionControles {
+    justify-content: space-between;
+  }
+
+  .paginacionControles > * {
+    flex: 1 1 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .botonPrimario,
+  .botonSecundario,
+  .botonAprobar,
+  .botonDescartar,
+  .tabla tbody tr {
+    transition: none;
+  }
+}
