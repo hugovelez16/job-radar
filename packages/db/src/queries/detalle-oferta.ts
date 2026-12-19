@@ -31,6 +31,8 @@ export interface DetalleOferta {
   modelo: string | null;
   // Desglose de la puntuacion mas reciente; null si no hay puntuacion o es anterior al baremo.
   desglose: DesglosePuntuacion | null;
+  // Resumen de la puntuacion mas reciente; null si no hay puntuacion o no tiene resumen.
+  resumen: string | null;
 }
 
 export interface EstadoYNotas {
@@ -76,6 +78,7 @@ export async function obtenerDetalleOferta(db: Db, id: number): Promise<DetalleO
       motivo: puntuaciones.motivo,
       modelo: puntuaciones.modelo,
       desglose: puntuaciones.desglose,
+      resumen: puntuaciones.resumen,
     })
     .from(puntuaciones)
     .where(eq(puntuaciones.ofertaId, id))
@@ -93,6 +96,7 @@ export async function obtenerDetalleOferta(db: Db, id: number): Promise<DetalleO
     motivo: puntuacion?.motivo ?? null,
     modelo: puntuacion?.modelo ?? null,
     desglose: puntuacion?.desglose ?? null,
+    resumen: puntuacion?.resumen ?? null,
   };
 }
 

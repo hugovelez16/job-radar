@@ -114,6 +114,7 @@ export const puntuaciones = pgTable(
     motivo: text("motivo").notNull(),
     modelo: text("modelo"),
     desglose: jsonb("desglose").$type<DesglosePuntuacion>(),
+    resumen: text("resumen"),
     creadaEn: timestamp("creada_en", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

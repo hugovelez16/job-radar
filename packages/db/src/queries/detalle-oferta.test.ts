@@ -216,6 +216,50 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("obtenerDetalleOferta", () => {
     expect(detalle).toMatchObject({ puntuacion: 60, desglose: null });
   });
 
+  it("devuelve el resumen de la puntuacion mas reciente", async () => {
+    const id = await insertarOferta(db, { empresaId });
+    await insertarPuntuacion(db, {
+      ofertaId: id,
+      puntuacion: 40,
+      motivo: "Antigua",
+      resumen: "Resumen antiguo.",
+      creadaEn: new Date("2026-01-10T09:00:00Z"),
+    });
+    await insertarPuntuacion(db, {
+      ofertaId: id,
+      puntuacion: 60,
+      motivo: "Reciente",
+      resumen: "Resumen reciente.",
+      creadaEn: new Date("2026-02-10T09:00:00Z"),
+    });
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    expect(detalle).toMatchObject({ puntuacion: 60, resumen: "Resumen reciente." });
+  });
+
+  it("sin puntuacion devuelve resumen null", async () => {
+    const id = await insertarOferta(db, { empresaId });
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    expect(detalle).toMatchObject({ resumen: null });
+  });
+
+  it("puntuacion sin resumen devuelve resumen null y la puntuacion normal", async () => {
+    const id = await insertarOferta(db, { empresaId });
+    await guardarPuntuacion(db, {
+      ofertaId: id,
+      puntuacion: 58,
+      motivo: "Sin resumen",
+      modelo: "sonnet",
+    });
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    expect(detalle).toMatchObject({ puntuacion: 58, resumen: null });
+  });
+
   it("devuelve null si la oferta no existe", async () => {
     expect(await obtenerDetalleOferta(db, OFERTA_INEXISTENTE)).toBeNull();
   });

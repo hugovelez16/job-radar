@@ -172,6 +172,46 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("guardarPuntuacion", () => {
     expect(filas[0]?.desglose).toEqual(desglose);
   });
 
+  it("guarda el resumen y lo devuelve al leer la fila", async () => {
+    const resumen = "Ingeniero backend en Madrid para una fintech. Stack Node.js y PostgreSQL.";
+
+    await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 72,
+      motivo: "Con resumen",
+      modelo: "sonnet",
+      resumen,
+    });
+
+    const filas = await filasDe(ofertaId);
+    expect(filas[0]?.resumen).toBe(resumen);
+  });
+
+  it("sin resumen guarda la columna resumen a null", async () => {
+    await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 40,
+      motivo: "Sin resumen",
+      modelo: "sonnet",
+    });
+
+    const filas = await filasDe(ofertaId);
+    expect(filas[0]?.resumen).toBeNull();
+  });
+
+  it("con resumen null guarda la columna resumen a null", async () => {
+    await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 40,
+      motivo: "Resumen nulo",
+      modelo: "sonnet",
+      resumen: null,
+    });
+
+    const filas = await filasDe(ofertaId);
+    expect(filas[0]?.resumen).toBeNull();
+  });
+
   it("sin desglose guarda la columna desglose a null", async () => {
     await guardarPuntuacion(db, {
       ofertaId,

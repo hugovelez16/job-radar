@@ -44,10 +44,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
     ofertaId: number,
     valor: number,
     creadaEn = new Date("2026-01-10T09:00:00Z"),
+    resumen: string | null = null,
   ): Promise<void> {
     await db
       .insert(puntuaciones)
-      .values({ ofertaId, puntuacion: valor, motivo: "Motivo de prueba", creadaEn });
+      .values({ ofertaId, puntuacion: valor, motivo: "Motivo de prueba", creadaEn, resumen });
   }
 
   async function fijarEstado(ofertaId: number, estado: Estado): Promise<void> {
@@ -72,8 +73,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
         puntuacion: null,
         estado: "nueva",
         modalidad: "desconocida",
+        resumen: null,
       },
     ]);
+  });
+
+  it("devuelve el resumen de la puntuacion mas reciente y null si no hay resumen", async () => {
+    const conResumen = await insertarOferta(db, { empresaId, idExterno: "con" });
+    const sinResumen = await insertarOferta(db, { empresaId, idExterno: "sin" });
+    const sinPuntuar = await insertarOferta(db, { empresaId, idExterno: "ninguna" });
+    await puntuar(conResumen, 30, new Date("2026-01-10T09:00:00Z"), "Resumen antiguo.");
+    await puntuar(conResumen, 80, new Date("2026-02-10T09:00:00Z"), "Resumen reciente.");
+    await puntuar(sinResumen, 50);
+
+    const filas = await listarOfertas(db);
+    const resumenDe = (id: number) => filas.find((fila) => fila.id === id)?.resumen;
+
+    expect(resumenDe(conResumen)).toBe("Resumen reciente.");
+    expect(resumenDe(sinResumen)).toBeNull();
+    expect(resumenDe(sinPuntuar)).toBeNull();
   });
 
   it("filtra por modalidad con paginacion y conteo coherentes", async () => {
