@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
+import type { DesglosePuntuacion } from "@job-radar/db";
 import type { OfertaNormalizada } from "../connectors/types.js";
+import { calcularPuntuacion, type ResultadoBaremo } from "./baremo.js";
 import type { Perfil } from "./perfil.js";
 import {
   ESQUEMA_SALIDA_JSON,
@@ -17,7 +19,13 @@ export type RazonSinPuntuar =
   | "timeout";
 
 export type ResultadoPuntuacion =
-  | { estado: "puntuada"; puntuacion: number; motivos: string[]; modelo: string }
+  | {
+      estado: "puntuada";
+      puntuacion: number;
+      desglose: DesglosePuntuacion;
+      motivos: string[];
+      modelo: string;
+    }
   | { estado: "sin_puntuar"; razon: RazonSinPuntuar; detalle: string };
 
 export interface ConfigClaude {
@@ -321,10 +329,19 @@ export async function puntuarOferta(
     return sinPuntuar("salida_invalida", "La salida estructurada no cumple el esquema");
   }
 
+  const { motivos, ...juicio } = validado.data;
+  let calculo: ResultadoBaremo;
+  try {
+    calculo = calcularPuntuacion(oferta, perfil, juicio);
+  } catch (error) {
+    return sinPuntuar("salida_invalida", redactar(`No se pudo calcular el baremo: ${mensajeError(error)}`));
+  }
+
   return {
     estado: "puntuada",
-    puntuacion: validado.data.puntuacion,
-    motivos: validado.data.motivos,
+    puntuacion: calculo.puntuacion,
+    desglose: calculo.desglose,
+    motivos,
     modelo: config.modelo,
   };
 }

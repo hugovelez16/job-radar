@@ -1,7 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { crearRepositorioPasada } from "../src/queries/pasada";
-import { ejecuciones, estadosOferta, ofertas, puntuaciones } from "../src/schema";
+import {
+  ejecuciones,
+  estadosOferta,
+  ofertas,
+  puntuaciones,
+  type DesglosePuntuacion,
+} from "../src/schema";
 import {
   insertarEmpresa,
   openTestDb,
@@ -171,6 +177,29 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
       expect(filas).toHaveLength(1);
       expect(filas[0]).toMatchObject({ puntuacion: 65, motivo: "Buen encaje", modelo: "sonnet" });
+    });
+
+    it("guarda el desglose recibido en la puntuacion de la oferta", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      const desglose: DesglosePuntuacion = {
+        version: 1,
+        prioridad: "flexibilidad",
+        variables: [
+          { variable: "ubicacion", peso: 20, factor: 0.8, puntos: 16, detalle: "remoto_espana" },
+        ],
+        penalizaciones: [],
+        total: 16,
+      };
+
+      await repo.guardarPuntuacion(id, {
+        puntuacion: 16,
+        motivo: "Con desglose",
+        modelo: "sonnet",
+        desglose,
+      });
+
+      const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+      expect(filas[0]?.desglose).toEqual(desglose);
     });
 
     it("una segunda puntuacion para la misma oferta devuelve creada=false y no duplica la fila", async () => {

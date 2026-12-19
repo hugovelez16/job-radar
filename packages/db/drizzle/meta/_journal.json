@@ -15,6 +15,13 @@
       "when": 1797620302307,
       "tag": "0001_envios",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797683511111,
+      "tag": "0002_desglose_puntuacion",
+      "breakpoints": true
     }
   ]
 }

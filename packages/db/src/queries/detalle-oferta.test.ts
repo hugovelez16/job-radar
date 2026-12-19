@@ -9,8 +9,14 @@ import {
   type Db,
   type TestDb,
 } from "../../tests/helpers";
-import { estadosOferta, ofertas, type EstadoOferta } from "../schema";
+import {
+  estadosOferta,
+  ofertas,
+  type DesglosePuntuacion,
+  type EstadoOferta,
+} from "../schema";
 import { guardarEstadoYNotas, obtenerDetalleOferta } from "./detalle-oferta";
+import { guardarPuntuacion } from "./puntuaciones";
 import type { EstadoListaOferta } from "./lista-ofertas";
 
 type Estado = EstadoOferta["estado"];
@@ -20,6 +26,17 @@ type Estado = EstadoOferta["estado"];
 const OFERTA_INEXISTENTE = 987654;
 
 const ESTADOS: EstadoListaOferta[] = ["nueva", "interesa", "aplicada", "entrevista", "descartada"];
+
+const DESGLOSE_PRUEBA: DesglosePuntuacion = {
+  version: 1,
+  prioridad: "sueldo",
+  variables: [
+    { variable: "puesto", peso: 25, factor: 0.53, puntos: 13.25, detalle: "aceptable" },
+    { variable: "ubicacion", peso: 20, factor: 1, puntos: 20, detalle: "granada" },
+  ],
+  penalizaciones: [{ variable: "huso_no_compatible", puntos: 20, detalle: "no_compatible" }],
+  total: 13,
+};
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("obtenerDetalleOferta", () => {
   let base: TestDb;
@@ -140,6 +157,62 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("obtenerDetalleOferta", () => {
     const detalle = await obtenerDetalleOferta(db, id);
 
     expect(detalle).toMatchObject({ id, desaparecida: true });
+  });
+
+  it("devuelve el desglose guardado igual que se escribio", async () => {
+    const id = await insertarOferta(db, { empresaId });
+    await guardarPuntuacion(db, {
+      ofertaId: id,
+      puntuacion: 13,
+      motivo: "Con desglose",
+      modelo: "sonnet",
+      desglose: DESGLOSE_PRUEBA,
+    });
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    expect(detalle).toMatchObject({ puntuacion: 13, motivo: "Con desglose" });
+    expect(detalle?.desglose).toEqual(DESGLOSE_PRUEBA);
+  });
+
+  it("fila antigua sin desglose: desglose null y puntuacion y motivo normales", async () => {
+    const id = await insertarOferta(db, { empresaId });
+    await guardarPuntuacion(db, {
+      ofertaId: id,
+      puntuacion: 58,
+      motivo: "Fila antigua",
+      modelo: "sonnet",
+    });
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    expect(detalle).toMatchObject({
+      puntuacion: 58,
+      motivo: "Fila antigua",
+      modelo: "sonnet",
+      desglose: null,
+    });
+  });
+
+  it("el desglose sale de la puntuacion mas reciente, aunque una anterior tenga desglose", async () => {
+    const id = await insertarOferta(db, { empresaId });
+    await insertarPuntuacion(db, {
+      ofertaId: id,
+      puntuacion: 40,
+      motivo: "Antigua con desglose",
+      desglose: DESGLOSE_PRUEBA,
+      creadaEn: new Date("2026-01-10T09:00:00Z"),
+    });
+    await insertarPuntuacion(db, {
+      ofertaId: id,
+      puntuacion: 60,
+      motivo: "Reciente sin desglose",
+      creadaEn: new Date("2026-02-10T09:00:00Z"),
+    });
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    expect(detalle).toMatchObject({ puntuacion: 60, desglose: null });
   });
 
   it("devuelve null si la oferta no existe", async () => {

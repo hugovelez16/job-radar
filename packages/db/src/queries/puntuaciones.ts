@@ -1,12 +1,14 @@
 import { count, gte, sql } from "drizzle-orm";
 import type { Db } from "../client.js";
-import { puntuaciones } from "../schema.js";
+import { puntuaciones, type DesglosePuntuacion } from "../schema.js";
 
 export interface NuevaPuntuacionOferta {
   ofertaId: number;
   puntuacion: number;
   motivo: string;
   modelo: string | null;
+  // Opcional: las puntuaciones sin baremo (o anteriores) se guardan con desglose null.
+  desglose?: DesglosePuntuacion | null;
 }
 
 // Numero de puntuaciones con creada_en igual o posterior a `desde`.
@@ -25,10 +27,15 @@ export async function guardarPuntuacion(
   db: Db,
   entrada: NuevaPuntuacionOferta,
 ): Promise<{ creada: boolean }> {
+  const desglose =
+    entrada.desglose === null || entrada.desglose === undefined
+      ? null
+      : JSON.stringify(entrada.desglose);
+
   const resultado = await db.execute<{ id: number }>(sql`
-    INSERT INTO puntuaciones (oferta_id, puntuacion, motivo, modelo)
+    INSERT INTO puntuaciones (oferta_id, puntuacion, motivo, modelo, desglose)
     SELECT ${entrada.ofertaId}::integer, ${entrada.puntuacion}::integer,
-           ${entrada.motivo}::text, ${entrada.modelo}::text
+           ${entrada.motivo}::text, ${entrada.modelo}::text, ${desglose}::jsonb
     WHERE NOT EXISTS (
       SELECT 1 FROM puntuaciones WHERE oferta_id = ${entrada.ofertaId}::integer
     )

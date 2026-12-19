@@ -7,7 +7,12 @@ import {
   type Db,
   type TestDb,
 } from "../../tests/helpers";
-import { estadosOferta, puntuaciones, type EstadoOferta } from "../schema";
+import {
+  estadosOferta,
+  puntuaciones,
+  type DesglosePuntuacion,
+  type EstadoOferta,
+} from "../schema";
 import {
   contarOfertas,
   LIMITE_OFERTAS_POR_DEFECTO,
@@ -105,6 +110,35 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
 
     // c (90), luego d y a (50, desempate por id descendente), y b sin puntuacion.
     expect(ids).toEqual([c, d, a, b]);
+  });
+
+  it("ordena por puntuacion descendente tambien cuando hay filas antiguas sin desglose y filas con desglose", async () => {
+    const desglose: DesglosePuntuacion = {
+      version: 1,
+      prioridad: "aprender",
+      variables: [{ variable: "puesto", peso: 30, factor: 1, puntos: 30, detalle: "prioritario" }],
+      penalizaciones: [],
+      total: 70,
+    };
+    const antigua = await insertarOferta(db, { empresaId, idExterno: "antigua" });
+    const conDesglose = await insertarOferta(db, { empresaId, idExterno: "con-desglose" });
+    await db.insert(puntuaciones).values({
+      ofertaId: antigua,
+      puntuacion: 40,
+      motivo: "Fila antigua",
+      creadaEn: new Date("2026-01-10T09:00:00Z"),
+    });
+    await db.insert(puntuaciones).values({
+      ofertaId: conDesglose,
+      puntuacion: 70,
+      motivo: "Con desglose",
+      desglose,
+      creadaEn: new Date("2026-01-10T09:00:00Z"),
+    });
+
+    const ids = (await listarOfertas(db)).map((fila) => fila.id);
+
+    expect(ids).toEqual([conDesglose, antigua]);
   });
 
   it("excluye las ofertas desaparecidas", async () => {

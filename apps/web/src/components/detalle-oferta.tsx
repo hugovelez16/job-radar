@@ -1,10 +1,29 @@
-import { estadoOfertaEnum, type DetalleOferta as DatosDetalleOferta } from "@job-radar/db";
+import {
+  estadoOfertaEnum,
+  type DesglosePuntuacion,
+  type DetalleOferta as DatosDetalleOferta,
+} from "@job-radar/db";
 import { MAX_NOTA, separarNotas } from "../lib/ofertas/formulario";
 import { clasificarPuntuacion, etiquetaEstado } from "../lib/ofertas/listado";
 import styles from "./detalle-oferta.module.css";
 
 const ESTADOS = estadoOfertaEnum.enumValues;
 const ESTADOS_RAPIDOS = ["interesa", "aplicada", "descartada"] as const;
+
+// Etiquetas legibles de las variables y penalizaciones del baremo. Una clave desconocida se muestra tal cual.
+const ETIQUETAS_DESGLOSE = new Map<string, string>([
+  ["puesto", "Puesto"],
+  ["aprendizaje", "Aprendizaje"],
+  ["ubicacion", "Ubicacion"],
+  ["ambitos", "Ambitos"],
+  ["sueldo", "Sueldo"],
+  ["tipo_empresa", "Tipo de empresa"],
+  ["contrato", "Contrato"],
+  ["experiencia", "Experiencia"],
+  ["idioma_no_compatible", "Idioma no compatible"],
+  ["region_no_compatible", "Region no compatible"],
+  ["huso_no_compatible", "Huso no compatible"],
+]);
 
 interface Props {
   oferta: DatosDetalleOferta;
@@ -16,10 +35,78 @@ function esUrlWeb(url: string): boolean {
   return /^https?:\/\//.test(url);
 }
 
+function etiquetaDesglose(clave: string): string {
+  return ETIQUETAS_DESGLOSE.get(clave) ?? clave;
+}
+
+function porcentaje(factor: number): string {
+  return `${Math.round(factor * 100)} %`;
+}
+
+function SeccionDesglose({ desglose }: { desglose: DesglosePuntuacion }) {
+  return (
+    <section className={styles.tarjeta} aria-labelledby="desglose-titulo">
+      <h2 id="desglose-titulo" className={styles.subtitulo}>
+        Desglose de la puntuacion
+      </h2>
+      <div className={styles.tablaContenedor}>
+        <table className={styles.tabla}>
+          <thead>
+            <tr>
+              <th scope="col">Variable</th>
+              <th scope="col" className={styles.numero}>
+                Peso
+              </th>
+              <th scope="col" className={styles.numero}>
+                Factor
+              </th>
+              <th scope="col" className={styles.numero}>
+                Puntos
+              </th>
+              <th scope="col">Detalle</th>
+            </tr>
+          </thead>
+          <tbody>
+            {desglose.variables.map((variable, indice) => (
+              <tr key={`variable-${indice}`}>
+                <td>{etiquetaDesglose(variable.variable)}</td>
+                <td className={styles.numero}>{variable.peso}</td>
+                <td className={styles.numero}>{porcentaje(variable.factor)}</td>
+                <td className={styles.numero}>{variable.puntos}</td>
+                <td>{variable.detalle}</td>
+              </tr>
+            ))}
+            {desglose.penalizaciones.map((penalizacion, indice) => (
+              <tr key={`penalizacion-${indice}`} className={styles.penalizacion}>
+                <td>{etiquetaDesglose(penalizacion.variable)}</td>
+                <td className={styles.numero} />
+                <td className={styles.numero} />
+                <td className={styles.numero}>{`-${penalizacion.puntos}`}</td>
+                <td>{penalizacion.detalle}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row">Total</th>
+              <td className={styles.numero} />
+              <td className={styles.numero} />
+              <td className={styles.numero}>{desglose.total}</td>
+              <td />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export function DetalleOferta({ oferta, error }: Props) {
   const { nota, cvEnviado } = separarNotas(oferta.notas);
   const puntuacion = clasificarPuntuacion(oferta.puntuacion);
   const rutaGuardado = `/api/ofertas/${oferta.id}`;
+  // Las filas anteriores al baremo tienen desglose null; una forma inesperada no se pinta.
+  const desglose = Array.isArray(oferta.desglose?.variables) ? oferta.desglose : null;
 
   return (
     <article className={styles.articulo}>
@@ -110,6 +197,8 @@ export function DetalleOferta({ oferta, error }: Props) {
           </h2>
           <pre className={styles.descripcion}>{oferta.texto}</pre>
         </section>
+
+        {desglose !== null ? <SeccionDesglose desglose={desglose} /> : null}
 
         <aside className={`${styles.tarjeta} ${styles.panelSeguimiento}`} aria-labelledby="seguimiento-titulo">
           <h2 id="seguimiento-titulo" className={styles.subtitulo}>

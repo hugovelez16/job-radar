@@ -23,7 +23,7 @@ const TABLAS_ESPERADAS = [
   "puntuaciones",
 ];
 
-const ETIQUETAS = ["0000_esquema_inicial", "0001_envios"];
+const ETIQUETAS = ["0000_esquema_inicial", "0001_envios", "0002_desglose_puntuacion"];
 
 interface Salida {
   log: (mensaje: string) => void;
@@ -127,7 +127,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("migrador de produccion", () => 
     await vaciarBase();
   });
 
-  it("aplica 0000 y 0001 en orden sobre una base vacia", async () => {
+  it("aplica 0000, 0001 y 0002 en orden sobre una base vacia", async () => {
     const resultado = await aplicarMigraciones(url);
 
     expect(resultado.aplicadas).toEqual(ETIQUETAS);
@@ -156,7 +156,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("migrador de produccion", () => 
     const [a, b] = await Promise.all([aplicarMigraciones(url), aplicarMigraciones(url)]);
 
     expect([...a.aplicadas, ...b.aplicadas]).toEqual(ETIQUETAS);
-    expect(await registro()).toHaveLength(2);
+    expect(await registro()).toHaveLength(3);
   });
 
   it("la CLI informa y termina con 0 en ambas ejecuciones", async () => {
@@ -187,7 +187,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("migrador de produccion", () => 
     expect(salida.errores.join("\n")).toContain("[ERROR]");
   });
 
-  it("registrarComoAplicadas alinea la base hecha a mano y despues solo se aplica 0001", async () => {
+  it("registrarComoAplicadas alinea la base hecha a mano y despues solo se aplican 0001 y 0002", async () => {
     await aplicarAMano("0000_esquema_inicial");
 
     const registradas = await registrarComoAplicadas(url, "0000_esquema_inicial");
@@ -198,7 +198,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("migrador de produccion", () => 
     expect(await registro()).toHaveLength(1);
 
     const resultado = await aplicarMigraciones(url);
-    expect(resultado.aplicadas).toEqual(["0001_envios"]);
+    expect(resultado.aplicadas).toEqual(["0001_envios", "0002_desglose_puntuacion"]);
     expect(await tablasPublicas()).toEqual(TABLAS_ESPERADAS);
 
     const esperadas = readMigrationFiles({ migrationsFolder: CARPETA_MIGRACIONES });

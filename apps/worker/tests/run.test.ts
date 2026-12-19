@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeAll, describe, it, expect, vi } from "vitest";
 import { ejecutarPasada } from "../src/run.js";
 import type {
   Conector,
@@ -10,7 +10,9 @@ import type {
 } from "../src/run.js";
 import type { OfertaNormalizada } from "../src/connectors/types.js";
 import { TopeDiario, type ResultadoPuntuacion } from "../src/scoring/claude.js";
-import type { Perfil } from "../src/scoring/perfil.js";
+import { cargarPerfil, type Perfil } from "../src/scoring/perfil.js";
+import type { DesglosePuntuacion } from "@job-radar/db";
+import { fileURLToPath } from "node:url";
 
 const INICIO = new Date("2026-06-01T10:00:00Z");
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -592,13 +594,13 @@ describe("ejecutarPasada", () => {
   });
 
   describe("puntuacion de ofertas nuevas", () => {
-    const PERFIL: Perfil = {
-      version: 1,
-      ubicacion: { aceptadas: ["remoto_espana", "granada_presencial_o_hibrido"] },
-      sueldo: { moneda: "EUR", minimo_orientativo: 30000 },
-      descartes: ["Desarrollo frontend a mano"],
-      experiencia_pedida: { aviso_sobre_anos: 5 },
-    };
+    // Perfil real, cargado antes de las pruebas del grupo y no al importar el fichero.
+    let PERFIL: Perfil;
+    beforeAll(() => {
+      PERFIL = cargarPerfil(
+        fileURLToPath(new URL("../../../config/perfil.yaml", import.meta.url)),
+      );
+    });
 
     // Opciones nuevas en cada llamada; el modelo no se ejecuta porque puntuarLote va simulado.
     function opcionesPrueba() {
@@ -623,8 +625,25 @@ describe("ejecutarPasada", () => {
       });
     }
 
+    // Desglose minimo cuyo total coincide con la puntuacion simulada.
+    function desgloseDe(total: number): DesglosePuntuacion {
+      return {
+        version: 1,
+        prioridad: "aprender",
+        variables: [{ variable: "puesto", peso: 25, factor: 1, puntos: 25, detalle: "prioritario" }],
+        penalizaciones: [],
+        total,
+      };
+    }
+
     function puntuada(puntuacion: number, motivos: string[] = ["encaje con backend"]): ResultadoPuntuacion {
-      return { estado: "puntuada", puntuacion, motivos, modelo: "sonnet" };
+      return {
+        estado: "puntuada",
+        puntuacion,
+        motivos,
+        modelo: "sonnet",
+        desglose: desgloseDe(puntuacion),
+      };
     }
 
     function sinPuntuar(razon: "error_api" | "tope_diario", detalle: string): ResultadoPuntuacion {
@@ -706,7 +725,7 @@ describe("ejecutarPasada", () => {
       const conector = vi.fn<Conector>(async () => [
         ofertaPuntuable("1"),
         ofertaPuntuable("2", { titulo: "Desarrollador frontend" }),
-        ofertaPuntuable("3", { ubicacion: "Madrid" }),
+        ofertaPuntuable("3", { ubicacion: "New York, NY" }),
       ]);
       const { ejecutar, repo } = montar({
         empresas: [empresa(1)],
@@ -777,6 +796,7 @@ describe("ejecutarPasada", () => {
         puntuacion: 82,
         motivo: "encaje con backend; remoto",
         modelo: "sonnet",
+        desglose: desgloseDe(82),
       });
       expect(resumen.ofertasPuntuadas).toBe(1);
       expect(resumen.ofertasSinPuntuar).toBe(0);
@@ -1190,6 +1210,7 @@ describe("ejecutarPasada", () => {
           puntuacion: 70,
           motivo: "encaje con backend",
           modelo: "sonnet",
+          desglose: desgloseDe(70),
         });
 
         const segunda = await ejecutar();

@@ -15,6 +15,8 @@ export interface OpcionesEscucha {
   actualizarEstado: DepsCallback["actualizarEstado"];
   actualizarEmpresa: DepsCallback["actualizarEmpresa"];
   onError: (error: unknown) => void;
+  // Se llama cuando un sondeo vuelve a funcionar tras haber fallado.
+  onRecuperada?: () => void;
   esperar?: (ms: number) => Promise<void>;
   timeoutSegundos?: number;
 }
@@ -36,6 +38,7 @@ export function iniciarEscucha(opciones: OpcionesEscucha): Escucha {
 
   let detenido = false;
   let offset = 0;
+  let fallando = false;
 
   const bucle = async (): Promise<void> => {
     while (!detenido) {
@@ -43,12 +46,17 @@ export function iniciarEscucha(opciones: OpcionesEscucha): Escucha {
       try {
         actualizaciones = await cliente.obtenerActualizaciones(offset, timeoutSegundos);
       } catch (error) {
+        fallando = true;
         onError(error);
         // Tras un fallo se espera antes de reintentar, con el mismo offset.
         if (!detenido) {
           await esperar(PAUSA_TRAS_ERROR_MS);
         }
         continue;
+      }
+      if (fallando) {
+        fallando = false;
+        opciones.onRecuperada?.();
       }
 
       for (const actualizacion of actualizaciones) {
