@@ -8,6 +8,7 @@ import {
   ESQUEMA_SALIDA_JSON,
   construirPromptOferta,
   construirPromptSistema,
+  extraerVeredicto,
   salidaPuntuacionSchema,
 } from "../src/scoring/prompt.js";
 
@@ -93,6 +94,13 @@ describe("construirPromptSistema", () => {
 
   it.each(Object.keys(CAMPOS_JUICIO))("menciona el campo %s del juicio", (campo) => {
     expect(sistema).toContain(campo);
+  });
+
+  it("menciona veredicto con sus valores aceptar y rechazar, y motivo_veredicto", () => {
+    expect(sistema).toContain("veredicto");
+    expect(sistema).toContain("aceptar");
+    expect(sistema).toContain("rechazar");
+    expect(sistema).toContain("motivo_veredicto");
   });
 });
 
@@ -222,17 +230,26 @@ describe("construirPromptOferta", () => {
 describe("ESQUEMA_SALIDA_JSON", () => {
   const propiedades = ESQUEMA_SALIDA_JSON.properties as Record<
     string,
-    { type?: string; enum?: unknown[]; minItems?: number; maxItems?: number }
+    { type?: string; enum?: unknown[]; minItems?: number; maxItems?: number; maxLength?: number }
   >;
 
-  it("es un objeto sin propiedades extra que exige las siete claves de juicio y los motivos", () => {
+  it("es un objeto sin propiedades extra que exige las siete claves de juicio, los motivos y el veredicto", () => {
     expect(ESQUEMA_SALIDA_JSON).toMatchObject({
       type: "object",
       additionalProperties: false,
     });
     expect([...(ESQUEMA_SALIDA_JSON.required as string[])].sort()).toEqual(
-      [...Object.keys(CAMPOS_JUICIO), "motivos"].sort(),
+      [...Object.keys(CAMPOS_JUICIO), "motivos", "veredicto", "motivo_veredicto"].sort(),
     );
+  });
+
+  it("veredicto es un string con enum aceptar o rechazar", () => {
+    expect(propiedades.veredicto).toMatchObject({ type: "string" });
+    expect(propiedades.veredicto?.enum).toEqual(["aceptar", "rechazar"]);
+  });
+
+  it("motivo_veredicto es un string de como maximo 300 caracteres", () => {
+    expect(propiedades.motivo_veredicto).toMatchObject({ type: "string", maxLength: 300 });
   });
 
   it("no incluye la antigua puntuacion numerica", () => {
@@ -289,5 +306,102 @@ describe("salidaPuntuacionSchema", () => {
     const motivos = ["a", "b", "c", "d", "e", "f"];
 
     expect(salidaPuntuacionSchema.safeParse({ ...JUICIO_VALIDO, motivos }).success).toBe(false);
+  });
+
+  // claude.ts quita veredicto y motivo_veredicto antes de validar; el schema no los conoce.
+  it.each(["veredicto", "motivo_veredicto"])(
+    "rechaza el campo %s, que claude.ts retira antes de validar",
+    (campo) => {
+      const entrada = { ...JUICIO_VALIDO, [campo]: campo === "veredicto" ? "aceptar" : "Motivo" };
+
+      expect(salidaPuntuacionSchema.safeParse(entrada).success).toBe(false);
+    },
+  );
+});
+
+describe("extraerVeredicto", () => {
+  it("con veredicto aceptar devuelve aceptar, el motivo recibido y no devuelve aviso", () => {
+    const resultado = extraerVeredicto({
+      veredicto: "aceptar",
+      motivo_veredicto: "Encaja con el perfil",
+    });
+
+    expect(resultado).toEqual({ veredicto: "aceptar", motivo: "Encaja con el perfil" });
+    expect(resultado).not.toHaveProperty("aviso");
+  });
+
+  it("con veredicto rechazar devuelve rechazar y su motivo", () => {
+    const resultado = extraerVeredicto({
+      veredicto: "rechazar",
+      motivo_veredicto: "Exige ingles nativo",
+    });
+
+    expect(resultado).toEqual({ veredicto: "rechazar", motivo: "Exige ingles nativo" });
+    expect(resultado).not.toHaveProperty("aviso");
+  });
+
+  it.each([
+    ["vacio", ""],
+    ["solo espacios", "   "],
+  ])("con motivo_veredicto %s devuelve motivo null sin aviso", (_nombre, motivo) => {
+    const resultado = extraerVeredicto({ veredicto: "rechazar", motivo_veredicto: motivo });
+
+    expect(resultado).toEqual({ veredicto: "rechazar", motivo: null });
+    expect(resultado).not.toHaveProperty("aviso");
+  });
+
+  it("con motivo_veredicto que no es texto devuelve motivo null sin aviso", () => {
+    const resultado = extraerVeredicto({ veredicto: "rechazar", motivo_veredicto: 5 });
+
+    expect(resultado).toEqual({ veredicto: "rechazar", motivo: null });
+    expect(resultado).not.toHaveProperty("aviso");
+  });
+
+  it("recorta el motivo a 300 caracteres", () => {
+    const resultado = extraerVeredicto({
+      veredicto: "rechazar",
+      motivo_veredicto: "x".repeat(400),
+    });
+
+    expect(resultado.motivo).toHaveLength(300);
+    expect(resultado.motivo).toBe("x".repeat(300));
+  });
+
+  it("sin veredicto devuelve aceptar, motivo null y un aviso en espanol que menciona el veredicto", () => {
+    const resultado = extraerVeredicto({ puesto: "prioritario" });
+
+    expect(resultado).toMatchObject({ veredicto: "aceptar", motivo: null });
+    expect(typeof resultado.aviso).toBe("string");
+    expect(resultado.aviso).toMatch(/veredicto/);
+  });
+
+  it.each([
+    ["un valor fuera de enum", "quizas"],
+    ["un booleano", true],
+    ["un numero", 1],
+    ["null", null],
+    ["mayusculas", "Rechazar"],
+  ])("con veredicto %s devuelve aceptar, motivo null y aviso", (_nombre, valor) => {
+    const resultado = extraerVeredicto({ veredicto: valor, motivo_veredicto: "Dudoso" });
+
+    expect(resultado).toMatchObject({ veredicto: "aceptar", motivo: null });
+    expect(typeof resultado.aviso).toBe("string");
+    expect(resultado.aviso?.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["null", null],
+    ["un texto", "rechazar"],
+    ["un numero", 42],
+    ["indefinido", undefined],
+    ["un array", ["rechazar"]],
+  ])("si la salida es %s devuelve aceptar con aviso y no lanza", (_nombre, salida) => {
+    let resultado: ReturnType<typeof extraerVeredicto> | undefined;
+
+    expect(() => {
+      resultado = extraerVeredicto(salida);
+    }).not.toThrow();
+    expect(resultado).toMatchObject({ veredicto: "aceptar", motivo: null });
+    expect(typeof resultado?.aviso).toBe("string");
   });
 });

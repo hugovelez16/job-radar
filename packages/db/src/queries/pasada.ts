@@ -37,6 +37,8 @@ export interface PuntuacionPasada {
   motivo: string;
   modelo: string;
   desglose?: DesglosePuntuacion | null;
+  // true si el agente descarta la oferta: pasa su estado a 'rechazada_por_agente' (ver guardarPuntuacion).
+  rechazada?: boolean;
 }
 
 // Oferta activa sin puntuacion, con los campos que necesita el worker para puntuarla.

@@ -26,6 +26,10 @@ const CONTRATOS = [
 const IDIOMAS = ["compatible", "no_compatible", "desconocido"] as const;
 const REGIONES = ["compatible", "no_compatible", "desconocida"] as const;
 const HUSOS = ["compatible", "no_compatible", "desconocido"] as const;
+const VEREDICTOS = ["aceptar", "rechazar"] as const;
+const LONGITUD_MAXIMA_MOTIVO_VEREDICTO = 300;
+
+export type Veredicto = (typeof VEREDICTOS)[number];
 
 export interface JuicioOferta {
   puesto: (typeof PUESTOS)[number];
@@ -74,6 +78,8 @@ export function construirPromptSistema(perfil: Perfil): string {
     "- idioma: compatible si se puede trabajar en espanol o ingles; no_compatible si exige otro idioma; desconocido si la oferta no lo dice.",
     "- region_contratacion: no_compatible si limita la contratacion a residentes o a quien tiene permiso de trabajo en una region fuera de Europa o donde el candidato no puede trabajar; compatible en otro caso; desconocida si la oferta no lo dice.",
     "- huso_horario: no_compatible si exige solapar con un huso horario incompatible con Europa; compatible en otro caso; desconocido si la oferta no lo dice.",
+    "- veredicto: aceptar o rechazar. Rechaza solo si la oferta encaja claramente mal con el perfil (puesto fuera del perfil o alguno de sus descartes); en la duda, aceptar.",
+    "- motivo_veredicto: una frase breve que explique el veredicto.",
     "Da de 1 a 5 motivos breves.",
     "Responde solo con los datos pedidos por el esquema de salida.",
     "",
@@ -110,7 +116,7 @@ const CAMPOS_JUICIO = [
 export const ESQUEMA_SALIDA_JSON: Record<string, unknown> = {
   type: "object",
   additionalProperties: false,
-  required: [...CAMPOS_JUICIO.map(([campo]) => campo), "motivos"],
+  required: [...CAMPOS_JUICIO.map(([campo]) => campo), "motivos", "veredicto", "motivo_veredicto"],
   properties: {
     ...Object.fromEntries(
       CAMPOS_JUICIO.map(([campo, valores]) => [campo, { type: "string", enum: [...valores] }]),
@@ -121,10 +127,47 @@ export const ESQUEMA_SALIDA_JSON: Record<string, unknown> = {
       maxItems: 5,
       items: { type: "string", maxLength: 300 },
     },
+    veredicto: { type: "string", enum: [...VEREDICTOS] },
+    motivo_veredicto: {
+      type: "string",
+      minLength: 1,
+      maxLength: LONGITUD_MAXIMA_MOTIVO_VEREDICTO,
+    },
   },
 };
 
+export interface ExtraccionVeredicto {
+  veredicto: Veredicto;
+  motivo: string | null;
+  aviso?: string;
+}
+
+// Lee el veredicto del objeto estructurado del modelo. Nunca lanza: si falta o no es valido,
+// devuelve aceptar con un aviso, para que la oferta siga puntuada como antes.
+export function extraerVeredicto(salida: unknown): ExtraccionVeredicto {
+  if (typeof salida !== "object" || salida === null || Array.isArray(salida)) {
+    return { veredicto: "aceptar", motivo: null, aviso: "la salida no es un objeto con veredicto" };
+  }
+
+  const campos = salida as Record<string, unknown>;
+  const valor = campos.veredicto;
+  if (typeof valor !== "string" || !(VEREDICTOS as readonly string[]).includes(valor)) {
+    return { veredicto: "aceptar", motivo: null, aviso: "veredicto ausente o invalido" };
+  }
+
+  const motivo = campos.motivo_veredicto;
+  const motivoLimpio = typeof motivo === "string" ? motivo.trim() : "";
+  return {
+    veredicto: valor as Veredicto,
+    motivo:
+      motivoLimpio === ""
+        ? null
+        : motivoLimpio.slice(0, LONGITUD_MAXIMA_MOTIVO_VEREDICTO),
+  };
+}
+
 // Validacion equivalente al esquema anterior, antes de usar la salida.
+// No incluye veredicto ni motivo_veredicto: claude.ts los retira antes de validar.
 export const salidaPuntuacionSchema = z.strictObject({
   puesto: z.enum(PUESTOS),
   aprendizaje: z.enum(APRENDIZAJES),

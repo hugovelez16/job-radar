@@ -15,12 +15,18 @@ describe("parsearFormulario", () => {
     });
   });
 
-  it.each(["nueva", "interesa", "aplicada", "entrevista", "descartada"])(
+  it.each(["nueva", "interesa", "aplicada", "entrevista", "descartada", "rechazada_por_agente"])(
     "acepta el estado '%s'",
     (estado) => {
       expect(parsearFormulario(datos({ estado }))).toMatchObject({ ok: true, estado });
     },
   );
+
+  it("acepta pasar una oferta rechazada por el agente a nueva, con nota", () => {
+    expect(
+      parsearFormulario(datos({ estado: "nueva", nota: "Lo reviso a mano" })),
+    ).toEqual({ ok: true, estado: "nueva", notas: "Lo reviso a mano" });
+  });
 
   it("rechaza el formulario sin estado", () => {
     const resultado = parsearFormulario(datos({ nota: "Sin estado" }));

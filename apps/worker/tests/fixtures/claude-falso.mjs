@@ -3,7 +3,7 @@
 // Solo para tests: no contacta con ningun servicio ni usa credenciales reales.
 //
 // Modo segun CLAUDE_FALSO_MODO: ok (def.), fuera_rango, sin_structured, no_json,
-// is_error, salida_1, lento.
+// is_error, salida_1, lento, rechaza, sin_veredicto, veredicto_invalido.
 // Si CLAUDE_FALSO_REGISTRO existe, escribe en esa ruta { argv, stdin, envKeys }.
 
 import { writeFileSync } from "node:fs";
@@ -49,10 +49,46 @@ const resultadoOk = {
     region_contratacion: "compatible",
     huso_horario: "compatible",
     motivos: ["Puesto DevOps", "Remoto en Espana"],
+    veredicto: "aceptar",
+    motivo_veredicto: "Encaja con el perfil",
   },
 };
 
+const juicioSinVeredicto = {
+  puesto: "prioritario",
+  aprendizaje: "alto",
+  tipo_empresa: "preferida",
+  contrato: "indefinido",
+  idioma: "compatible",
+  region_contratacion: "compatible",
+  huso_horario: "compatible",
+  motivos: ["Puesto DevOps", "Remoto en Espana"],
+};
+
 switch (modo) {
+  case "rechaza":
+    responder({
+      ...resultadoOk,
+      structured_output: {
+        ...resultadoOk.structured_output,
+        veredicto: "rechazar",
+        motivo_veredicto: "Exige ingles nativo",
+      },
+    });
+    break;
+  case "sin_veredicto":
+    responder({ ...resultadoOk, structured_output: juicioSinVeredicto });
+    break;
+  case "veredicto_invalido":
+    responder({
+      ...resultadoOk,
+      structured_output: {
+        ...juicioSinVeredicto,
+        veredicto: "quizas",
+        motivo_veredicto: "Dudoso",
+      },
+    });
+    break;
   case "ok":
     responder(resultadoOk);
     break;

@@ -643,7 +643,14 @@ describe("ejecutarPasada", () => {
         motivos,
         modelo: "sonnet",
         desglose: desgloseDe(puntuacion),
+        veredicto: "aceptar",
+        motivoVeredicto: null,
       };
+    }
+
+    // Puntuada con veredicto rechazar; motivo null simula un veredicto sin motivo.
+    function rechazada(motivoVeredicto: string | null, motivos: string[] = ["encaje con backend"]): ResultadoPuntuacion {
+      return { ...puntuada(70, motivos), veredicto: "rechazar", motivoVeredicto };
     }
 
     function sinPuntuar(razon: "error_api" | "tope_diario", detalle: string): ResultadoPuntuacion {
@@ -792,12 +799,16 @@ describe("ejecutarPasada", () => {
 
       const resumen = await ejecutar();
 
-      expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(101, {
-        puntuacion: 82,
-        motivo: "encaje con backend; remoto",
-        modelo: "sonnet",
-        desglose: desgloseDe(82),
-      });
+      expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+        101,
+        expect.objectContaining({
+          puntuacion: 82,
+          motivo: "encaje con backend; remoto",
+          modelo: "sonnet",
+          desglose: desgloseDe(82),
+        }),
+      );
+      expect(vi.mocked(repoMontado.guardarPuntuacion).mock.calls[0]?.[1].rechazada).not.toBe(true);
       expect(resumen.ofertasPuntuadas).toBe(1);
       expect(resumen.ofertasSinPuntuar).toBe(0);
     });
@@ -951,6 +962,132 @@ describe("ejecutarPasada", () => {
         ofertasNuevas: 0,
         ofertasPuntuadas: 0,
         ofertasSinPuntuar: 0,
+      });
+    });
+
+    describe("veredicto del modelo", () => {
+      function repoConId101(): Partial<RepositorioPasada> {
+        return { guardarOferta: vi.fn(async () => ({ id: 101, creada: true })) };
+      }
+
+      it("con veredicto rechazar guarda rechazada true y el motivo con el prefijo del agente", async () => {
+        const puntuarLote = loteSimulado(() => rechazada("Exige ingles nativo"));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(101, {
+          puntuacion: 70,
+          motivo: "Rechazada por el agente: Exige ingles nativo; encaje con backend",
+          modelo: "sonnet",
+          desglose: desgloseDe(70),
+          rechazada: true,
+        });
+      });
+
+      it("con veredicto rechazar sin motivo usa 'sin motivo indicado'", async () => {
+        const puntuarLote = loteSimulado(() => rechazada(null));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({
+            motivo: "Rechazada por el agente: sin motivo indicado; encaje con backend",
+            rechazada: true,
+          }),
+        );
+      });
+
+      it("la oferta rechazada cuenta en ofertasPuntuadas y tambien en ofertasRechazadas", async () => {
+        const puntuarLote = loteSimulado(() => rechazada("Exige ingles nativo"));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(resumen).toMatchObject({
+          ofertasPuntuadas: 1,
+          ofertasRechazadas: 1,
+          ofertasSinPuntuar: 0,
+        });
+      });
+
+      it("con veredicto aceptar el motivo es el habitual, no se marca rechazada y ofertasRechazadas es 0", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({ motivo: "encaje con backend" }),
+        );
+        expect(vi.mocked(repoMontado.guardarPuntuacion).mock.calls[0]?.[1].rechazada).not.toBe(true);
+        expect(resumen.ofertasRechazadas).toBe(0);
+      });
+
+      it("sin dependencias de puntuacion ofertasRechazadas vale 0", async () => {
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("1")]);
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+        });
+
+        const resumen = await ejecutar();
+
+        expect(resumen.ofertasRechazadas).toBe(0);
+      });
+
+      it("con avisoVeredicto registra un [WARNING] con el id y el aviso, y guarda la oferta como aceptada", async () => {
+        const aviso = "La salida no trae un veredicto valido";
+        const puntuarLote = loteSimulado(() => ({
+          ...puntuada(70),
+          avisoVeredicto: aviso,
+        }));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado, log } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(log.warn).toHaveBeenCalledWith(
+          expect.stringMatching(new RegExp(`^\\[WARNING\\] Oferta 101 .*${aviso}`)),
+        );
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({ motivo: "encaje con backend" }),
+        );
+        expect(vi.mocked(repoMontado.guardarPuntuacion).mock.calls[0]?.[1].rechazada).not.toBe(true);
+        expect(resumen).toMatchObject({ ofertasPuntuadas: 1, ofertasRechazadas: 0 });
       });
     });
 

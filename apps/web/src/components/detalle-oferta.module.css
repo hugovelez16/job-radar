@@ -161,6 +161,12 @@
   border-color: var(--estado-descartada-border);
 }
 
+.estado[data-estado="rechazada_por_agente"] {
+  background-color: var(--estado-descartada-bg);
+  color: var(--estado-descartada-fg);
+  border-color: var(--estado-descartada-border);
+}
+
 .avisoDesaparecida {
   margin: 0;
   padding: 0.75rem 1rem;

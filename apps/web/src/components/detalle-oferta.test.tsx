@@ -143,13 +143,20 @@ describe("DetalleOferta", () => {
     expect(formulario).toContain('action="/api/ofertas/42"');
   });
 
-  it("pinta un select 'estado' con las 5 opciones y marca la actual como seleccionada", () => {
+  it("pinta un select 'estado' con las 6 opciones y marca la actual como seleccionada", () => {
     const html = render({ oferta: ofertaDePrueba({ estado: "aplicada" }) });
 
     expect(html).toMatch(/<select\b[^>]*name="estado"/);
     const opciones = etiquetasOption(html);
-    expect(opciones).toHaveLength(5);
-    for (const valor of ["nueva", "interesa", "aplicada", "entrevista", "descartada"]) {
+    expect(opciones).toHaveLength(6);
+    for (const valor of [
+      "nueva",
+      "interesa",
+      "aplicada",
+      "entrevista",
+      "descartada",
+      "rechazada_por_agente",
+    ]) {
       expect(opciones.some((opcion) => opcion.includes(`value="${valor}"`))).toBe(true);
     }
     const seleccionada = opciones.filter((opcion) => /\bselected\b/.test(opcion));

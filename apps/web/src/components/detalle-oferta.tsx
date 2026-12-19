@@ -2,6 +2,7 @@ import {
   estadoOfertaEnum,
   type DesglosePuntuacion,
   type DetalleOferta as DatosDetalleOferta,
+  type EstadoDetalleOferta as EstadoOferta,
 } from "@job-radar/db";
 import { MAX_NOTA, separarNotas } from "../lib/ofertas/formulario";
 import { clasificarPuntuacion, etiquetaEstado, etiquetaModalidad } from "../lib/ofertas/listado";
@@ -41,6 +42,29 @@ function etiquetaDesglose(clave: string): string {
 
 function porcentaje(factor: number): string {
   return `${Math.round(factor * 100)} %`;
+}
+
+interface FormularioRapidoProps {
+  ruta: string;
+  estado: EstadoOferta;
+  etiqueta: string;
+  activo: boolean;
+  nota: string;
+  cvEnviado: string;
+}
+
+// Cambio de estado con un clic: POST a la ruta de guardado con el estado y los campos existentes.
+function FormularioRapido({ ruta, estado, etiqueta, activo, nota, cvEnviado }: FormularioRapidoProps) {
+  return (
+    <form className={styles.formRapido} method="POST" action={ruta}>
+      <input type="hidden" name="estado" value={estado} />
+      <input type="hidden" name="cvEnviado" value={cvEnviado} />
+      <input type="hidden" name="nota" value={nota} />
+      <button type="submit" className={styles.botonRapido} aria-pressed={activo}>
+        {etiqueta}
+      </button>
+    </form>
+  );
 }
 
 function SeccionDesglose({ desglose }: { desglose: DesglosePuntuacion }) {
@@ -213,25 +237,29 @@ export function DetalleOferta({ oferta, error }: Props) {
             <p className={styles.etiquetaBloque}>Cambio rapido de estado</p>
             <div className={styles.accionesRapidas}>
               {ESTADOS_RAPIDOS.map((estadoRapido) => (
-                <form
+                <FormularioRapido
                   key={estadoRapido}
-                  className={styles.formRapido}
-                  method="POST"
-                  action={rutaGuardado}
-                >
-                  <input type="hidden" name="estado" value={estadoRapido} />
-                  <input type="hidden" name="cvEnviado" value={cvEnviado} />
-                  <input type="hidden" name="nota" value={nota} />
-                  <button
-                    type="submit"
-                    className={styles.botonRapido}
-                    aria-pressed={oferta.estado === estadoRapido}
-                  >
-                    {etiquetaEstado(estadoRapido)}
-                  </button>
-                </form>
+                  ruta={rutaGuardado}
+                  estado={estadoRapido}
+                  etiqueta={etiquetaEstado(estadoRapido)}
+                  activo={oferta.estado === estadoRapido}
+                  nota={nota}
+                  cvEnviado={cvEnviado}
+                />
               ))}
             </div>
+            {oferta.estado === "rechazada_por_agente" ? (
+              <div className={styles.accionesRapidas}>
+                <FormularioRapido
+                  ruta={rutaGuardado}
+                  estado="nueva"
+                  etiqueta="Pasar a nueva"
+                  activo={false}
+                  nota={nota}
+                  cvEnviado={cvEnviado}
+                />
+              </div>
+            ) : null}
           </div>
 
           <form className={styles.formulario} method="POST" action={rutaGuardado}>

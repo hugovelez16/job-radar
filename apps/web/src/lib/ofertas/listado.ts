@@ -43,6 +43,7 @@ const ETIQUETAS_ESTADO: Record<EstadoListaOferta, string> = {
   aplicada: "Aplicada",
   entrevista: "Entrevista",
   descartada: "Descartada",
+  rechazada_por_agente: "Rechazada por el agente",
 };
 
 function cadenaSimple(valor: string | string[] | undefined): string | undefined {
