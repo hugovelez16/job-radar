@@ -22,20 +22,22 @@ export function CabeceraApp({ rutaActiva }: PropsCabeceraApp = {}) {
       <header className={styles.cabecera}>
         <div className={styles.interior}>
           <a className={styles.marca} href="/ofertas">
-            <span className={styles.simbolo} aria-hidden="true">
+            <span className={styles.simbolo}>
               <svg
                 width="16"
                 height="16"
-                viewBox="0 0 24 24"
+                viewBox="0 0 32 32"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth="2.5"
                 strokeLinecap="round"
-                strokeLinejoin="round"
+                role="img"
+                aria-label="Logotipo de job-radar"
               >
-                <circle cx="12" cy="12" r="9" />
-                <circle cx="12" cy="12" r="4" />
-                <line x1="12" y1="12" x2="18.36" y2="5.64" />
+                <circle cx="16" cy="16" r="11" />
+                <circle cx="16" cy="16" r="5.5" />
+                <line x1="16" y1="16" x2="23.8" y2="8.2" />
+                <circle cx="21" cy="11" r="1.6" fill="currentColor" stroke="none" />
               </svg>
             </span>
             <span>job-radar</span>
