@@ -90,6 +90,26 @@ describe("DetalleOferta", () => {
     expect(html).not.toContain("<script");
   });
 
+  it("estructura la descripcion con h3, ul y li y sin pre", () => {
+    const html = render({
+      oferta: ofertaDePrueba({
+        texto: "Somos un equipo.\nRequisitos:\n- Python\n  - SQL\n- Docker",
+      }),
+    });
+
+    expect(html).toMatch(/<h3\b[^>]*>Requisitos<\/h3>/);
+    expect(html).toContain("<ul>");
+    expect(html).toMatch(/<li>Python<ul><li>SQL<\/li><\/ul><\/li>/);
+    expect(html).toContain("<li>Docker</li>");
+    expect(html).not.toContain("<pre");
+  });
+
+  it("muestra 'Sin descripcion.' si el texto esta vacio", () => {
+    const html = render({ oferta: ofertaDePrueba({ texto: "  " }) });
+
+    expect(html).toContain("<p>Sin descripcion.</p>");
+  });
+
   it("muestra titulo, empresa, puntuacion y motivo", () => {
     const html = render({
       oferta: ofertaDePrueba({
