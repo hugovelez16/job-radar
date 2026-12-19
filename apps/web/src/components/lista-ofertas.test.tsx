@@ -12,6 +12,7 @@ function filaDePrueba(sobrescribe: Partial<FilaListaOfertas> = {}): FilaListaOfe
     sueldo: "45.000 - 52.000 EUR",
     puntuacion: 86,
     estado: "nueva",
+    modalidad: "desconocida",
     ...sobrescribe,
   };
 }
@@ -264,6 +265,67 @@ describe("ListaOfertas", () => {
       expect(enlaces[0]?.[1]).toBe(String(fila.id));
       expect(enlaces[0]?.[2]).toBe(fila.titulo);
     });
+  });
+
+  it("muestra la etiqueta de modalidad como texto junto a la ubicacion y nada si es desconocida", () => {
+    const filas: FilaListaOfertas[] = [
+      filaDePrueba({ id: 1, ubicacion: "Granada", modalidad: "remoto" }),
+      filaDePrueba({ id: 2, ubicacion: "Sevilla", modalidad: "hibrido" }),
+      filaDePrueba({ id: 3, ubicacion: "Madrid", modalidad: "presencial" }),
+      filaDePrueba({ id: 4, ubicacion: "Bilbao", modalidad: "desconocida" }),
+    ];
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={filas} total={4} pagina={1} porPagina={50} q="" />,
+    );
+    const cuerpo = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? "";
+    const filasHtml = cuerpo.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g) ?? [];
+    expect(filasHtml[0]).toContain("Remoto");
+    expect(filasHtml[1]).toContain("Hibrido");
+    expect(filasHtml[2]).toContain("Presencial");
+    expect(filasHtml[3]).not.toMatch(/Remoto|Hibrido|Presencial/);
+    expect(filasHtml[3]).not.toContain("desconocida");
+  });
+
+  it("ofrece el filtro Modalidad y lo conserva en paginacion y enlaces de descartadas", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[filaDePrueba()]}
+        total={125}
+        pagina={2}
+        porPagina={50}
+        estado="interesa"
+        q="cloud"
+        modalidad="remoto"
+      />,
+    );
+    expect(html).toMatch(/<select\b[^>]*name="modalidad"/);
+    expect(html).toContain('<option value="">Todas</option>');
+    expect(html).toContain('<option value="remoto" selected="">Remoto</option>');
+    expect(html).toContain('<option value="hibrido">Hibrido</option>');
+    expect(html).toContain('<option value="presencial">Presencial</option>');
+    expect(html).toContain('href="/ofertas?estado=interesa&amp;q=cloud&amp;modalidad=remoto"');
+    expect(html).toContain(
+      'href="/ofertas?estado=interesa&amp;q=cloud&amp;modalidad=remoto&amp;pagina=3"',
+    );
+    expect(html).toContain("Limpiar");
+
+    const vacio = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[]}
+        total={0}
+        pagina={1}
+        porPagina={50}
+        q="devops"
+        modalidad="hibrido"
+        descartadasOcultas={2}
+      />,
+    );
+    expect(vacio).toContain('href="/ofertas?estado=descartada&amp;q=devops&amp;modalidad=hibrido"');
+
+    const soloDescartadas = renderToStaticMarkup(
+      <ListaOfertas filas={[]} total={0} pagina={1} porPagina={50} q="" descartadasOcultas={3} />,
+    );
+    expect(soloDescartadas).toContain('href="/ofertas?estado=descartada"');
   });
 
   it("muestra estado vacio para filtros o busqueda activos ofreciendo quitarlos", () => {

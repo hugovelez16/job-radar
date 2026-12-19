@@ -1,5 +1,6 @@
 import { fetchJson, HttpError, type FetchJsonOptions } from "../http.js";
 import type { OfertaNormalizada } from "./types.js";
+import { ubicacionConModalidad } from "./modalidad.js";
 import {
   BoardNoEncontradoError,
   RespuestaInvalidaError,
@@ -46,7 +47,9 @@ function normalizarPosting(slug: string, posting: unknown): OfertaNormalizada {
     throw new RespuestaInvalidaError(slug, "posting sin id, text o hostedUrl", "Lever");
   }
   const categorias = esRegistro(posting.categories) ? posting.categories : {};
-  const ubicacion = typeof categorias.location === "string" ? categorias.location : "";
+  const ubicacionAts = typeof categorias.location === "string" ? categorias.location : "";
+  const workplaceType = typeof posting.workplaceType === "string" ? posting.workplaceType : undefined;
+  const ubicacion = ubicacionConModalidad(ubicacionAts, workplaceType);
   const { descriptionPlain, description } = posting;
   let texto = "";
   if (typeof descriptionPlain === "string") {

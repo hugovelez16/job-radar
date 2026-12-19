@@ -71,8 +71,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
         sueldo: "45.000 EUR",
         puntuacion: null,
         estado: "nueva",
+        modalidad: "desconocida",
       },
     ]);
+  });
+
+  it("filtra por modalidad con paginacion y conteo coherentes", async () => {
+    const r1 = await insertarOferta(db, { empresaId, idExterno: "r1", ubicacion: "Remoto" });
+    const r2 = await insertarOferta(db, { empresaId, idExterno: "r2", titulo: "Remote Engineer" });
+    const h1 = await insertarOferta(db, { empresaId, idExterno: "h1", ubicacion: "Madrid (hibrido)" });
+    const p1 = await insertarOferta(db, { empresaId, idExterno: "p1", ubicacion: "Madrid (presencial)" });
+    await insertarOferta(db, { empresaId, idExterno: "d1", ubicacion: "Madrid" });
+
+    expect((await listarOfertas(db, { modalidad: "remoto" })).map((f) => f.id)).toEqual([r2, r1]);
+    expect((await listarOfertas(db, { modalidad: "hibrido" })).map((f) => f.id)).toEqual([h1]);
+    expect((await listarOfertas(db, { modalidad: "presencial" })).map((f) => f.id)).toEqual([p1]);
+    expect((await listarOfertas(db, { modalidad: "remoto" }))[0]).not.toHaveProperty("texto");
+
+    expect(await contarOfertas(db, { modalidad: "remoto" })).toBe(2);
+    expect(await contarOfertas(db, { modalidad: "hibrido" })).toBe(1);
+    expect(await contarOfertas(db, { modalidad: "presencial" })).toBe(1);
+
+    const pagina = await listarOfertas(db, { modalidad: "remoto", limite: 1, desplazamiento: 1 });
+    expect(pagina.map((f) => f.id)).toEqual([r1]);
+    expect(pagina[0]?.modalidad).toBe("remoto");
   });
 
   it("devuelve ubicacion y sueldo nulos cuando la oferta no los tiene", async () => {

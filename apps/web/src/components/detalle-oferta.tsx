@@ -4,7 +4,7 @@ import {
   type DetalleOferta as DatosDetalleOferta,
 } from "@job-radar/db";
 import { MAX_NOTA, separarNotas } from "../lib/ofertas/formulario";
-import { clasificarPuntuacion, etiquetaEstado } from "../lib/ofertas/listado";
+import { clasificarPuntuacion, etiquetaEstado, etiquetaModalidad } from "../lib/ofertas/listado";
 import styles from "./detalle-oferta.module.css";
 
 const ESTADOS = estadoOfertaEnum.enumValues;
@@ -104,6 +104,7 @@ function SeccionDesglose({ desglose }: { desglose: DesglosePuntuacion }) {
 export function DetalleOferta({ oferta, error }: Props) {
   const { nota, cvEnviado } = separarNotas(oferta.notas);
   const puntuacion = clasificarPuntuacion(oferta.puntuacion);
+  const textoModalidad = etiquetaModalidad(oferta.modalidad);
   const rutaGuardado = `/api/ofertas/${oferta.id}`;
   // Las filas anteriores al baremo tienen desglose null; una forma inesperada no se pinta.
   const desglose = Array.isArray(oferta.desglose?.variables) ? oferta.desglose : null;
@@ -135,7 +136,10 @@ export function DetalleOferta({ oferta, error }: Props) {
         <dl className={styles.metadatos}>
           <div className={styles.dato}>
             <dt>Ubicacion</dt>
-            <dd>{oferta.ubicacion ?? "Sin indicar"}</dd>
+            <dd>
+              {oferta.ubicacion ?? "Sin indicar"}
+              {textoModalidad ? ` (${textoModalidad})` : ""}
+            </dd>
           </div>
           <div className={styles.dato}>
             <dt>Sueldo</dt>

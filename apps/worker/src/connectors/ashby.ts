@@ -1,5 +1,6 @@
 import { fetchJson, HttpError, type FetchJsonOptions } from "../http.js";
 import type { OfertaNormalizada } from "./types.js";
+import { ubicacionConModalidad } from "./modalidad.js";
 import {
   BoardNoEncontradoError,
   RespuestaInvalidaError,
@@ -35,6 +36,17 @@ function formatearSueldo(compensacion: unknown): string | undefined {
   return undefined;
 }
 
+const MODALIDADES_VALIDAS: ReadonlySet<string> = new Set(["Remote", "Hybrid", "OnSite"]);
+
+// workplaceType si es uno de los valores conocidos; si no, isRemote === true es remoto.
+function modalidadAshby(job: Record<string, unknown>): string | undefined {
+  const { workplaceType, isRemote } = job;
+  if (typeof workplaceType === "string" && MODALIDADES_VALIDAS.has(workplaceType)) {
+    return workplaceType;
+  }
+  return isRemote === true ? "Remote" : undefined;
+}
+
 function normalizarJob(name: string, job: unknown): OfertaNormalizada {
   if (!esRegistro(job)) {
     throw new RespuestaInvalidaError(name, "job no es un objeto", "Ashby");
@@ -43,7 +55,8 @@ function normalizarJob(name: string, job: unknown): OfertaNormalizada {
   if (typeof id !== "string" || typeof title !== "string" || typeof url !== "string") {
     throw new RespuestaInvalidaError(name, "job sin id, title o jobUrl", "Ashby");
   }
-  const ubicacion = typeof job.location === "string" ? job.location : "";
+  const ubicacionAts = typeof job.location === "string" ? job.location : "";
+  const ubicacion = ubicacionConModalidad(ubicacionAts, modalidadAshby(job));
   const { descriptionPlain, descriptionHtml } = job;
   let texto = "";
   if (typeof descriptionPlain === "string") {

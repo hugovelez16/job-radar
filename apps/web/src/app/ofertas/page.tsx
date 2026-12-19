@@ -24,6 +24,7 @@ interface Props {
   searchParams: Promise<{
     estado?: string | string[];
     q?: string | string[];
+    modalidad?: string | string[];
     pagina?: string | string[];
   }>;
 }
@@ -45,6 +46,7 @@ export default async function OfertasPage({ searchParams }: Props) {
       ? await contarOfertas(db, {
           estado: "descartada",
           busqueda: filtros.q || undefined,
+          modalidad: filtros.modalidad,
         })
       : 0;
   const totalPaginas = Math.max(1, Math.ceil(total / LIMITE_OFERTAS_POR_DEFECTO));
@@ -66,6 +68,7 @@ export default async function OfertasPage({ searchParams }: Props) {
       porPagina={LIMITE_OFERTAS_POR_DEFECTO}
       estado={filtros.estado}
       q={filtros.q}
+      modalidad={filtros.modalidad}
       descartadasOcultas={descartadasOcultas}
     />
   );

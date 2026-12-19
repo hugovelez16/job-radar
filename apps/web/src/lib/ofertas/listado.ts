@@ -1,10 +1,14 @@
 import {
   estadoOfertaEnum,
+  MODALIDADES_FILTRABLES,
   type EstadoListaOferta,
   type FiltroListaOfertas,
+  type ModalidadFiltrable,
+  type ModalidadOferta,
 } from "@job-radar/db";
 
 export const ESTADOS_OFERTA = estadoOfertaEnum.enumValues;
+export const MODALIDADES_OFERTA = MODALIDADES_FILTRABLES;
 export const ESTADO_FILTRO_TODAS = "todas" as const;
 export const MAX_BUSQUEDA = 120;
 export const UMBRAL_PUNTUACION_ALTA = 80;
@@ -15,12 +19,14 @@ export type FiltroEstadoOfertas = EstadoListaOferta | typeof ESTADO_FILTRO_TODAS
 export interface ParametrosListaRaw {
   estado?: string | string[];
   q?: string | string[];
+  modalidad?: string | string[];
   pagina?: string | string[];
 }
 
 export interface FiltrosListaOfertas {
   estado?: FiltroEstadoOfertas;
   q: string;
+  modalidad?: ModalidadFiltrable;
   pagina: number;
 }
 
@@ -51,6 +57,11 @@ function parsearEstado(valor: string | string[] | undefined): FiltroEstadoOferta
   return ESTADOS_OFERTA.find((estado) => estado === texto);
 }
 
+function parsearModalidad(valor: string | string[] | undefined): ModalidadFiltrable | undefined {
+  const texto = cadenaSimple(valor);
+  return MODALIDADES_OFERTA.find((modalidad) => modalidad === texto);
+}
+
 function parsearPagina(valor: string | string[] | undefined): number {
   const texto = cadenaSimple(valor)?.trim();
   if (!texto || !/^\d+$/.test(texto)) {
@@ -68,29 +79,33 @@ export function parsearFiltrosOfertas(params: ParametrosListaRaw): FiltrosListaO
   return {
     estado: parsearEstado(params.estado),
     q: qRaw.trim().slice(0, MAX_BUSQUEDA),
+    modalidad: parsearModalidad(params.modalidad),
     pagina: parsearPagina(params.pagina),
   };
 }
 
 export function construirFiltroConsultaOfertas(
-  filtros: Pick<FiltrosListaOfertas, "estado" | "q">,
-): Pick<FiltroListaOfertas, "estado" | "incluirDescartadas" | "busqueda"> {
+  filtros: Pick<FiltrosListaOfertas, "estado" | "q" | "modalidad">,
+): Pick<FiltroListaOfertas, "estado" | "incluirDescartadas" | "busqueda" | "modalidad"> {
   const busqueda = filtros.q || undefined;
   if (filtros.estado === ESTADO_FILTRO_TODAS) {
     return {
       incluirDescartadas: true,
       busqueda,
+      modalidad: filtros.modalidad,
     };
   }
   return {
     estado: filtros.estado,
     busqueda,
+    modalidad: filtros.modalidad,
   };
 }
 
 export function construirUrlOfertas(opciones: {
   estado?: FiltroEstadoOfertas;
   q?: string;
+  modalidad?: ModalidadFiltrable;
   pagina?: number;
 }): string {
   const search = new URLSearchParams();
@@ -100,6 +115,9 @@ export function construirUrlOfertas(opciones: {
   const q = opciones.q?.trim() ?? "";
   if (q !== "") {
     search.set("q", q);
+  }
+  if (opciones.modalidad) {
+    search.set("modalidad", opciones.modalidad);
   }
   if (opciones.pagina && opciones.pagina > 1) {
     search.set("pagina", String(opciones.pagina));
@@ -123,6 +141,16 @@ export function clasificarPuntuacion(puntuacion: number | null): ClasificacionPu
 
 export function etiquetaEstado(estado: EstadoListaOferta): string {
   return ETIQUETAS_ESTADO[estado];
+}
+
+const ETIQUETAS_MODALIDAD: Record<ModalidadFiltrable, string> = {
+  remoto: "Remoto",
+  hibrido: "Hibrido",
+  presencial: "Presencial",
+};
+
+export function etiquetaModalidad(modalidad: ModalidadOferta): string | null {
+  return modalidad === "desconocida" ? null : ETIQUETAS_MODALIDAD[modalidad];
 }
 
 export function etiquetaFiltroEstado(estado: FiltroEstadoOfertas): string {

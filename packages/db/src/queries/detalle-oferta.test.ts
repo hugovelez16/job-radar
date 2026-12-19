@@ -94,6 +94,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("obtenerDetalleOferta", () => {
       puntuacion: 72,
       motivo: "Encaja con el perfil",
       modelo: "modelo-de-prueba",
+      modalidad: "desconocida",
     });
     expect(detalle?.primeraVez).toBeInstanceOf(Date);
     expect(detalle?.ultimaVez).toBeInstanceOf(Date);

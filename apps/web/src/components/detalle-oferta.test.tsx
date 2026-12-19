@@ -44,6 +44,7 @@ function ofertaDePrueba(
     motivo: "Encaja con el perfil",
     modelo: null,
     desglose: null,
+    modalidad: "desconocida",
     ...sobrescribe,
   };
 }
@@ -66,6 +67,18 @@ function etiquetasA(html: string): string[] {
 function etiquetasOption(html: string): string[] {
   return html.match(/<option\b[^>]*>/g) ?? [];
 }
+
+describe("DetalleOferta modalidad", () => {
+  it("muestra la modalidad junto a la ubicacion y nada si es desconocida", () => {
+    expect(render({ oferta: ofertaDePrueba({ modalidad: "remoto" }) })).toContain("Remoto");
+    expect(render({ oferta: ofertaDePrueba({ modalidad: "hibrido" }) })).toContain("Hibrido");
+    expect(render({ oferta: ofertaDePrueba({ modalidad: "presencial" }) })).toContain(
+      "Presencial",
+    );
+    const html = render({ oferta: ofertaDePrueba({ modalidad: "desconocida" }) });
+    expect(html).not.toMatch(/Remoto|Hibrido|Presencial|desconocida/);
+  });
+});
 
 describe("DetalleOferta", () => {
   it("escapa el texto de la oferta y no deja etiquetas script en el HTML", () => {
