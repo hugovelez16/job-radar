@@ -9,6 +9,7 @@ import {
   MAX_BUSQUEDA,
   type FiltroEstadoOfertas,
 } from "../lib/ofertas/listado";
+import { EnlaceFila } from "./enlace-fila";
 import styles from "./lista-ofertas.module.css";
 
 export interface PropsListaOfertas {
@@ -190,9 +191,9 @@ export function ListaOfertas({
                   return (
                     <tr key={fila.id}>
                       <td className={styles.celdaTitulo} data-label="Puesto">
-                        <a className={styles.enlaceOferta} href={`/ofertas/${fila.id}`}>
+                        <EnlaceFila className={styles.enlaceOferta} href={`/ofertas/${fila.id}`}>
                           {fila.titulo}
-                        </a>
+                        </EnlaceFila>
                       </td>
                       <td data-label="Empresa">
                         <span className={styles.valorTexto}>{fila.empresa}</span>

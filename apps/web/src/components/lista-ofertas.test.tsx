@@ -237,6 +237,35 @@ describe("ListaOfertas", () => {
     expect(html).toContain("Quitar filtros");
   });
 
+  it("tiene exactamente un enlace al detalle por fila, con el titulo como nombre accesible y dentro de su tr", () => {
+    const filas: FilaListaOfertas[] = [
+      filaDePrueba({ id: 11, titulo: "Platform Engineer" }),
+      filaDePrueba({ id: 12, titulo: "SRE Junior", ubicacion: null, sueldo: null, puntuacion: null }),
+      filaDePrueba({ id: 13, titulo: "Cloud Architect", estado: "descartada" }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={filas} total={3} pagina={1} porPagina={50} q="" />,
+    );
+
+    const cuerpo = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? "";
+    const filasHtml = cuerpo.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g) ?? [];
+    expect(filasHtml).toHaveLength(filas.length);
+
+    const enlacesTotales = html.match(/href="\/ofertas\/\d+"/g) ?? [];
+    expect(enlacesTotales).toHaveLength(filas.length);
+
+    filas.forEach((fila, indice) => {
+      const trHtml = filasHtml[indice] ?? "";
+      const enlaces = [
+        ...trHtml.matchAll(/<a\b[^>]*href="\/ofertas\/(\d+)"[^>]*>([\s\S]*?)<\/a>/g),
+      ];
+      expect(enlaces).toHaveLength(1);
+      expect(enlaces[0]?.[1]).toBe(String(fila.id));
+      expect(enlaces[0]?.[2]).toBe(fila.titulo);
+    });
+  });
+
   it("muestra estado vacio para filtros o busqueda activos ofreciendo quitarlos", () => {
     const htmlPorEstado = renderToStaticMarkup(
       <ListaOfertas filas={[]} total={0} pagina={1} porPagina={50} estado="entrevista" q="" />,
