@@ -8,7 +8,7 @@ job-radar avisa de ofertas de empleo que encajan con un perfil y, si el usuario 
 2. Descubre empresas nuevas a partir de ofertas que encajan y las propone para aprobar.
 3. Puntua cada oferta nueva contra `config/perfil.yaml`.
 4. Manda por Telegram un resumen diario (puesto, empresa, ubicacion, sueldo si lo hay), marca las muy buenas y enlaza a la web.
-5. La web lista las ofertas por estado (nueva, interesa, aplicada, entrevista, descartada) y lleva el registro de a que empresa y puesto se ha mandado el CV.
+5. La web lista las ofertas por estado (nueva, interesa, aplicada, entrevista, descartada, rechazada_por_agente) y lleva el registro de a que empresa y puesto se ha mandado el CV.
 6. Redacta un borrador de carta para una oferta que interesa y, solo si el propietario pulsa `Enviar` en Telegram, lo manda por correo con el CV adjunto. Cada correo se aprueba uno a uno, con un tope diario y una pausa minima entre envios (`candidaturas` en `config/perfil.yaml`), y solo va a correos que la oferta publica como via de candidatura o que el propietario indica. El servicio solo envia: nunca lee el buzon. Detalle y limites en `docs/decisiones/ADR-0004-envio-de-candidaturas.md`.
 
 ## Fuera de alcance
