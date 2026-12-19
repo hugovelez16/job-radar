@@ -5,13 +5,17 @@
 import { basename, isAbsolute, join } from 'node:path';
 
 export const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish']);
-const PREFIJOS = new Set(['env', 'command', 'sudo', 'time', 'nohup', 'exec', 'builtin', 'timeout', 'nice', 'xargs', 'doas', 'stdbuf']);
+const PREFIJOS = new Set(['env', 'command', 'sudo', 'time', 'nohup', 'exec', 'builtin', 'timeout', 'nice', 'xargs', 'doas', 'stdbuf', 'setsid', 'busybox', 'flock', 'ionice']);
 // Opciones de cada prefijo que consumen el token siguiente.
 const PREFIJOS_OPCIONES_CON_VALOR = {
   sudo: new Set(['-u', '-g', '-C', '-h', '-p', '-U', '-T', '-D', '-R']),
   env: new Set(['-u', '-C', '-S']),
   timeout: new Set(['-s', '-k', '--signal', '--kill-after']),
   nice: new Set(['-n']),
+  // flock: el primer posicional es el fichero de bloqueo (se salta aparte).
+  flock: new Set(['-w', '-E', '--timeout', '--wait', '--conflict-exit-code']),
+  // -t (--ignore) no lleva valor: no se incluye.
+  ionice: new Set(['-c', '-n', '-p', '-P', '-u', '--class', '--classdata', '--pid', '--pgid', '--uid']),
   xargs: new Set(['-I', '-n', '-P', '-d', '-E', '-L', '-s', '-a', '-l']),
 };
 
@@ -140,6 +144,7 @@ export function quitarPrefijos(tokens) {
   let i = 0;
   let prefijo = null;
   let duracionPendiente = false;
+  let ficheroPendiente = false;
   const prefijos = [];
   while (i < tokens.length) {
     const t = nombreComando(tokens[i]);
@@ -147,6 +152,11 @@ export function quitarPrefijos(tokens) {
       prefijo = t;
       prefijos.push(t);
       duracionPendiente = t === 'timeout';
+      ficheroPendiente = t === 'flock';
+      i++;
+    } else if (ficheroPendiente && !tokens[i].startsWith('-')) {
+      // flock <fichero> <comando>: el primer posicional es el fichero de bloqueo.
+      ficheroPendiente = false;
       i++;
     } else if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) {
       i++;
