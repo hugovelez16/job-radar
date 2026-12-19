@@ -14,6 +14,8 @@ export function esSensible(ruta) {
   const nombre = segs.at(-1) ?? '';
   if (/^\.env([.*?[].*)?$/.test(nombre) && nombre !== '.env.example') return true;
   if (/\.(pem|key|p12|pfx)$/i.test(nombre) || NOMBRES_CLAVE.test(nombre)) return true;
+  // Cualquier id_* de un directorio .ssh es clave privada, salvo la publica.
+  if (segs.at(-2) === '.ssh' && nombre.startsWith('id_') && !nombre.endsWith('.pub')) return true;
   for (let i = 0; i < segs.length; i++) {
     if (segs[i] === 'keys' && (i === 0 || segs[i - 1] === 'backend')) return true;
   }
@@ -149,8 +151,26 @@ function globCasaEnDisco(patron, cwd) {
 // `python3 -c 'open(".env")'` o `node -e 'fs.readFileSync(".env")'`.
 const INCRUSTADA = /(^|[^\w.-])\.env(?!\.example)(?![\w-])|backend\/keys\/|\.pem(?![\w.])|\/proc\/[^\s'"]*\/environ/;
 
+// Globs que pueden expandir a una clave privada de ~/.ssh (`id_*`, `*`) o a
+// /proc/<pid>/environ (`/proc/self/e*`). Los `.pub` quedan fuera.
+const CLAVES_SSH = ['id_rsa', 'id_ecdsa', 'id_ed25519', 'id_dsa'];
+function globPeligrosoFijo(patron) {
+  const segs = patron.split('/').filter(Boolean);
+  const ultimo = segs.at(-1);
+  if (!ultimo || !tieneComodin(ultimo)) return false;
+  const previo = segs.at(-2);
+  if (previo && (previo === '.ssh' || (tieneComodin(previo) && segmentoARegex(previo, { punto: true }).test('.ssh')))) {
+    const re = segmentoARegex(ultimo);
+    if (CLAVES_SSH.some((n) => re.test(n))) return true;
+  }
+  const iProc = segs.indexOf('proc');
+  if (iProc >= 0 && segs.length - iProc >= 3 && segmentoARegex(ultimo).test('environ')) return true;
+  return false;
+}
+
 export function tokenProtegido(token, cwd, { punto = false } = {}) {
   if (INCRUSTADA.test(String(token))) return String(token);
+  if (globPeligrosoFijo(String(token))) return String(token);
   // Valor pegado a una opcion corta: `-f.env`, `-o./.env`.
   const pegado = /^-[A-Za-z]+(.+)$/.exec(String(token))?.[1];
   for (const pieza of [token, pegado, ...String(token).split(/[=:,<>]+/)]) {
@@ -336,8 +356,90 @@ function evaluarBusqueda(cmd, args, cwd) {
   return `busqueda recursiva sobre '${peligrosas[0]}' sin excluir .env* y backend/keys`;
 }
 
-export function evaluarBash(comando, cwdInicial) {
+// Decodifica escapes de ANSI-C quoting / cadenas de codigo: \xHH, \NNN (octal),
+// \uHHHH, \u{H..}, \UHHHHHHHH y los escapes de un caracter habituales.
+const SIMPLES = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', f: '\f', v: '\v', e: '\x1b', '\\': '\\', "'": "'", '"': '"' };
+function decodificarEscapes(s) {
+  const cp = (n) => (n <= 0x10ffff ? String.fromCodePoint(n) : '');
+  return s.replace(
+    /\\(?:x([0-9a-fA-F]{1,2})|u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|([0-7]{1,3})|([\s\S]))/g,
+    (m, x, ul, u, U, o, c) => {
+      if (x !== undefined) return cp(parseInt(x, 16));
+      if (ul !== undefined) return cp(parseInt(ul, 16));
+      if (u !== undefined) return cp(parseInt(u, 16));
+      if (U !== undefined) return cp(parseInt(U, 16));
+      if (o !== undefined) return cp(parseInt(o, 8));
+      return SIMPLES[c] ?? m;
+    },
+  );
+}
+
+// Texto decodificado como palabra de shell: sin comillas si es seguro, entre
+// comillas simples si no; si trae una comilla simple no se puede reescribir.
+function comoPalabra(texto) {
+  if (/^[\w./-]*$/.test(texto)) return texto;
+  return texto.includes("'") ? null : `'${texto}'`;
+}
+
+// Resuelve lo que el shell resuelve antes de ejecutar y el tokenizador no ve:
+// `$'...'` (ANSI-C) y `$(printf '...')` / `` `printf '...'` `` con solo formato.
+function normalizarComando(comando) {
+  let actual = comando;
+  for (let i = 0; i < 3; i++) {
+    const siguiente = actual
+      .replace(/\$'((?:[^'\\]|\\[\s\S])*)'/g, (m, c) => comoPalabra(decodificarEscapes(c)) ?? m)
+      .replace(
+        /\$\(\s*printf\s+(?:--\s+)?(?:'([^']*)'|"([^"$`\\]*)")\s*\)|`\s*printf\s+(?:--\s+)?(?:'([^'`]*)'|"([^"$`\\]*)")\s*`/g,
+        (m, a, b, c, d) => comoPalabra(decodificarEscapes(a ?? b ?? c ?? d ?? '')) ?? m,
+      );
+    if (siguiente === actual) break;
+    actual = siguiente;
+  }
+  return actual;
+}
+
+// Lectores de ficheros cuyos argumentos son rutas: una sustitucion de comandos
+// ahi no se puede verificar.
+const LECTORES = new Set(['cat', 'tac', 'head', 'tail', 'less', 'more', 'nl', 'od', 'xxd', 'hexdump', 'strings', 'base64', 'bat', 'source', '.', 'cp', 'mv']);
+const sustitucionSinResolver = (t) => /\$\(|`/.test(t) || /\$$/.test(t);
+
+const INTERPRETES = /^(python[\d.]*|node(js)?|perl|ruby)$/;
+const ENV_PROTEGIDO = /(^|[^\w.-])\.env(?!\.example)(?![\w-])|\bid_(?:rsa|ecdsa|ed25519|dsa)\b(?!\.pub)|\.ssh\/id_(?!\w*\.pub)|backend\/keys|\.pem(?![\w.])|\/proc\/[^\s'"]*environ/;
+// Construccion dinamica de nombres de fichero y funciones de acceso a ficheros.
+const DINAMICA = /\bchr\s*\(|fromCharCode|fromCodePoint|\bjoin\s*\(|base64|b64|\bdecode\b|\bbytes\s*\(|getattr|__import__|\beval\b|\bunpack\b|['"`]\s*[+.]\s*['"`\w(]|[\w)\]]\s*\+\s*['"`]/;
+const ACCESO = /open|read|\bfs\b|\bFile\b|\bIO\b|spawn|system|exec|popen|pathlib|\bPath\b|\bglob\b|require|import/;
+
+// Reduce el codigo en linea a una forma comparable: escapes decodificados,
+// chr(N) / String.fromCharCode(...) resueltos y literales contiguos unidos.
+function normalizarCodigo(codigo) {
+  const car = (n) => (n >= 0x20 && n < 0x7f && n !== 0x27 && n !== 0x5c ? String.fromCharCode(n) : '');
+  const num = (s) => (/^0x/i.test(s) ? parseInt(s, 16) : parseInt(s, 10));
+  let t = decodificarEscapes(codigo);
+  t = t.replace(/\bchr\s*\(\s*(0x[0-9a-fA-F]+|\d+)\s*\)/g, (m, n) => `'${car(num(n))}'`);
+  t = t.replace(/\bString\.fromCharCode\s*\(([^()]*)\)/g, (m, lista) => {
+    const ns = lista.split(',').map((x) => x.trim());
+    if (!ns.every((x) => /^(0x[0-9a-fA-F]+|\d+)$/.test(x))) return m;
+    return `'${ns.map((x) => car(num(x))).join('')}'`;
+  });
+  for (let i = 0; i < 20; i++) {
+    const s = t.replace(/(['"])([^'"\n]*)\1\s*[+.]?\s*(['"])([^'"\n]*)\3/, (m, q1, a, q3, b) => `'${a}${b}'`);
+    if (s === t) break;
+    t = s;
+  }
+  return t;
+}
+
+function evaluarInterprete(args) {
+  if (!args.some((a) => /^-[A-Za-z]*[ceEp]$/.test(a) || a === '--eval' || a === '--print')) return null;
+  const codigo = args.join(' ');
+  if (ENV_PROTEGIDO.test(normalizarCodigo(codigo))) return 'codigo en linea que construye una ruta protegida';
+  if (DINAMICA.test(codigo) && ACCESO.test(codigo)) return 'codigo en linea con nombre de fichero construido dinamicamente (no verificable)';
+  return null;
+}
+
+export function evaluarBash(comandoOriginal, cwdInicial) {
   let cwd = cwdInicial;
+  const comando = normalizarComando(comandoOriginal);
   const segmentos = segmentar(comando);
   const revisable = [];
   for (const crudo of segmentos) {
@@ -362,6 +464,12 @@ export function evaluarBash(comando, cwdInicial) {
       else if (cmd === 'find' || cmd === 'fd' || cmd === 'fdfind' || cmd === 'locate') motivo = evaluarFind(cmd, args);
       else if (cmd === 'grep' || cmd === 'egrep' || cmd === 'fgrep' || cmd === 'rg') motivo = evaluarBusqueda(cmd, args, cwd);
       else if ((cmd === 'env' || cmd === 'printenv') && args.length === 0) motivo = `${cmd} sin argumentos vuelca el entorno (tokens)`;
+      else if (INTERPRETES.test(cmd)) motivo = evaluarInterprete(args);
+      else if (cmd === 'git' && args.includes('--no-index') && args.some((a) => a === 'grep' || a === 'diff')) {
+        motivo = 'git grep/diff --no-index lee ficheros sin trackear, incluido .env';
+      } else if (LECTORES.has(cmd) && args.some((a) => sustitucionSinResolver(a))) {
+        motivo = `sustitucion de comandos en una ruta de ${cmd} (no verificable)`;
+      }
       if (motivo) return motivo;
     }
     // El cuerpo de un heredoc solo se ejecuta si lo lee un shell (bash <<EOF).
