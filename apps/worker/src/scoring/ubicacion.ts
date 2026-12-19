@@ -1,3 +1,4 @@
+import { detectarModalidad } from "@job-radar/db";
 import type { NivelUbicacion, Perfil } from "./perfil.js";
 import { contienePalabra, normalizarTexto } from "./texto.js";
 
@@ -19,32 +20,16 @@ const ZONAS_EN_ORDEN: readonly Exclude<ZonaGeografica, "fuera_de_europa">[] = [
   "europa",
 ];
 
-const PALABRAS_REMOTO = [
-  "remoto",
-  "remote",
-  "teletrabajo",
-  "anywhere",
-  "worldwide",
-  "work from home",
-  "wfh",
-  "distributed",
-];
-const PALABRAS_HIBRIDO = ["hibrido", "hybrid"];
-
 const CLASIFICACION_VACIA: ClasificacionUbicacion = {
   nivel: "desconocida",
   modalidad: null,
   parte: "",
 };
 
-function modalidadDe(parteNormalizada: string): Modalidad {
-  if (PALABRAS_REMOTO.some((palabra) => contienePalabra(parteNormalizada, palabra))) {
-    return "remoto";
-  }
-  if (PALABRAS_HIBRIDO.some((palabra) => contienePalabra(parteNormalizada, palabra))) {
-    return "hibrido";
-  }
-  return "presencial";
+// Lo que no es remoto ni hibrido se considera presencial.
+function modalidadDe(parte: string): Modalidad {
+  const detectada = detectarModalidad({ ubicacion: parte });
+  return detectada === "desconocida" ? "presencial" : detectada;
 }
 
 function contieneAlguna(parteNormalizada: string, palabras: readonly string[]): boolean {
@@ -103,7 +88,7 @@ function nivelDe(modalidad: Modalidad, zona: ZonaGeografica | null): NivelUbicac
 
 function clasificarParte(parte: string, perfil: Perfil): ClasificacionUbicacion {
   const parteNormalizada = normalizarTexto(parte);
-  const modalidad = modalidadDe(parteNormalizada);
+  const modalidad = modalidadDe(parte);
   const zona = zonaDe(parteNormalizada, perfil);
   return { nivel: nivelDe(modalidad, zona), modalidad, parte };
 }
