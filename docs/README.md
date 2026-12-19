@@ -12,6 +12,7 @@ Que leer segun la tarea:
 | Fuentes para descubrir empresas | `docs/decisiones/ADR-0003-descubrimiento.md` |
 | Envio de candidaturas por correo: aprobacion, cuenta y limites | `docs/decisiones/ADR-0004-envio-de-candidaturas.md` |
 | Agente explorador: aislamiento, operaciones, topes, regla 9 y reversion | `docs/decisiones/ADR-0005-agente-explorador.md` |
+| Agente de incidencias: diagnostico, issue y PR ante fallos, alcance, bucle y topes | `docs/decisiones/ADR-0007-agente-de-incidencias.md` |
 | Crear o preparar issues | `docs/flujo/issues.md` |
 | Siguiente trabajo previsto | Issues abiertas del repositorio (`gh issue list`) |
 | Configurar GitHub, Komodo, Telegram y el token de Claude | `docs/operaciones/configuracion-github.md` |
