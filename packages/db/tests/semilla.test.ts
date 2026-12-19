@@ -122,10 +122,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("sembrarDatosEjemplo", () => {
     expect(filasOfertas.some((o) => o.desaparecida)).toBe(true);
     expect(filasOfertas.some((o) => o.sueldo === null)).toBe(true);
 
-    // Tabla sin filtros (omite desaparecidas) y filtros por cada estado.
+    // Tabla sin filtros (omite desaparecidas y descartadas), todas incluidas descartadas y filtros por cada estado.
     const visibles = await listarOfertas(base.db);
-    expect(visibles.length).toBeGreaterThanOrEqual(6);
+    expect(visibles.length).toBeGreaterThanOrEqual(5);
+    expect(visibles.every((o) => o.estado !== "descartada")).toBe(true);
     expect(visibles.some((o) => o.puntuacion === null)).toBe(true);
+
+    const todas = await listarOfertas(base.db, { incluirDescartadas: true });
+    expect(todas.length).toBeGreaterThanOrEqual(6);
 
     for (const estado of ["nueva", "interesa", "aplicada", "entrevista", "descartada"] as const) {
       const filtradas = await listarOfertas(base.db, { estado });

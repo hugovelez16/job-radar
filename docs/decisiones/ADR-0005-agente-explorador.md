@@ -187,6 +187,7 @@ La regla 10 pasa a decir:
 ## Consecuencias
 
 - Antes de implementar, el propietario aplica el texto de las reglas 9 y 10 en `CLAUDE.md`.
+- Texto aplicado en `CLAUDE.md` por la issue #107: reglas 9 y 10 de este ADR, junto con la regla 8 ampliada y la regla 9 bis de ADR-0004.
 - Nuevas variables `EXPLORADOR_*` en el worker y en `deploy/docker-compose.prod.yml`. No hay secretos nuevos: usa el mismo `CLAUDE_CODE_OAUTH_TOKEN`. Los PR que toquen `deploy/` los decide el propietario (ADR-0002).
 - Una migracion Drizzle (tablas `explorador_sesiones`, `explorador_acciones` y `ajustes`).
 - `docs/producto/vision.md` incorpora el explorador en la issue de la sesion diaria.
