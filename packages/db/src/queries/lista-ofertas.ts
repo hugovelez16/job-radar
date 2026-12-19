@@ -72,7 +72,7 @@ function construirCondiciones(
   if (filtro.estado) {
     condiciones.push(sql`${estadoEfectivo} = ${filtro.estado}`);
   } else if (!filtro.incluirDescartadas) {
-    condiciones.push(sql`${estadoEfectivo} <> 'descartada'`);
+    condiciones.push(sql`${estadoEfectivo} not in ('descartada', 'rechazada_por_agente')`);
   }
   const busquedaLimpia = filtro.busqueda?.trim() ?? "";
   if (busquedaLimpia !== "") {
@@ -88,7 +88,9 @@ function construirCondiciones(
   return and(...condiciones);
 }
 
-// Ofertas no desaparecidas (sin descartadas por defecto), por puntuacion descendente (nulas al final) y luego id descendente.
+// Ofertas no desaparecidas. Sin filtro de estado ocultan las descartadas y las rechazadas por el
+// agente, salvo con incluirDescartadas; con estado devuelven solo ese estado. Orden: puntuacion
+// descendente (nulas al final) y luego id descendente.
 export async function listarOfertas(
   db: Db,
   filtro: FiltroListaOfertas = {},

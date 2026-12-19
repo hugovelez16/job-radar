@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as paquete from "../src/index.js";
 import { listarOfertasNuevasDesde } from "../src/queries/resumen.js";
+import { estadosOferta } from "../src/schema.js";
 import {
   insertarEmpresa,
   insertarOferta,
@@ -25,6 +26,45 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertasNuevasDesde", () =
 
   afterAll(async () => {
     await base.close();
+  });
+
+  it("excluye las ofertas rechazadas por el agente y conserva las nuevas, las que no tienen estado y las de otros estados", async () => {
+    const empresaId = await insertarEmpresa(base.db, { nombre: "Acme" });
+    const primeraVez = new Date("2026-06-02T10:00:00Z");
+    const sinFila = await insertarOferta(base.db, {
+      empresaId,
+      idExterno: "sin-fila",
+      titulo: "Sin fila",
+      primeraVez,
+    });
+    const nueva = await insertarOferta(base.db, {
+      empresaId,
+      idExterno: "nueva",
+      titulo: "Nueva",
+      primeraVez,
+    });
+    const interesa = await insertarOferta(base.db, {
+      empresaId,
+      idExterno: "interesa",
+      titulo: "Interesa",
+      primeraVez,
+    });
+    const rechazada = await insertarOferta(base.db, {
+      empresaId,
+      idExterno: "rechazada",
+      titulo: "Rechazada por el agente",
+      primeraVez,
+    });
+    await base.db.insert(estadosOferta).values([
+      { ofertaId: nueva, estado: "nueva" },
+      { ofertaId: interesa, estado: "interesa" },
+      { ofertaId: rechazada, estado: "rechazada_por_agente" },
+    ]);
+
+    const ids = (await listarOfertasNuevasDesde(base.db, DESDE)).map((oferta) => oferta.id);
+
+    expect(ids.sort((a, b) => a - b)).toEqual([sinFila, nueva, interesa].sort((a, b) => a - b));
+    expect(ids).not.toContain(rechazada);
   });
 
   it("se exporta desde el indice del paquete", () => {

@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, sql } from "drizzle-orm";
 import type { Db } from "../client.js";
-import { empresas, ofertas, puntuaciones } from "../schema.js";
+import { empresas, estadosOferta, ofertas, puntuaciones } from "../schema.js";
 
 export interface OfertaNueva {
   id: number;
@@ -16,8 +16,11 @@ export interface OfertaNueva {
 // cuando la oferta no tiene puntuaciones.
 const ultimaPuntuacion = sql<number | null>`(select ${puntuaciones.puntuacion} from ${puntuaciones} where ${puntuaciones.ofertaId} = ${ofertas.id} order by ${puntuaciones.creadaEn} desc, ${puntuaciones.id} desc limit 1)`;
 
-// Ofertas vigentes cuya primera aparicion es igual o posterior a `desde`,
-// ordenadas por nombre de empresa y titulo.
+// Estado efectivo: una oferta sin fila en estados_oferta cuenta como 'nueva'.
+const estadoEfectivo = sql<string>`coalesce(${estadosOferta.estado}, 'nueva')`;
+
+// Ofertas vigentes cuya primera aparicion es igual o posterior a `desde`, sin las rechazadas
+// por el agente, ordenadas por nombre de empresa y titulo.
 export async function listarOfertasNuevasDesde(db: Db, desde: Date): Promise<OfertaNueva[]> {
   return db
     .select({
@@ -30,6 +33,13 @@ export async function listarOfertasNuevasDesde(db: Db, desde: Date): Promise<Ofe
     })
     .from(ofertas)
     .innerJoin(empresas, eq(ofertas.empresaId, empresas.id))
-    .where(and(gte(ofertas.primeraVez, desde), eq(ofertas.desaparecida, false)))
+    .leftJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
+    .where(
+      and(
+        gte(ofertas.primeraVez, desde),
+        eq(ofertas.desaparecida, false),
+        sql`${estadoEfectivo} <> 'rechazada_por_agente'`,
+      ),
+    )
     .orderBy(asc(empresas.nombre), asc(ofertas.titulo));
 }

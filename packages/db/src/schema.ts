@@ -25,6 +25,7 @@ export const estadoOfertaEnum = pgEnum("estado_oferta", [
   "aplicada",
   "entrevista",
   "descartada",
+  "rechazada_por_agente",
 ]);
 
 export const resultadoEjecucionEnum = pgEnum("resultado_ejecucion", ["ok", "parcial", "error"]);

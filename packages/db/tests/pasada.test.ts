@@ -164,6 +164,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
   });
 
   describe("guardarPuntuacion", () => {
+    it("con rechazada true deja la oferta en estado rechazada_por_agente", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      const resultado = await repo.guardarPuntuacion(id, {
+        puntuacion: 25,
+        motivo: "Rechazada por el agente: Exige ingles nativo",
+        modelo: "sonnet",
+        rechazada: true,
+      });
+
+      expect(resultado).toEqual({ creada: true });
+      const estados = await leerEstados(id);
+      expect(estados.map((fila) => fila.estado)).toEqual(["rechazada_por_agente"]);
+    });
+
     it("inserta la puntuacion de la oferta y devuelve creada=true", async () => {
       const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
 

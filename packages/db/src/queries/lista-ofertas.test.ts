@@ -270,6 +270,59 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
     expect(await contarOfertas(db, { estado: "interesa", incluirDescartadas: true })).toBe(1);
   });
 
+  it("sin filtro oculta las rechazadas por el agente y el total coincide", async () => {
+    const nuevaSinFila = await insertarOferta(db, { empresaId, idExterno: "a" });
+    const interesa = await insertarOferta(db, { empresaId, idExterno: "b" });
+    const rechazada = await insertarOferta(db, { empresaId, idExterno: "c" });
+    await fijarEstado(interesa, "interesa");
+    await fijarEstado(rechazada, "rechazada_por_agente");
+    await puntuar(interesa, 90);
+    await puntuar(rechazada, 95);
+    await puntuar(nuevaSinFila, 50);
+
+    const filas = await listarOfertas(db);
+
+    expect(filas.map((fila) => fila.id).sort((a, b) => a - b)).toEqual(
+      [nuevaSinFila, interesa].sort((a, b) => a - b),
+    );
+    expect(await contarOfertas(db)).toBe(2);
+  });
+
+  it("con estado 'rechazada_por_agente' muestra solo esas, sin desaparecidas, y su total coincide", async () => {
+    await insertarOferta(db, { empresaId, idExterno: "a" });
+    const rechazada = await insertarOferta(db, { empresaId, idExterno: "b" });
+    const rechazadaDesaparecida = await insertarOferta(db, {
+      empresaId,
+      idExterno: "c",
+      desaparecida: true,
+    });
+    await fijarEstado(rechazada, "rechazada_por_agente");
+    await fijarEstado(rechazadaDesaparecida, "rechazada_por_agente");
+
+    const filas = await listarOfertas(db, { estado: "rechazada_por_agente" });
+
+    expect(filas.map((fila) => [fila.id, fila.estado])).toEqual([
+      [rechazada, "rechazada_por_agente"],
+    ]);
+    expect(await contarOfertas(db, { estado: "rechazada_por_agente" })).toBe(1);
+  });
+
+  it("con incluirDescartadas incluye las rechazadas por el agente y su total coincide", async () => {
+    const nueva = await insertarOferta(db, { empresaId, idExterno: "a" });
+    const rechazada = await insertarOferta(db, { empresaId, idExterno: "b" });
+    await fijarEstado(rechazada, "rechazada_por_agente");
+
+    const filas = await listarOfertas(db, { incluirDescartadas: true });
+
+    expect(filas.map((fila) => [fila.id, fila.estado]).sort((a, b) => Number(a[0]) - Number(b[0]))).toEqual(
+      [
+        [nueva, "nueva"],
+        [rechazada, "rechazada_por_agente"],
+      ].sort((a, b) => Number(a[0]) - Number(b[0])),
+    );
+    expect(await contarOfertas(db, { incluirDescartadas: true })).toBe(2);
+  });
+
   it("filtra por estado", async () => {
     await insertarOferta(db, { empresaId, idExterno: "a" });
     const b = await insertarOferta(db, { empresaId, idExterno: "b" });

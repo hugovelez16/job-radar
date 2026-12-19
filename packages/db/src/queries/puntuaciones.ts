@@ -1,6 +1,6 @@
 import { count, gte, sql } from "drizzle-orm";
 import type { Db } from "../client.js";
-import { puntuaciones, type DesglosePuntuacion } from "../schema.js";
+import { estadosOferta, puntuaciones, type DesglosePuntuacion } from "../schema.js";
 
 export interface NuevaPuntuacionOferta {
   ofertaId: number;
@@ -9,6 +9,9 @@ export interface NuevaPuntuacionOferta {
   modelo: string | null;
   // Opcional: las puntuaciones sin baremo (o anteriores) se guardan con desglose null.
   desglose?: DesglosePuntuacion | null;
+  // Opcional: el agente descarta la oferta. Solo cambia el estado si la puntuacion se inserta
+  // y la oferta esta en 'nueva' o sin fila de estado; un estado asignado por el usuario se respeta.
+  rechazada?: boolean;
 }
 
 // Numero de puntuaciones con creada_en igual o posterior a `desde`.
@@ -23,6 +26,7 @@ export async function contarPuntuacionesDesde(db: Db, desde: Date): Promise<numb
 
 // Inserta la puntuacion solo si la oferta no tiene ninguna. En una sola sentencia,
 // para que dos escrituras simultaneas no dupliquen la fila. creada=false si ya existia.
+// Con rechazada=true y solo si la puntuacion se inserta, marca el estado en la misma transaccion.
 export async function guardarPuntuacion(
   db: Db,
   entrada: NuevaPuntuacionOferta,
@@ -32,15 +36,31 @@ export async function guardarPuntuacion(
       ? null
       : JSON.stringify(entrada.desglose);
 
-  const resultado = await db.execute<{ id: number }>(sql`
-    INSERT INTO puntuaciones (oferta_id, puntuacion, motivo, modelo, desglose)
-    SELECT ${entrada.ofertaId}::integer, ${entrada.puntuacion}::integer,
-           ${entrada.motivo}::text, ${entrada.modelo}::text, ${desglose}::jsonb
-    WHERE NOT EXISTS (
-      SELECT 1 FROM puntuaciones WHERE oferta_id = ${entrada.ofertaId}::integer
-    )
-    RETURNING id
-  `);
+  return db.transaction(async (tx) => {
+    const resultado = await tx.execute<{ id: number }>(sql`
+      INSERT INTO puntuaciones (oferta_id, puntuacion, motivo, modelo, desglose)
+      SELECT ${entrada.ofertaId}::integer, ${entrada.puntuacion}::integer,
+             ${entrada.motivo}::text, ${entrada.modelo}::text, ${desglose}::jsonb
+      WHERE NOT EXISTS (
+        SELECT 1 FROM puntuaciones WHERE oferta_id = ${entrada.ofertaId}::integer
+      )
+      RETURNING id
+    `);
 
-  return { creada: resultado.rows.length > 0 };
+    const creada = resultado.rows.length > 0;
+
+    if (creada && entrada.rechazada === true) {
+      // Crea la fila si falta; si existe, solo cambia un estado 'nueva'.
+      await tx
+        .insert(estadosOferta)
+        .values({ ofertaId: entrada.ofertaId, estado: "rechazada_por_agente" })
+        .onConflictDoUpdate({
+          target: estadosOferta.ofertaId,
+          set: { estado: "rechazada_por_agente", actualizadoEn: new Date() },
+          setWhere: sql`${estadosOferta.estado} = 'nueva'`,
+        });
+    }
+
+    return { creada };
+  });
 }

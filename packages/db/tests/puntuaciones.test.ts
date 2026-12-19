@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { contarPuntuacionesDesde, guardarPuntuacion } from "../src/queries/puntuaciones";
-import { puntuaciones, type DesglosePuntuacion } from "../src/schema";
+import { estadosOferta, puntuaciones, type DesglosePuntuacion } from "../src/schema";
 import {
   insertarEmpresa,
   insertarOferta,
@@ -224,5 +224,137 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("guardarPuntuacion", () => {
     expect(segunda).toEqual({ creada: true });
     await expect(filasDe(ofertaId)).resolves.toHaveLength(1);
     await expect(filasDe(otraOfertaId)).resolves.toHaveLength(1);
+  });
+});
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("guardarPuntuacion con rechazada", () => {
+  let base: TestDb;
+  let db: Db;
+  let ofertaId: number;
+
+  beforeAll(async () => {
+    base = await openTestDb();
+    db = base.db;
+  }, 60_000);
+
+  beforeEach(async () => {
+    await truncateTables(db);
+    const empresaId = await insertarEmpresa(db, {
+      nombre: "Acme",
+      estado: "aprobada",
+      ats: "greenhouse",
+      atsSlug: "acme",
+    });
+    ofertaId = await insertarOferta(db, { empresaId });
+  });
+
+  afterAll(async () => {
+    await base.close();
+  });
+
+  // Estados de la oferta en estados_oferta (vacio si no tiene fila).
+  async function estadosDe(id: number): Promise<string[]> {
+    const filas = await db.select().from(estadosOferta).where(eq(estadosOferta.ofertaId, id));
+    return filas.map((fila) => fila.estado);
+  }
+
+  it("con rechazada true y sin fila de estado inserta la puntuacion y crea la fila rechazada_por_agente", async () => {
+    const resultado = await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 30,
+      motivo: "Rechazada por el agente: Exige ingles nativo; encaje bajo",
+      modelo: "sonnet",
+      rechazada: true,
+    });
+
+    expect(resultado).toEqual({ creada: true });
+    expect(await estadosDe(ofertaId)).toEqual(["rechazada_por_agente"]);
+  });
+
+  it("con rechazada true cambia un estado 'nueva' a rechazada_por_agente sin duplicar la fila", async () => {
+    await db.insert(estadosOferta).values({ ofertaId, estado: "nueva" });
+
+    await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 30,
+      motivo: "Rechazada por el agente: sin motivo indicado",
+      modelo: "sonnet",
+      rechazada: true,
+    });
+
+    expect(await estadosDe(ofertaId)).toEqual(["rechazada_por_agente"]);
+  });
+
+  it.each(["interesa", "aplicada", "entrevista", "descartada"] as const)(
+    "con rechazada true no cambia un estado '%s' que ya asigno el usuario",
+    async (estado) => {
+      await db.insert(estadosOferta).values({ ofertaId, estado });
+
+      const resultado = await guardarPuntuacion(db, {
+        ofertaId,
+        puntuacion: 30,
+        motivo: "Rechazada por el agente: Exige ingles nativo",
+        modelo: "sonnet",
+        rechazada: true,
+      });
+
+      expect(resultado).toEqual({ creada: true });
+      expect(await estadosDe(ofertaId)).toEqual([estado]);
+    },
+  );
+
+  it("si la puntuacion ya existia (creada false) no toca un estado 'nueva'", async () => {
+    await db.insert(estadosOferta).values({ ofertaId, estado: "nueva" });
+    await guardarPuntuacion(db, { ofertaId, puntuacion: 70, motivo: "Primera", modelo: "sonnet" });
+
+    const segunda = await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 20,
+      motivo: "Rechazada por el agente: Exige ingles nativo",
+      modelo: "sonnet",
+      rechazada: true,
+    });
+
+    expect(segunda).toEqual({ creada: false });
+    expect(await estadosDe(ofertaId)).toEqual(["nueva"]);
+  });
+
+  it("si la puntuacion ya existia (creada false) y no hay fila de estado, no crea ninguna", async () => {
+    await guardarPuntuacion(db, { ofertaId, puntuacion: 70, motivo: "Primera", modelo: "sonnet" });
+
+    const segunda = await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 20,
+      motivo: "Rechazada por el agente: sin motivo indicado",
+      modelo: "sonnet",
+      rechazada: true,
+    });
+
+    expect(segunda).toEqual({ creada: false });
+    expect(await estadosDe(ofertaId)).toEqual([]);
+  });
+
+  it("sin el campo rechazada no crea fila de estado", async () => {
+    const resultado = await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 70,
+      motivo: "Encaje correcto",
+      modelo: "sonnet",
+    });
+
+    expect(resultado).toEqual({ creada: true });
+    expect(await estadosDe(ofertaId)).toEqual([]);
+  });
+
+  it("con rechazada false no crea fila de estado", async () => {
+    await guardarPuntuacion(db, {
+      ofertaId,
+      puntuacion: 70,
+      motivo: "Encaje correcto",
+      modelo: "sonnet",
+      rechazada: false,
+    });
+
+    expect(await estadosDe(ofertaId)).toEqual([]);
   });
 });
