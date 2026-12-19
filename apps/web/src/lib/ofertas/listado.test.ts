@@ -6,6 +6,7 @@ import {
   ESTADO_FILTRO_TODAS,
   etiquetaEstado,
   etiquetaFiltroEstado,
+  etiquetaModalidad,
   parsearFiltrosOfertas,
 } from "./listado";
 
@@ -116,6 +117,45 @@ describe("construirFiltroConsultaOfertas", () => {
       incluirDescartadas: true,
       busqueda: undefined,
     });
+  });
+});
+
+describe("modalidad en el listado", () => {
+  it("parsea modalidades validas y trata 'todas', vacio, arrays y desconocidas como sin filtro", () => {
+    expect(parsearFiltrosOfertas({ modalidad: "remoto" }).modalidad).toBe("remoto");
+    expect(parsearFiltrosOfertas({ modalidad: "hibrido" }).modalidad).toBe("hibrido");
+    expect(parsearFiltrosOfertas({ modalidad: "presencial" }).modalidad).toBe("presencial");
+    expect(parsearFiltrosOfertas({ modalidad: "todas" }).modalidad).toBeUndefined();
+    expect(parsearFiltrosOfertas({ modalidad: "desconocida" }).modalidad).toBeUndefined();
+    expect(parsearFiltrosOfertas({ modalidad: "otra" }).modalidad).toBeUndefined();
+    expect(parsearFiltrosOfertas({ modalidad: "" }).modalidad).toBeUndefined();
+    expect(parsearFiltrosOfertas({ modalidad: ["remoto"] }).modalidad).toBeUndefined();
+    expect(parsearFiltrosOfertas({}).modalidad).toBeUndefined();
+  });
+
+  it("pasa la modalidad a la consulta", () => {
+    expect(
+      construirFiltroConsultaOfertas({ estado: undefined, q: "", modalidad: "remoto" }),
+    ).toMatchObject({ modalidad: "remoto" });
+    expect(
+      construirFiltroConsultaOfertas({ estado: "todas", q: "sre", modalidad: "hibrido" }),
+    ).toMatchObject({ incluirDescartadas: true, busqueda: "sre", modalidad: "hibrido" });
+    expect(construirFiltroConsultaOfertas({ estado: undefined, q: "" }).modalidad).toBeUndefined();
+  });
+
+  it("emite modalidad en la URL conservando estado, q y pagina", () => {
+    expect(construirUrlOfertas({ modalidad: "remoto" })).toBe("/ofertas?modalidad=remoto");
+    expect(
+      construirUrlOfertas({ estado: "interesa", q: "sre", modalidad: "presencial", pagina: 2 }),
+    ).toBe("/ofertas?estado=interesa&q=sre&modalidad=presencial&pagina=2");
+    expect(construirUrlOfertas({ estado: "interesa" })).toBe("/ofertas?estado=interesa");
+  });
+
+  it("etiquetaModalidad devuelve texto legible y null para desconocida", () => {
+    expect(etiquetaModalidad("remoto")).toBe("Remoto");
+    expect(etiquetaModalidad("hibrido")).toBe("Hibrido");
+    expect(etiquetaModalidad("presencial")).toBe("Presencial");
+    expect(etiquetaModalidad("desconocida")).toBeNull();
   });
 });
 
