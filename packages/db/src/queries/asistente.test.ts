@@ -13,8 +13,13 @@ import {
 import { ofertas } from "../schema";
 import {
   borrarMensajesAntiguos,
+  caducarPropuesta,
   contarLlamadasAsistenteDesde,
+  contarPropuestasPendientes,
   crearPropuesta,
+  existePropuestaPendiente,
+  obtenerAccion,
+  resolverAccion,
   listarAccionesAsistente,
   MINUTOS_CADUCIDAD_PROPUESTA,
   registrarMensaje,
@@ -304,5 +309,161 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas del registro del asis
 
     const primeraPagina = await listarAccionesAsistente(db, { limite: 2 });
     expect(primeraPagina.map((a) => a.id)).toEqual(esperadoDesc.slice(0, 2));
+  });
+
+  it("obtenerAccion devuelve la fila por id y null si no existe", async () => {
+    const propuesta = await crearPropuestaDePrueba(db);
+
+    const fila = await obtenerAccion(db, propuesta.id);
+    expect(fila?.id).toBe(propuesta.id);
+    expect(fila?.estado).toBe("propuesta");
+    expect(await obtenerAccion(db, propuesta.id + 1000)).toBeNull();
+  });
+
+  it("resolverAccion solo resuelve desde confirmada y la segunda llamada devuelve null", async () => {
+    const sesionId = randomUUID();
+    const propuesta = await crearPropuestaDePrueba(db, { sesionId });
+
+    // Aun en estado propuesta: no se puede resolver.
+    expect(
+      await resolverAccion(db, { id: propuesta.id, a: "ejecutada", resultado: "x", ahora: AHORA }),
+    ).toBeNull();
+
+    await transicionarPropuesta(db, { id: propuesta.id, sesionId, a: "confirmada", ahora: AHORA });
+    const resolucion = new Date(AHORA.getTime() + MINUTO_MS);
+    const resuelta = await resolverAccion(db, {
+      id: propuesta.id,
+      a: "ejecutada",
+      resultado: "Estado cambiado a aplicada",
+      valoresAnteriores: { estado: "nueva" },
+      ahora: resolucion,
+    });
+
+    expect(resuelta?.estado).toBe("ejecutada");
+    expect(resuelta?.resultado).toBe("Estado cambiado a aplicada");
+    expect(resuelta?.valoresAnteriores).toEqual({ estado: "nueva" });
+    expect(resuelta?.resueltaEn?.getTime()).toBe(resolucion.getTime());
+
+    const segunda = await resolverAccion(db, {
+      id: propuesta.id,
+      a: "fallida",
+      resultado: "otra",
+      ahora: resolucion,
+    });
+    expect(segunda).toBeNull();
+    expect((await obtenerAccion(db, propuesta.id))?.estado).toBe("ejecutada");
+  });
+
+  it("resolverAccion sin valoresAnteriores deja la columna en null y admite fallida y obsoleta", async () => {
+    for (const a of ["fallida", "obsoleta"] as const) {
+      const sesionId = randomUUID();
+      const propuesta = await crearPropuestaDePrueba(db, { sesionId });
+      await transicionarPropuesta(db, { id: propuesta.id, sesionId, a: "confirmada", ahora: AHORA });
+
+      const resuelta = await resolverAccion(db, {
+        id: propuesta.id,
+        a,
+        resultado: "motivo",
+        ahora: AHORA,
+      });
+      expect(resuelta?.estado).toBe(a);
+      expect(resuelta?.valoresAnteriores).toBeNull();
+    }
+  });
+
+  it("con dos resoluciones simultaneas exactamente una tiene efecto", async () => {
+    const sesionId = randomUUID();
+    const propuesta = await crearPropuestaDePrueba(db, { sesionId });
+    await transicionarPropuesta(db, { id: propuesta.id, sesionId, a: "confirmada", ahora: AHORA });
+
+    const resultados = await Promise.all([
+      resolverAccion(db, { id: propuesta.id, a: "ejecutada", resultado: "a", ahora: AHORA }),
+      resolverAccion(db, { id: propuesta.id, a: "ejecutada", resultado: "b", ahora: AHORA }),
+    ]);
+
+    expect(resultados.filter((r) => r !== null)).toHaveLength(1);
+  });
+
+  it("caducarPropuesta solo caduca si esta vencida y es de esa sesion", async () => {
+    const sesionId = randomUUID();
+    const propuesta = await crearPropuestaDePrueba(db, { sesionId });
+    const vencida = new Date(propuesta.caducaEn.getTime());
+
+    // Sin vencer.
+    expect(
+      await caducarPropuesta(db, {
+        id: propuesta.id,
+        sesionId,
+        ahora: new Date(propuesta.caducaEn.getTime() - 1),
+      }),
+    ).toBeNull();
+    // Otra sesion.
+    expect(
+      await caducarPropuesta(db, { id: propuesta.id, sesionId: randomUUID(), ahora: vencida }),
+    ).toBeNull();
+    expect((await obtenerAccion(db, propuesta.id))?.estado).toBe("propuesta");
+
+    const caducada = await caducarPropuesta(db, { id: propuesta.id, sesionId, ahora: vencida });
+    expect(caducada?.estado).toBe("caducada");
+    expect(caducada?.resueltaEn?.getTime()).toBe(vencida.getTime());
+
+    // Ya no esta en estado propuesta.
+    expect(await caducarPropuesta(db, { id: propuesta.id, sesionId, ahora: vencida })).toBeNull();
+  });
+
+  it("caducarPropuesta no toca una propuesta ya confirmada", async () => {
+    const sesionId = randomUUID();
+    const propuesta = await crearPropuestaDePrueba(db, { sesionId });
+    await transicionarPropuesta(db, { id: propuesta.id, sesionId, a: "confirmada", ahora: AHORA });
+
+    const resultado = await caducarPropuesta(db, {
+      id: propuesta.id,
+      sesionId,
+      ahora: new Date(propuesta.caducaEn.getTime() + MINUTO_MS),
+    });
+    expect(resultado).toBeNull();
+    expect((await obtenerAccion(db, propuesta.id))?.estado).toBe("confirmada");
+  });
+
+  it("contarPropuestasPendientes ignora caducadas, otras sesiones y otros estados", async () => {
+    const sesionId = randomUUID();
+    const vigente1 = await crearPropuestaDePrueba(db, { sesionId });
+    await crearPropuestaDePrueba(db, { sesionId });
+    // Vencida: creada hace una hora.
+    await crearPropuestaDePrueba(db, {
+      sesionId,
+      ahora: new Date(AHORA.getTime() - 60 * MINUTO_MS),
+    });
+    // Otra sesion.
+    await crearPropuestaDePrueba(db, { sesionId: randomUUID() });
+    // Cancelada.
+    const cancelada = await crearPropuestaDePrueba(db, { sesionId });
+    await transicionarPropuesta(db, { id: cancelada.id, sesionId, a: "cancelada", ahora: AHORA });
+
+    expect(await contarPropuestasPendientes(db, sesionId, AHORA)).toBe(2);
+    // Justo en caducaEn deja de ser pendiente.
+    expect(await contarPropuestasPendientes(db, sesionId, vigente1.caducaEn)).toBe(0);
+    expect(await contarPropuestasPendientes(db, randomUUID(), AHORA)).toBe(0);
+  });
+
+  it("existePropuestaPendiente distingue sesion, oferta y tipo y excluye vencidas", async () => {
+    const sesionId = randomUUID();
+    const ofertaId = await crearOfertaDePrueba(db);
+    const otraOfertaId = await crearOfertaDePrueba(db);
+    await crearPropuestaDePrueba(db, { sesionId, ofertaId, tipo: "cambiar_estado" });
+
+    const base = { sesionId, ofertaId, tipo: "cambiar_estado" as const, ahora: AHORA };
+    expect(await existePropuestaPendiente(db, base)).toBe(true);
+    expect(await existePropuestaPendiente(db, { ...base, ofertaId: otraOfertaId })).toBe(false);
+    expect(await existePropuestaPendiente(db, { ...base, tipo: "recalcular_puntuacion" })).toBe(
+      false,
+    );
+    expect(await existePropuestaPendiente(db, { ...base, sesionId: randomUUID() })).toBe(false);
+    expect(
+      await existePropuestaPendiente(db, {
+        ...base,
+        ahora: new Date(AHORA.getTime() + 16 * MINUTO_MS),
+      }),
+    ).toBe(false);
   });
 });

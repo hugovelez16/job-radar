@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  HERRAMIENTAS_LECTURA,
+  HERRAMIENTAS_ASISTENTE,
   HERRAMIENTAS_VETADAS,
   MAX_CARACTERES_RESPUESTA,
   NOMBRE_SERVIDOR_MCP,
@@ -48,7 +48,7 @@ export function construirArgumentosCli(opciones: {
     opciones.configMcp,
     "--strict-mcp-config",
     "--allowedTools",
-    HERRAMIENTAS_LECTURA.map((h) => nombreHerramientaMcp(h)).join(","),
+    HERRAMIENTAS_ASISTENTE.map((h) => nombreHerramientaMcp(h)).join(","),
     "--disallowedTools",
     HERRAMIENTAS_VETADAS.join(","),
     "--no-session-persistence",

@@ -2,7 +2,7 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { DEFINICIONES_HERRAMIENTAS } from "./definiciones.js";
 import { llamarSocket } from "./socket.js";
-import { HERRAMIENTAS_LECTURA, type ResultadoHerramienta } from "./tipos.js";
+import { HERRAMIENTAS_ASISTENTE, type ResultadoHerramienta } from "./tipos.js";
 
 // Servidor MCP minimo por stdio (JSON-RPC 2.0 delimitado por saltos de linea) que lanza el CLI de
 // Claude como proceso hijo (ADR-0006, punto 3). No tiene credenciales ni acceso a la base de datos:
@@ -66,7 +66,7 @@ export function crearManejadorMcp({ llamar }: DepsManejador) {
       case "tools/call": {
         const params = esObjeto(peticion.params) ? peticion.params : {};
         const nombre = params.name;
-        const conocida = HERRAMIENTAS_LECTURA.find((h) => h === nombre);
+        const conocida = HERRAMIENTAS_ASISTENTE.find((h) => h === nombre);
         if (!conocida) {
           return ok({
             content: [{ type: "text", text: "herramienta desconocida" }],
