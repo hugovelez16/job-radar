@@ -336,6 +336,82 @@ describe("ejecutarPasada", () => {
         .mock.calls.map((llamada) => llamada[0]);
       expect(empresasMarcadas).toEqual([2]);
     });
+
+    it("si guardarOferta lanza un error con texto de la oferta, ni los errores ni los logs lo contienen y la empresa cuenta como fallo", async () => {
+      const { ejecutar, repo, log } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: vi.fn<Conector>(async () => [oferta("1")]) },
+        repo: {
+          guardarOferta: vi.fn<RepositorioPasada["guardarOferta"]>(async () => {
+            throw new Error("Failed query: INSERT INTO ofertas params: SECRETO-OFERTA");
+          }),
+        },
+      });
+
+      const resumen = await ejecutar();
+
+      expect(repo.guardarOferta).toHaveBeenCalled();
+      expect(resumen.errores).toHaveLength(1);
+      expect(resumen.errores[0]).toMatchObject({ empresaId: 1 });
+      for (const error of resumen.errores) {
+        expect(error.mensaje).not.toContain("SECRETO-OFERTA");
+      }
+      for (const llamada of [...log.info.mock.calls, ...log.warn.mock.calls, ...log.error.mock.calls]) {
+        expect(String(llamada[0])).not.toContain("SECRETO-OFERTA");
+      }
+    });
+
+    it("si guardarOferta lanza un error con codigo pg, el mensaje registrado conserva el codigo", async () => {
+      const { ejecutar } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: vi.fn<Conector>(async () => [oferta("1")]) },
+        repo: {
+          guardarOferta: vi.fn<RepositorioPasada["guardarOferta"]>(async () => {
+            throw Object.assign(new Error("Failed query: params: SECRETO-OFERTA"), {
+              code: "23505",
+            });
+          }),
+        },
+      });
+
+      const resumen = await ejecutar();
+
+      expect(resumen.errores[0]?.mensaje).toContain("23505");
+      expect(resumen.errores[0]?.mensaje).not.toContain("SECRETO-OFERTA");
+    });
+
+    it("si el conector lanza, el mensaje registrado conserva el detalle del conector", async () => {
+      const { ejecutar } = montar({
+        empresas: [empresa(1)],
+        conectores: {
+          greenhouse: vi.fn<Conector>(async () => {
+            throw new Error("fallo del conector");
+          }),
+        },
+      });
+
+      const resumen = await ejecutar();
+
+      expect(resumen.errores[0]?.mensaje).toContain("fallo del conector");
+    });
+
+    it("tras un fallo de guardarOferta en la empresa 1, la empresa 2 se sigue procesando", async () => {
+      const { ejecutar, repo } = montar({
+        empresas: [empresa(1), empresa(2)],
+        conectores: { greenhouse: vi.fn<Conector>(async () => [oferta("1")]) },
+        repo: {
+          guardarOferta: vi
+            .fn<RepositorioPasada["guardarOferta"]>()
+            .mockRejectedValueOnce(new Error("Failed query: INSERT INTO ofertas params: SECRETO-OFERTA"))
+            .mockResolvedValue({ id: 2, creada: true }),
+        },
+      });
+
+      const resumen = await ejecutar();
+
+      expect(repo.guardarOferta).toHaveBeenCalledWith(2, expect.anything(), INICIO);
+      expect(resumen.errores).toEqual([expect.objectContaining({ empresaId: 1 })]);
+    });
   });
 
   describe("pausa entre empresas", () => {
