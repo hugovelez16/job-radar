@@ -226,6 +226,7 @@ function aDatosExtraccion(datos: DatosExtraidos): DatosExtraccion {
     sueldoPeriodo: datos.sueldo_periodo,
     experienciaAnosMin: datos.experiencia_anos_min,
     experienciaAnosMax: datos.experiencia_anos_max,
+    nivelPuesto: datos.nivel_puesto,
     contrato: datos.contrato,
     idiomasExigidos: datos.idiomas_exigidos,
     requisitosObligatorios: datos.requisitos_obligatorios,
@@ -463,11 +464,15 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
           continue;
         }
 
-        const rechazada = resultado.veredicto === "rechazar";
+        const rechazadaPorExperiencia = resultado.rechazoExperiencia !== null;
+        const rechazada = rechazadaPorExperiencia || resultado.veredicto === "rechazar";
         const motivos = resultado.motivos.join("; ");
-        const motivo = rechazada
-          ? `Rechazada por el agente: ${resultado.motivoVeredicto ?? "sin motivo indicado"}; ${motivos}`
-          : motivos;
+        let motivo = motivos;
+        if (rechazadaPorExperiencia) {
+          motivo = `Rechazada por reglas de experiencia: ${resultado.rechazoExperiencia}; ${motivos}`;
+        } else if (rechazada) {
+          motivo = `Rechazada por el agente: ${resultado.motivoVeredicto ?? "sin motivo indicado"}; ${motivos}`;
+        }
         try {
           await repo.guardarPuntuacion(candidata.ofertaId, {
             puntuacion: resultado.puntuacion,

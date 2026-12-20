@@ -190,8 +190,9 @@ descartes:
   - Equipo de desarrollo puro (backend solo si no es el centro del puesto)
 
 experiencia_pedida:
-  politica: no descartar por anos de experiencia
-  aviso_sobre_anos: 3   # por encima, marcar como senal debil, no descartar
+  aviso_sobre_anos: 3   # por encima, baja la variable experiencia del baremo y marca senal debil; no descarta
+  descartar_desde_anos: 5   # se rechaza la oferta si pide este numero de anos o mas
+  niveles_descartados: [senior, direccion_tecnica]   # valores de nivel_puesto que se rechazan
 
 tipos_de_empresa:
   preferidas: [consultora_o_servicios_it, banca_seguros_tech_corporativa, proveedor_cloud_msp_integrador_redes]
