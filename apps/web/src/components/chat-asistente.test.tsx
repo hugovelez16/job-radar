@@ -59,7 +59,7 @@ function servidorSimulado(turno: Turno = () => turnoOk()) {
 }
 
 function turnoOk(respuesta = "Respuesta de prueba"): Response {
-  return json(200, { sesionId: sesionServidor, mensajeId: randomUUID(), respuesta });
+  return json(200, { sesionId: sesionServidor, mensajeId: "42", respuesta });
 }
 
 function llamadasPost(fetchFalso: ReturnType<typeof servidorSimulado>): CuerpoEnvio[] {

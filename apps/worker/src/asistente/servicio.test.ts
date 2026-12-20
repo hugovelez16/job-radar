@@ -400,13 +400,28 @@ describe("procesarMensaje: registro y resultado", () => {
       totalCostUsd: "0.012",
     });
     expect(r.estado).toBe(200);
+    expect(typeof (r.cuerpo as { mensajeId: unknown }).mensajeId).toBe("string");
+    expect((r.cuerpo as { mensajeId: string }).mensajeId).toMatch(/^[1-9]\d*$/);
     expect(r.cuerpo).toMatchObject({
       sesionId: asistente?.sesionId,
-      mensajeId: asistente?.id,
+      mensajeId: String(asistente?.id),
       respuesta: "Respuesta del asistente",
       propuestas: [],
       uso: { turnos: 3, usage: { input_tokens: 10 }, totalCostUsd: "0.012" },
     });
+  });
+
+  it("serializa mensajeId como cadena decimal aunque el repositorio devuelva un entero de identidad", async () => {
+    const repo = crearRepositorio();
+    const { servicio } = montar({ repo });
+
+    const r = await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
+
+    expect(r.estado).toBe(200);
+    const cuerpo = r.cuerpo as { sesionId: string; mensajeId: unknown };
+    expect(cuerpo.sesionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(typeof cuerpo.mensajeId).toBe("string");
+    expect(cuerpo.mensajeId).toBe("2");
   });
 
   it("con sesion nueva genera un uuid y lo devuelve", async () => {
@@ -691,11 +706,11 @@ describe("obtenerSesion", () => {
     expect(r.cuerpo).toEqual({
       sesionId,
       mensajes: [
-        { id: 4, rol: "usuario", texto: "hola", resultado: "ok", creadoEn: AHORA.toISOString() },
+        { id: "4", rol: "usuario", texto: "hola", resultado: "ok", creadoEn: AHORA.toISOString() },
       ],
       propuestas: [
         {
-          id: 9,
+          id: "9",
           tipo: "cambiar_estado",
           ofertaId: 3,
           ofertaTitulo: "Backend",
@@ -705,6 +720,13 @@ describe("obtenerSesion", () => {
         },
       ],
     });
+    const cuerpo = r.cuerpo as {
+      mensajes: { id: unknown }[];
+      propuestas: { id: unknown; ofertaId: unknown }[];
+    };
+    expect(typeof cuerpo.mensajes[0]?.id).toBe("string");
+    expect(typeof cuerpo.propuestas[0]?.id).toBe("string");
+    expect(typeof cuerpo.propuestas[0]?.ofertaId).toBe("number");
   });
 });
 
