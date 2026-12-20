@@ -8,6 +8,7 @@ import type { Ats, OfertaNormalizada } from "./connectors/types.js";
 import { puntuarLote, type OpcionesPuntuacion, type ResultadoPuntuacion } from "./scoring/claude.js";
 import { VERSION_EXTRACCION, type DatosExtraidos } from "./scoring/extraccion.js";
 import type { Perfil } from "./scoring/perfil.js";
+import { repartirPorEmpresa } from "./scoring/reparto.js";
 import { evaluarFiltroPrevio } from "./scoring/reglas.js";
 
 const PAUSA_POR_DEFECTO_MS = 5000;
@@ -269,6 +270,8 @@ function calcularResultado(fallos: number, totalEmpresas: number): ResultadoPasa
  *   vuelve a pendiente. El filtro duro sobre los datos extraidos puede descartarla.
  * - Una llamada fallida suma un intento de extraccion; al agotarlos la oferta pasa a
  *   fallida. El tope diario no suma intentos.
+ * - Las candidatas que pasan el filtro previo se reparten por turnos entre empresas para que
+ *   el tope diario no lo agote una sola; las que no entran siguen pendientes.
  * Los fallos de puntuacion se registran como errores, pero no cambian el resultado de la pasada.
  */
 export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenPasada> {
@@ -413,15 +416,17 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
       return;
     }
 
+    const repartidas = repartirPorEmpresa(pasan);
+
     let resultados: ResultadoPuntuacion[];
     try {
       resultados = await funcionLote(
-        pasan.map((candidata) => candidata.oferta),
+        repartidas.map((candidata) => candidata.oferta),
         perfil,
         opciones,
       );
     } catch (error) {
-      for (const candidata of pasan) {
+      for (const candidata of repartidas) {
         ofertasSinPuntuar++;
         claudeFallos++;
         registrarErrorPuntuacion(
@@ -434,7 +439,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     }
 
     let topeAlcanzado = 0;
-    for (const [indice, candidata] of pasan.entries()) {
+    for (const [indice, candidata] of repartidas.entries()) {
       const resultado = resultados[indice];
       if (resultado === undefined) {
         ofertasSinPuntuar++;
