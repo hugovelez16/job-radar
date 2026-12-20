@@ -216,6 +216,41 @@ export async function contarLlamadasExtraccionDesde(db: Db, desde: Date): Promis
   return (extraidas[0]?.total ?? 0) + (legacy[0]?.total ?? 0);
 }
 
+export interface OfertaReextraible {
+  id: number;
+  ats: string;
+  atsSlug: string;
+  idExterno: string;
+  titulo: string;
+  texto: string;
+  ubicacion: string | null;
+  sueldo: string | null;
+  url: string;
+}
+
+// Datos guardados de una oferta para volver a extraerla, o null si no existe. No filtra por
+// estado de extraccion ni por desaparecida.
+export async function obtenerOfertaReextraible(
+  db: Db,
+  ofertaId: number,
+): Promise<OfertaReextraible | null> {
+  const [fila] = await db
+    .select({
+      id: ofertas.id,
+      ats: ofertas.ats,
+      atsSlug: ofertas.atsSlug,
+      idExterno: ofertas.idExterno,
+      titulo: ofertas.titulo,
+      texto: ofertas.texto,
+      ubicacion: ofertas.ubicacion,
+      sueldo: ofertas.sueldo,
+      url: ofertas.url,
+    })
+    .from(ofertas)
+    .where(eq(ofertas.id, ofertaId));
+  return fila ?? null;
+}
+
 // Columnas de extraccion de una oferta, o null si no existe.
 export async function obtenerExtraccionOferta(db: Db, ofertaId: number) {
   const [fila] = await db
