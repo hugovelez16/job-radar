@@ -251,6 +251,20 @@ export function evaluarFiltroDuro(datos: DatosExtraidos, perfil: Perfil): Result
   return { decision: descarta ? "descartar" : "pasar", motivos };
 }
 
+// Filtro previo a la llamada de extraccion (ADR-0008): descarta solo por descartes del
+// titulo y por ubicacion claramente fuera de Europa. Sueldo, experiencia y ubicacion
+// desconocida o no aceptada se deciden despues, con los datos extraidos.
+export function evaluarFiltroPrevio(oferta: OfertaNormalizada, perfil: Perfil): ResultadoReglas {
+  const motivos = evaluarDescartes(oferta, perfil);
+  const { nivel, parte } = clasificarUbicacion(oferta.ubicacion, perfil);
+  if (nivel === "fuera_de_europa") {
+    motivos.push(`ubicacion: presencial o hibrido fuera de Europa (${parte})`);
+  } else if (nivel === "remoto_fuera_de_europa") {
+    motivos.push(`ubicacion: remoto limitado a una region fuera de Europa (${parte})`);
+  }
+  return { decision: motivos.length > 0 ? "descartar" : "pasar", motivos };
+}
+
 export function evaluarOferta(oferta: OfertaNormalizada, perfil: Perfil): ResultadoReglas {
   const motivos = [
     ...evaluarDescartes(oferta, perfil),

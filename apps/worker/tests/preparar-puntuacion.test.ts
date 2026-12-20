@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { contarPuntuacionesDesde, type Db } from "@job-radar/db";
+import { contarLlamadasExtraccionDesde, type Db } from "@job-radar/db";
 import { parse, stringify } from "yaml";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepararPuntuacion } from "../src/preparar-puntuacion";
@@ -11,7 +11,7 @@ import { PerfilInvalidoError } from "../src/scoring/perfil";
 
 vi.mock("@job-radar/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@job-radar/db")>()),
-  contarPuntuacionesDesde: vi.fn(),
+  contarLlamadasExtraccionDesde: vi.fn(),
   // El tope diario tambien suma las llamadas del asistente (ADR-0006); aqui no hay ninguna.
   contarLlamadasAsistenteDesde: vi.fn(async () => 0),
 }));
@@ -55,8 +55,8 @@ function rutaPerfilInvalido(): string {
 
 beforeEach(() => {
   persistidas = 0;
-  vi.mocked(contarPuntuacionesDesde).mockReset();
-  vi.mocked(contarPuntuacionesDesde).mockImplementation(async () => persistidas);
+  vi.mocked(contarLlamadasExtraccionDesde).mockReset();
+  vi.mocked(contarLlamadasExtraccionDesde).mockImplementation(async () => persistidas);
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -92,8 +92,8 @@ describe("prepararPuntuacion", () => {
   it("consulta las puntuaciones desde el inicio del dia UTC de ahora", async () => {
     await prepararPuntuacion(entorno(), db, () => AHORA);
 
-    expect(contarPuntuacionesDesde).toHaveBeenCalledTimes(1);
-    expect(contarPuntuacionesDesde).toHaveBeenCalledWith(
+    expect(contarLlamadasExtraccionDesde).toHaveBeenCalledTimes(1);
+    expect(contarLlamadasExtraccionDesde).toHaveBeenCalledWith(
       db,
       new Date("2026-03-15T00:00:00.000Z"),
     );
@@ -105,7 +105,7 @@ describe("prepararPuntuacion", () => {
     const resultado = await prepararPuntuacion(env, db, () => AHORA);
 
     expect(resultado).toBeNull();
-    expect(contarPuntuacionesDesde).not.toHaveBeenCalled();
+    expect(contarLlamadasExtraccionDesde).not.toHaveBeenCalled();
   });
 
   it("devuelve null si la configuracion es invalida y no lanza", async () => {
@@ -119,7 +119,7 @@ describe("prepararPuntuacion", () => {
       const env = entorno({ JOB_RADAR_PERFIL: rutaPerfilInvalido() });
 
       await expect(prepararPuntuacion(env, db, () => AHORA)).rejects.toThrow(PerfilInvalidoError);
-      expect(contarPuntuacionesDesde).not.toHaveBeenCalled();
+      expect(contarLlamadasExtraccionDesde).not.toHaveBeenCalled();
     });
 
     it("rechaza con PerfilInvalidoError tambien sin token", async () => {

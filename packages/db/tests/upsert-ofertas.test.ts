@@ -213,4 +213,48 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("upsertOferta", () => {
       expect(fila.sueldo).toBeNull();
     });
   });
+
+  describe("estadoExtraccionInicial", () => {
+    it("en el alta fija estado_extraccion con el valor recibido", async () => {
+      const { id } = await upsertOferta(db, {
+        ...entradaBase(PRIMERA_PASADA),
+        estadoExtraccionInicial: "pendiente",
+      });
+
+      const fila = await leerOferta(id);
+      expect(fila.estadoExtraccion).toBe("pendiente");
+    });
+
+    it("en el alta sin estadoExtraccionInicial deja estado_extraccion a null", async () => {
+      const { id } = await upsertOferta(db, entradaBase(PRIMERA_PASADA));
+
+      const fila = await leerOferta(id);
+      expect(fila.estadoExtraccion).toBeNull();
+    });
+
+    it("en una re-visita no cambia una extraccion ya hecha aunque se pase 'pendiente'", async () => {
+      const { id } = await upsertOferta(db, entradaBase(PRIMERA_PASADA));
+      await db.update(ofertas).set({ estadoExtraccion: "extraida" }).where(eq(ofertas.id, id));
+
+      await upsertOferta(db, {
+        ...entradaBase(SEGUNDA_PASADA),
+        estadoExtraccionInicial: "pendiente",
+      });
+
+      const fila = await leerOferta(id);
+      expect(fila.estadoExtraccion).toBe("extraida");
+    });
+
+    it("en una re-visita no asigna estado a una oferta que no lo tenia", async () => {
+      const { id } = await upsertOferta(db, entradaBase(PRIMERA_PASADA));
+
+      await upsertOferta(db, {
+        ...entradaBase(SEGUNDA_PASADA),
+        estadoExtraccionInicial: "pendiente",
+      });
+
+      const fila = await leerOferta(id);
+      expect(fila.estadoExtraccion).toBeNull();
+    });
+  });
 });
