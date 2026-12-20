@@ -55,6 +55,8 @@
 }
 
 .tabla tbody tr {
+  position: relative;
+  cursor: pointer;
   border-bottom: 1px solid var(--border);
   transition: background-color 120ms ease;
 }
@@ -67,10 +69,45 @@
   background-color: var(--row-hover);
 }
 
+.tabla tbody tr:focus-within {
+  background-color: var(--row-hover);
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 .tabla tbody td {
   padding: 0.875rem 1rem;
   vertical-align: top;
   color: var(--foreground);
+}
+
+.enlaceEjecucion {
+  color: var(--link);
+  text-decoration: none;
+  border-radius: 0.25rem;
+}
+
+.enlaceEjecucion:hover {
+  color: var(--link-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* El enlace cubre la fila entera: el ::after se posiciona sobre la fila (position: relative). */
+.enlaceEjecucion::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.enlaceEjecucion:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* La fila ya muestra el indicador de foco (:focus-within), asi que el contorno del enlace no hace falta. */
+.tabla tbody tr:focus-within .enlaceEjecucion:focus-visible {
+  outline: none;
 }
 
 .fechaInicio {
