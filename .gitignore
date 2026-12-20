@@ -7,5 +7,7 @@ coverage/
 .env.*
 !.env.example
 .ci-mark/
+# Novedades por version generadas en CI (deploy.yml); no se versionan.
+novedades.json
 *.log
 .DS_Store

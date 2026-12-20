@@ -90,6 +90,7 @@ jobs:
       - name: Checkout del repositorio
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Iniciar sesion en GHCR
@@ -98,6 +99,9 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generar novedades por version
+        run: node .github/scripts/generar-novedades.mjs --salida novedades.json
 
       - name: Compilar y publicar imagen web
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
