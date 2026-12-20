@@ -65,7 +65,7 @@ export async function openTestDb(): Promise<TestDb> {
 // Vacia todas las tablas del dominio y reinicia las secuencias de identidad.
 export async function truncateTables(db: Db): Promise<void> {
   await db.execute(
-    sql`TRUNCATE TABLE empresas, ofertas, puntuaciones, estados_oferta, ejecuciones, envios RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE TABLE empresas, ofertas, puntuaciones, estados_oferta, ejecuciones, envios, asistente_acciones, asistente_mensajes RESTART IDENTITY CASCADE`,
   );
 }
 

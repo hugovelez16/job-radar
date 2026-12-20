@@ -16,6 +16,8 @@ import {
 import { openTestDb, type TestDb } from "./helpers";
 
 const TABLAS_ESPERADAS = [
+  "asistente_acciones",
+  "asistente_mensajes",
   "ejecuciones",
   "empresas",
   "envios",
