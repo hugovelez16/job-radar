@@ -25,4 +25,5 @@ Que leer segun la tarea:
 | Primer arranque del worker, empresas semilla y pasada a demanda | `docs/operaciones/primer-arranque.md` |
 | Servidor interno del asistente: activacion, variables, aislamiento y version del CLI probada | `docs/operaciones/asistente-interno.md` |
 | Limpieza puntual de ofertas guardadas con las reglas del perfil y, opcionalmente, con Claude | `docs/operaciones/limpieza-ofertas.md` |
+| Reextraccion bajo demanda de ofertas ya guardadas y referencia viva de la extraccion | `docs/operaciones/reextraccion.md` |
 | Lo que busca el usuario | `config/perfil.yaml` |

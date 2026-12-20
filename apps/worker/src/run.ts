@@ -228,8 +228,27 @@ function pendienteAOferta(pendiente: PendientePuntuar): OfertaNormalizada {
   };
 }
 
+type ResultadoPuntuada = Extract<ResultadoPuntuacion, { estado: "puntuada" }>;
+
+// La oferta se rechaza por reglas de experiencia o por veredicto del agente.
+export function esRechazada(resultado: ResultadoPuntuada): boolean {
+  return resultado.rechazoExperiencia !== null || resultado.veredicto === "rechazar";
+}
+
+// Motivo que se guarda con la puntuacion: el del baremo, con prefijo si la oferta se rechaza.
+export function motivoDePuntuacion(resultado: ResultadoPuntuada): string {
+  const motivos = resultado.motivos.join("; ");
+  if (resultado.rechazoExperiencia !== null) {
+    return `Rechazada por reglas de experiencia: ${resultado.rechazoExperiencia}; ${motivos}`;
+  }
+  if (resultado.veredicto === "rechazar") {
+    return `Rechazada por el agente: ${resultado.motivoVeredicto ?? "sin motivo indicado"}; ${motivos}`;
+  }
+  return motivos;
+}
+
 // Pasa los datos extraidos (snake_case) a las columnas de la oferta.
-function aDatosExtraccion(datos: DatosExtraidos): DatosExtraccion {
+export function aDatosExtraccion(datos: DatosExtraidos): DatosExtraccion {
   return {
     zonaUbicacion: datos.zona_ubicacion,
     ubicacionNormalizada: datos.ubicacion_normalizada,
@@ -480,15 +499,8 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
           continue;
         }
 
-        const rechazadaPorExperiencia = resultado.rechazoExperiencia !== null;
-        const rechazada = rechazadaPorExperiencia || resultado.veredicto === "rechazar";
-        const motivos = resultado.motivos.join("; ");
-        let motivo = motivos;
-        if (rechazadaPorExperiencia) {
-          motivo = `Rechazada por reglas de experiencia: ${resultado.rechazoExperiencia}; ${motivos}`;
-        } else if (rechazada) {
-          motivo = `Rechazada por el agente: ${resultado.motivoVeredicto ?? "sin motivo indicado"}; ${motivos}`;
-        }
+        const rechazada = esRechazada(resultado);
+        const motivo = motivoDePuntuacion(resultado);
         try {
           await repo.guardarExtraccionYPuntuar(candidata.ofertaId, datosExtraccion, metadatosExtraccion, {
             puntuacion: resultado.puntuacion,
