@@ -9,6 +9,7 @@ Que leer segun la tarea:
 | Autonomia de agentes, merge y ramas | `docs/decisiones/ADR-0002-autonomia-agentes.md` |
 | Candidaturas: ATS, vias de envio, CV | `docs/producto/ats-y-candidaturas.md` |
 | Mejoras acordadas del CV y estructura de sus versiones | `docs/producto/cv-mejoras.md` |
+| Auditar que muestra la web frente a la base de datos y mejoras pendientes | `docs/producto/cobertura-de-la-web.md` |
 | Fuentes para descubrir empresas | `docs/decisiones/ADR-0003-descubrimiento.md` |
 | Envio de candidaturas por correo: aprobacion, cuenta y limites | `docs/decisiones/ADR-0004-envio-de-candidaturas.md` |
 | Agente explorador: aislamiento, operaciones, topes, regla 9 y reversion | `docs/decisiones/ADR-0005-agente-explorador.md` |
