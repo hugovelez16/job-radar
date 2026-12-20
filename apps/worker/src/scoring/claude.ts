@@ -17,7 +17,7 @@ import {
   extraerVeredicto,
   type Veredicto,
 } from "./prompt.js";
-import { evaluarFiltroDuro, type ResultadoReglas } from "./reglas.js";
+import { evaluarFiltroDuro, evaluarRechazoExperiencia, type ResultadoReglas } from "./reglas.js";
 
 export type RazonSinPuntuar =
   | "tope_diario"
@@ -36,6 +36,8 @@ export type ResultadoPuntuacion =
       // Citas de evidencia que no aparecen en la oferta; informativo, no descarta datos.
       avisosEvidencia: string[];
       filtroDuro: ResultadoReglas;
+      // Motivo del rechazo por anos de experiencia o nivel del puesto, o null si no aplica.
+      rechazoExperiencia: string | null;
       modelo: string;
       veredicto: Veredicto;
       motivoVeredicto: string | null;
@@ -410,6 +412,11 @@ export async function puntuarOferta(
     datosExtraidos,
     avisosEvidencia,
     filtroDuro: evaluarFiltroDuro(datosExtraidos, perfil),
+    rechazoExperiencia: evaluarRechazoExperiencia(
+      datosExtraidos.experiencia_anos_min,
+      datosExtraidos.nivel_puesto,
+      perfil,
+    ),
     modelo: config.modelo,
     veredicto: veredicto.veredicto,
     motivoVeredicto: veredicto.motivo,

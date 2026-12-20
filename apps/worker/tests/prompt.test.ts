@@ -81,6 +81,7 @@ const CAMPOS_DATOS = [
   "sueldo_periodo",
   "experiencia_anos_min",
   "experiencia_anos_max",
+  "nivel_puesto",
   "idiomas_exigidos",
   "contrato",
   "requisitos_obligatorios",
@@ -88,7 +89,16 @@ const CAMPOS_DATOS = [
   "evidencias",
 ];
 
-const CLAVES_EVIDENCIA = ["ubicacion", "modalidad", "sueldo", "experiencia", "idiomas", "contrato", "requisitos"];
+const CLAVES_EVIDENCIA = [
+  "ubicacion",
+  "modalidad",
+  "sueldo",
+  "experiencia",
+  "nivel_puesto",
+  "idiomas",
+  "contrato",
+  "requisitos",
+];
 
 describe("construirPromptSistema", () => {
   const sistema = construirPromptSistema(perfilReal);
@@ -200,6 +210,14 @@ describe("construirPromptSistema", () => {
     expect(instrucciones.toLowerCase()).toMatch(/antig/);
   });
 
+  it("pide nivel_puesto y lo define con ejemplos de cada nivel y el valor desconocido", () => {
+    expect(instrucciones).toContain("nivel_puesto");
+    expect(instrucciones.toLowerCase()).toContain("trainee");
+    expect(instrucciones.toLowerCase()).toContain("tech lead");
+    expect(instrucciones.toLowerCase()).toContain("arquitecto");
+    expect(instrucciones).toContain("desconocido");
+  });
+
   it("pide los idiomas como codigo ISO 639-1", () => {
     expect(instrucciones).toMatch(/639-1/);
   });
@@ -222,6 +240,11 @@ describe("construirPromptSistema, datos del perfil que no se envian", () => {
     expect(sistema).not.toContain("zonas:");
     expect(sistema).not.toContain("baremo:");
     expect(sistema).not.toContain("sufijos_estado");
+  });
+
+  it("no envia al modelo los umbrales de rechazo por experiencia ni nivel", () => {
+    expect(sistema).not.toContain("descartar_desde_anos");
+    expect(sistema).not.toContain("niveles_descartados");
   });
 
   it("sigue incluyendo prioridad_principal y puestos", () => {
@@ -440,7 +463,24 @@ describe("ESQUEMA_SALIDA_JSON", () => {
     },
   );
 
-  it("evidencias es un objeto cerrado con las siete claves, cada una texto de hasta 160 caracteres o null", () => {
+  it("nivel_puesto es un enum de cinco valores no anulable, con desconocido como salida segura", () => {
+    const nivel = esquemaDatos.properties?.nivel_puesto;
+
+    expect(nivel?.enum).toEqual(["junior", "medio", "senior", "direccion_tecnica", "desconocido"]);
+    expect(nivel?.enum).not.toContain(null);
+    expect(esAnulable(nivel)).toBe(false);
+    expect(esquemaDatos.required).toContain("nivel_puesto");
+  });
+
+  it("evidencias incluye nivel_puesto como cita anulable de hasta 160 caracteres", () => {
+    expect(esquemaEvidencias.required).toContain("nivel_puesto");
+    expect(esquemaEvidencias.properties?.nivel_puesto).toMatchObject({
+      type: ["string", "null"],
+      maxLength: 160,
+    });
+  });
+
+  it("evidencias es un objeto cerrado con las ocho claves, cada una texto de hasta 160 caracteres o null", () => {
     expect(esquemaEvidencias).toMatchObject({ type: "object", additionalProperties: false });
     expect([...(esquemaEvidencias.required ?? [])].sort()).toEqual([...CLAVES_EVIDENCIA].sort());
     for (const clave of CLAVES_EVIDENCIA) {

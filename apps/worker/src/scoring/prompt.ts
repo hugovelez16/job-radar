@@ -8,6 +8,7 @@ import {
   LONGITUD_MAXIMA_CITA,
   MODALIDADES,
   NIVELES_IDIOMA,
+  NIVELES_PUESTO,
   PERIODOS_SUELDO,
   PUESTOS,
   REGIONES,
@@ -41,6 +42,8 @@ function neutralizar(texto: string): string {
 
 // Claves de ubicacion que decide el codigo y no el modelo.
 const CLAVES_UBICACION_INTERNAS = ["zonas", "europa_explicita", "sufijos_estado_fuera_de_europa"];
+// Umbrales de rechazo por experiencia que decide el codigo y no el modelo.
+const CLAVES_EXPERIENCIA_INTERNAS = ["descartar_desde_anos", "niveles_descartados"];
 
 function sinClaves(objeto: object, claves: readonly string[]): Record<string, unknown> {
   return Object.fromEntries(Object.entries(objeto).filter(([clave]) => !claves.includes(clave)));
@@ -51,6 +54,7 @@ function perfilParaModelo(perfil: Perfil): Record<string, unknown> {
   return {
     ...sinClaves(perfil, ["baremo"]),
     ubicacion: sinClaves(perfil.ubicacion, CLAVES_UBICACION_INTERNAS),
+    experiencia_pedida: sinClaves(perfil.experiencia_pedida, CLAVES_EXPERIENCIA_INTERNAS),
   };
 }
 
@@ -82,7 +86,8 @@ export function construirPromptSistema(perfil: Perfil): string {
     "- idiomas_exigidos: cada idioma como codigo ISO 639-1 de dos letras minusculas, con su nivel (o null) y si es obligatorio.",
     "- contrato: indefinido, temporal_con_opcion_a_indefinido, temporal o freelance; null si la oferta no lo dice.",
     "- requisitos_obligatorios y requisitos_deseables: frases breves de la oferta.",
-    `- evidencias: para cada grupo (ubicacion, modalidad, sueldo, experiencia, idiomas, contrato, requisitos) una cita literal corta, de hasta ${String(LONGITUD_MAXIMA_CITA)} caracteres, copiada del texto de la oferta que respalda el dato; null si el grupo es null o [].`,
+    "- nivel_puesto: el nivel de seniority del puesto segun el titulo y el texto, uno de junior, medio, senior, direccion_tecnica o desconocido. Equivalencias: junior = junior, trainee, becario, entry level; medio = mid, semi senior, ssr; senior = senior, sr, experto; direccion_tecnica = lead, tech lead, staff, principal, arquitecto, head of, manager tecnico. Usa desconocido si el titulo y el texto no lo permiten; no lo inventes. Su evidencia es la cita literal que lo respalda (null si es desconocido).",
+    `- evidencias: para cada grupo (ubicacion, modalidad, sueldo, experiencia, nivel_puesto, idiomas, contrato, requisitos) una cita literal corta, de hasta ${String(LONGITUD_MAXIMA_CITA)} caracteres, copiada del texto de la oferta que respalda el dato; null si el grupo es null o [].`,
     "",
     "Reglas de valoracion, cada campo con uno de sus valores permitidos:",
     "- puesto: prioritario, aceptable, baja_prioridad o fuera, segun los puestos y los descartes del perfil.",
@@ -156,6 +161,7 @@ const ESQUEMA_DATOS_EXTRAIDOS: Record<string, unknown> = {
     "sueldo_periodo",
     "experiencia_anos_min",
     "experiencia_anos_max",
+    "nivel_puesto",
     "idiomas_exigidos",
     "contrato",
     "requisitos_obligatorios",
@@ -172,6 +178,7 @@ const ESQUEMA_DATOS_EXTRAIDOS: Record<string, unknown> = {
     sueldo_periodo: enumAnulable(PERIODOS_SUELDO),
     experiencia_anos_min: enteroAnulable(0, 30),
     experiencia_anos_max: enteroAnulable(0, 30),
+    nivel_puesto: { type: "string", enum: [...NIVELES_PUESTO] },
     idiomas_exigidos: {
       type: "array",
       maxItems: 10,
