@@ -150,6 +150,7 @@ describe("decidirEmpresa con sesion valida", () => {
     expect(resultado).toEqual({ ok: true, empresaId: 12, estado: "aprobada" });
     expect(actualizarEstadoEmpresa).toHaveBeenCalledWith(DB_DE_PRUEBA, 12, "aprobada");
     expect(revalidatePath).toHaveBeenCalledWith("/empresas");
+    expect(revalidatePath).toHaveBeenCalledWith("/empresas/12");
     expect(espiaInfo).toHaveBeenCalledWith(
       expect.stringContaining("[INFO] Empresa 12 marcada como aprobada"),
     );
