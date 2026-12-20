@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  RESERVA_CADUCA_MINUTOS,
   marcarEnvioEnviado,
   marcarEnvioFallido,
   obtenerEnvio,
@@ -430,6 +431,337 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("queries de envios", () => {
 
       const estados = [res1.estado, res2.estado].sort();
       expect(estados).toEqual(["en_curso", "reservado"]);
+    });
+  });
+
+  // Fecha `minutos` antes de AHORA (AHORA es las 10:00 UTC, asi que no cruza el dia).
+  function minutosAntes(minutos: number): Date {
+    return new Date(AHORA.getTime() - minutos * 60_000);
+  }
+
+  describe("reservas huerfanas caducadas", () => {
+    async function insertarFila(
+      valores: Partial<typeof envios.$inferInsert> & { ofertaId: number; destinatario: string },
+    ): Promise<number> {
+      const [fila] = await db
+        .insert(envios)
+        .values({
+          origenDestinatario: "oferta",
+          asunto: "Candidatura de prueba",
+          estado: "pendiente",
+          ...valores,
+        })
+        .returning({ id: envios.id });
+      if (!fila) {
+        throw new Error("[ERROR] insertarFila no devolvio ninguna fila");
+      }
+      return fila.id;
+    }
+
+    function solicitudOferta(
+      ofertaId: number,
+      destinatario: string,
+      cambios: {
+        aprobadoEn?: Date;
+        maxEnviosDia?: number;
+        pausaMinimaMinutos?: number;
+      } = {},
+    ) {
+      return {
+        destino: { tipo: "oferta" as const, ofertaId },
+        destinatario,
+        origenDestinatario: "oferta" as const,
+        asunto: "Candidatura",
+        aprobadoEn: cambios.aprobadoEn ?? AHORA,
+        ahora: AHORA,
+        maxEnviosDia: cambios.maxEnviosDia ?? 10,
+        pausaMinimaMinutos: cambios.pausaMinimaMinutos ?? 0,
+      };
+    }
+
+    it("exporta RESERVA_CADUCA_MINUTOS con valor 30", () => {
+      expect(RESERVA_CADUCA_MINUTOS).toBe(30);
+    });
+
+    it("trata una pendiente reservada hace 31 min como huerfana: no es en_curso y se vuelve a reservar", async () => {
+      const ofertaId = await insertarOferta(db, { empresaId, idExterno: "h31" });
+      const huerfanaId = await insertarFila({
+        ofertaId,
+        destinatario: "h31@example.invalid",
+        reservadoEn: minutosAntes(31),
+      });
+
+      const reserva = await reservarEnvio(
+        db,
+        solicitudOferta(ofertaId, "h31@example.invalid"),
+      );
+
+      expect(reserva).toEqual({ estado: "reservado", envioId: huerfanaId });
+      expect(await obtenerEnvio(db, huerfanaId)).toMatchObject({
+        estado: "pendiente",
+        reservadoEn: AHORA,
+        error: null,
+      });
+    });
+
+    it("mantiene en_curso una pendiente reservada hace 29 min", async () => {
+      const ofertaId = await insertarOferta(db, { empresaId, idExterno: "h29" });
+      const reservaId = await insertarFila({
+        ofertaId,
+        destinatario: "h29@example.invalid",
+        reservadoEn: minutosAntes(29),
+      });
+
+      const reserva = await reservarEnvio(
+        db,
+        solicitudOferta(ofertaId, "h29@example.invalid"),
+      );
+
+      expect(reserva).toEqual({ estado: "en_curso", envioId: reservaId });
+    });
+
+    it("una huerfana de 31 min no consume cupo del tope diario", async () => {
+      const ofertaHuerfana = await insertarOferta(db, { empresaId, idExterno: "cupo31" });
+      const ofertaNueva = await insertarOferta(db, { empresaId, idExterno: "cupo31b" });
+      await insertarFila({
+        ofertaId: ofertaHuerfana,
+        destinatario: "cupo31@example.invalid",
+        reservadoEn: minutosAntes(31),
+      });
+
+      const reserva = await reservarEnvio(
+        db,
+        solicitudOferta(ofertaNueva, "cupo31b@example.invalid", { maxEnviosDia: 1 }),
+      );
+
+      expect(reserva.estado).toBe("reservado");
+    });
+
+    it("una huerfana de 29 min sigue consumiendo cupo del tope diario", async () => {
+      const ofertaHuerfana = await insertarOferta(db, { empresaId, idExterno: "cupo29" });
+      const ofertaNueva = await insertarOferta(db, { empresaId, idExterno: "cupo29b" });
+      await insertarFila({
+        ofertaId: ofertaHuerfana,
+        destinatario: "cupo29@example.invalid",
+        reservadoEn: minutosAntes(29),
+      });
+
+      const reserva = await reservarEnvio(
+        db,
+        solicitudOferta(ofertaNueva, "cupo29b@example.invalid", { maxEnviosDia: 1 }),
+      );
+
+      expect(reserva).toEqual({
+        estado: "tope_diario",
+        envioId: expect.any(Number),
+        enviadosHoy: 1,
+        maximo: 1,
+      });
+    });
+
+    it("una huerfana de 31 min no activa la pausa minima", async () => {
+      const ofertaHuerfana = await insertarOferta(db, { empresaId, idExterno: "pausa31" });
+      const ofertaNueva = await insertarOferta(db, { empresaId, idExterno: "pausa31b" });
+      await insertarFila({
+        ofertaId: ofertaHuerfana,
+        destinatario: "pausa31@example.invalid",
+        reservadoEn: minutosAntes(31),
+      });
+
+      const reserva = await reservarEnvio(
+        db,
+        solicitudOferta(ofertaNueva, "pausa31b@example.invalid", { pausaMinimaMinutos: 60 }),
+      );
+
+      expect(reserva.estado).toBe("reservado");
+    });
+
+    it("una huerfana de 29 min activa la pausa minima", async () => {
+      const ofertaHuerfana = await insertarOferta(db, { empresaId, idExterno: "pausa29" });
+      const ofertaNueva = await insertarOferta(db, { empresaId, idExterno: "pausa29b" });
+      await insertarFila({
+        ofertaId: ofertaHuerfana,
+        destinatario: "pausa29@example.invalid",
+        reservadoEn: minutosAntes(29),
+      });
+
+      const reserva = await reservarEnvio(
+        db,
+        solicitudOferta(ofertaNueva, "pausa29b@example.invalid", { pausaMinimaMinutos: 60 }),
+      );
+
+      expect(reserva.estado).toBe("pausa_minima");
+    });
+  });
+
+  describe("reintento de envios fallidos con nueva aprobacion", () => {
+    const APROBACION_ANTERIOR = new Date("2026-04-10T08:00:00.000Z");
+
+    async function insertarFallido(
+      ofertaId: number,
+      destinatario: string,
+      aprobadoEn: Date | null,
+    ): Promise<number> {
+      const [fila] = await db
+        .insert(envios)
+        .values({
+          ofertaId,
+          destinatario,
+          origenDestinatario: "oferta",
+          asunto: "Candidatura de prueba",
+          estado: "fallido",
+          error: "Error SMTP 550",
+          aprobadoEn,
+        })
+        .returning({ id: envios.id });
+      if (!fila) {
+        throw new Error("[ERROR] insertarFallido no devolvio ninguna fila");
+      }
+      return fila.id;
+    }
+
+    function solicitudOferta(
+      ofertaId: number,
+      destinatario: string,
+      cambios: { aprobadoEn?: Date; maxEnviosDia?: number; pausaMinimaMinutos?: number } = {},
+    ) {
+      return {
+        destino: { tipo: "oferta" as const, ofertaId },
+        destinatario,
+        origenDestinatario: "oferta" as const,
+        asunto: "Candidatura",
+        aprobadoEn: cambios.aprobadoEn ?? AHORA,
+        ahora: AHORA,
+        maxEnviosDia: cambios.maxEnviosDia ?? 10,
+        pausaMinimaMinutos: cambios.pausaMinimaMinutos ?? 0,
+      };
+    }
+
+    it("reintenta un fallido cuando la aprobacion es posterior al aprobado_en de la fila", async () => {
+      const ofertaId = await insertarOferta(db, { empresaId, idExterno: "re1" });
+      const fallidoId = await insertarFallido(ofertaId, "re1@example.invalid", APROBACION_ANTERIOR);
+
+      const reserva = await reservarEnvio(db, solicitudOferta(ofertaId, "re1@example.invalid"));
+
+      expect(reserva).toEqual({ estado: "reservado", envioId: fallidoId });
+      expect(await obtenerEnvio(db, fallidoId)).toMatchObject({
+        estado: "pendiente",
+        reservadoEn: AHORA,
+        error: null,
+      });
+    });
+
+    it.each([
+      ["igual", new Date("2026-04-10T10:00:00.000Z")],
+      ["anterior", new Date("2026-04-10T09:00:00.000Z")],
+    ])(
+      "mantiene duplicado fallido si la aprobacion es %s al aprobado_en de la fila",
+      async (_, aprobadoEnSolicitud) => {
+        const ofertaId = await insertarOferta(db, {
+          empresaId,
+          idExterno: `dup-${aprobadoEnSolicitud.toISOString()}`,
+        });
+        const fallidoId = await insertarFallido(
+          ofertaId,
+          "dup@example.invalid",
+          new Date("2026-04-10T10:00:00.000Z"),
+        );
+
+        const reserva = await reservarEnvio(
+          db,
+          solicitudOferta(ofertaId, "dup@example.invalid", { aprobadoEn: aprobadoEnSolicitud }),
+        );
+
+        expect(reserva).toEqual({
+          estado: "duplicado",
+          envioId: fallidoId,
+          estadoActual: "fallido",
+        });
+      },
+    );
+
+    it("mantiene duplicado fallido si la fila fallida no tiene aprobado_en", async () => {
+      const ofertaId = await insertarOferta(db, { empresaId, idExterno: "sinap" });
+      const fallidoId = await insertarFallido(ofertaId, "sinap@example.invalid", null);
+
+      const reserva = await reservarEnvio(db, solicitudOferta(ofertaId, "sinap@example.invalid"));
+
+      expect(reserva).toEqual({
+        estado: "duplicado",
+        envioId: fallidoId,
+        estadoActual: "fallido",
+      });
+    });
+
+    it("el reintento de un fallido respeta maxEnviosDia 0 y deja la fila sin reserva", async () => {
+      const ofertaId = await insertarOferta(db, { empresaId, idExterno: "tope0" });
+      const fallidoId = await insertarFallido(ofertaId, "tope0@example.invalid", APROBACION_ANTERIOR);
+
+      const reserva = await reservarEnvio(
+        db,
+        solicitudOferta(ofertaId, "tope0@example.invalid", { maxEnviosDia: 0 }),
+      );
+
+      expect(reserva).toEqual({
+        estado: "tope_diario",
+        envioId: fallidoId,
+        enviadosHoy: 0,
+        maximo: 0,
+      });
+      expect(await obtenerEnvio(db, fallidoId)).toMatchObject({ reservadoEn: null });
+    });
+
+    it("el reintento de un fallido respeta el cupo diario ya lleno", async () => {
+      const ofertaEnviada = await insertarOferta(db, { empresaId, idExterno: "cupo-env" });
+      const ofertaFallida = await insertarOferta(db, { empresaId, idExterno: "cupo-fal" });
+      await db.insert(envios).values({
+        ofertaId: ofertaEnviada,
+        destinatario: "cupo-env@example.invalid",
+        origenDestinatario: "oferta",
+        asunto: "Enviada",
+        estado: "enviado",
+        enviadoEn: new Date("2026-04-10T08:00:00.000Z"),
+      });
+      const fallidoId = await insertarFallido(ofertaFallida, "cupo-fal@example.invalid", APROBACION_ANTERIOR);
+
+      const reserva = await reservarEnvio(
+        db,
+        solicitudOferta(ofertaFallida, "cupo-fal@example.invalid", { maxEnviosDia: 1 }),
+      );
+
+      expect(reserva).toEqual({
+        estado: "tope_diario",
+        envioId: fallidoId,
+        enviadosHoy: 1,
+        maximo: 1,
+      });
+      expect(await obtenerEnvio(db, fallidoId)).toMatchObject({ reservadoEn: null });
+    });
+
+    it("el reintento de un fallido respeta la pausa minima", async () => {
+      const ofertaEnviada = await insertarOferta(db, { empresaId, idExterno: "pausa-env" });
+      const ofertaFallida = await insertarOferta(db, { empresaId, idExterno: "pausa-fal" });
+      await db.insert(envios).values({
+        ofertaId: ofertaEnviada,
+        destinatario: "pausa-env@example.invalid",
+        origenDestinatario: "oferta",
+        asunto: "Enviada",
+        estado: "enviado",
+        enviadoEn: minutosAntes(5),
+      });
+      const fallidoId = await insertarFallido(ofertaFallida, "pausa-fal@example.invalid", APROBACION_ANTERIOR);
+
+      const reserva = await reservarEnvio(
+        db,
+        solicitudOferta(ofertaFallida, "pausa-fal@example.invalid", { pausaMinimaMinutos: 10 }),
+      );
+
+      expect(reserva).toEqual({
+        estado: "pausa_minima",
+        envioId: fallidoId,
+        ultimaActividad: minutosAntes(5),
+        pausaMinimaMinutos: 10,
+      });
     });
   });
 });

@@ -6,6 +6,9 @@ import { envios, type Envio, type EstadoEnvio, type OrigenDestinatario } from ".
 // y garantizar el cumplimiento atomico del tope diario y la pausa minima entre envios.
 const LOCK_KEY_ENVIOS = 42_423_053;
 
+/** Minutos tras los que una reserva `pendiente` sin resolver se considera huerfana. */
+export const RESERVA_CADUCA_MINUTOS = 30;
+
 export type DestinoCandidatura =
   | { tipo: "oferta"; ofertaId: number }
   | { tipo: "empresa"; empresaId: number };
@@ -89,15 +92,17 @@ async function asegurarPendienteSinReserva(
  * el tope diario (dia UTC) y la pausa minima entre envios. Si se supera el tope o la pausa,
  * persiste o mantiene la fila en estado `pendiente` para que no se pierda.
  *
- * Notas operativas (decision consciente):
- * - Un envio en estado `fallido` cuenta como duplicado y no se reintenta automaticamente
- *   para conservar el registro del fallo y evitar reenvios sin revision previa.
- * - Si el proceso muere durante la llamada SMTP dejando una fila `pendiente` con
- *   `reservado_en IS NOT NULL`, la reserva queda huerfana y requiere limpieza manual:
- *     SELECT id, oferta_id, empresa_id, destinatario, reservado_en
- *       FROM envios WHERE estado = 'pendiente' AND reservado_en IS NOT NULL;
- *     UPDATE envios SET reservado_en = NULL
- *       WHERE id = <id> AND estado = 'pendiente' AND reservado_en IS NOT NULL;
+ * Notas operativas (decision consciente; detalle en `docs/operaciones/envio-candidaturas.md`):
+ * - Un envio `fallido` solo se reintenta si la fila tiene `aprobado_en` y la nueva aprobacion
+ *   es estrictamente posterior; en ese caso se aplican igualmente el tope diario y la pausa
+ *   minima y, si se concede, la fila vuelve a `pendiente` con la reserva y sin error. Con
+ *   aprobacion igual, anterior o sin `aprobado_en` sigue siendo `duplicado`. `enviado`
+ *   siempre es `duplicado`.
+ * - Una fila `pendiente` con `reservado_en` anterior a `ahora - RESERVA_CADUCA_MINUTOS` es una
+ *   reserva huerfana (el proceso murio durante el envio): no es `en_curso`, no cuenta para el
+ *   tope diario ni para la pausa minima y puede reservarse de nuevo sin limpieza manual.
+ * - Riesgo aceptado: reintentar una reserva caducada puede duplicar el correo si el proceso
+ *   murio despues de que el servidor SMTP aceptara el mensaje.
  */
 export async function reservarEnvio(
   db: Db,
@@ -105,6 +110,7 @@ export async function reservarEnvio(
 ): Promise<ResultadoReservaEnvio> {
   const destinatarioNormalizado = solicitud.destinatario.trim().toLowerCase();
   const inicioDia = inicioDiaUtc(solicitud.ahora);
+  const limiteCaducidad = new Date(solicitud.ahora.getTime() - RESERVA_CADUCA_MINUTOS * 60_000);
 
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${LOCK_KEY_ENVIOS})`);
@@ -116,10 +122,20 @@ export async function reservarEnvio(
       .limit(1);
 
     if (existente) {
-      if (existente.estado === "enviado" || existente.estado === "fallido") {
+      if (existente.estado === "enviado") {
         return { estado: "duplicado", envioId: existente.id, estadoActual: existente.estado };
       }
-      if (existente.reservadoEn !== null) {
+      if (existente.estado === "fallido") {
+        const reintentable =
+          existente.aprobadoEn !== null &&
+          solicitud.aprobadoEn.getTime() > existente.aprobadoEn.getTime();
+        if (!reintentable) {
+          return { estado: "duplicado", envioId: existente.id, estadoActual: existente.estado };
+        }
+      } else if (
+        existente.reservadoEn !== null &&
+        existente.reservadoEn.getTime() >= limiteCaducidad.getTime()
+      ) {
         return { estado: "en_curso", envioId: existente.id };
       }
     }
@@ -134,6 +150,7 @@ export async function reservarEnvio(
             eq(envios.estado, "pendiente"),
             isNotNull(envios.reservadoEn),
             gte(envios.reservadoEn, inicioDia),
+            gte(envios.reservadoEn, limiteCaducidad),
           ),
         ),
       );
@@ -159,7 +176,8 @@ export async function reservarEnvio(
         ultima: sql<Date | string | null>`max(
           CASE
             WHEN ${envios.estado} = 'enviado' THEN ${envios.enviadoEn}
-            WHEN ${envios.estado} = 'pendiente' AND ${envios.reservadoEn} IS NOT NULL THEN ${envios.reservadoEn}
+            WHEN ${envios.estado} = 'pendiente' AND ${envios.reservadoEn} IS NOT NULL
+              AND ${envios.reservadoEn} >= ${limiteCaducidad} THEN ${envios.reservadoEn}
             ELSE NULL
           END
         )`,
@@ -168,7 +186,11 @@ export async function reservarEnvio(
       .where(
         or(
           eq(envios.estado, "enviado"),
-          and(eq(envios.estado, "pendiente"), isNotNull(envios.reservadoEn)),
+          and(
+            eq(envios.estado, "pendiente"),
+            isNotNull(envios.reservadoEn),
+            gte(envios.reservadoEn, limiteCaducidad),
+          ),
         ),
       );
 
@@ -202,6 +224,7 @@ export async function reservarEnvio(
       await tx
         .update(envios)
         .set({
+          estado: "pendiente",
           origenDestinatario: solicitud.origenDestinatario,
           asunto: solicitud.asunto,
           aprobadoEn: solicitud.aprobadoEn,
