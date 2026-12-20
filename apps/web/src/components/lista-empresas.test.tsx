@@ -1,8 +1,15 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import type { FilaListaEmpresas } from "@job-radar/db";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResultadoDecisionEmpresa } from "../app/empresas/acciones";
 import { ListaEmpresas } from "./lista-empresas";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const accionPrueba = async (): Promise<ResultadoDecisionEmpresa> => ({
   ok: true,
@@ -193,5 +200,127 @@ describe("ListaEmpresas", () => {
     );
     expect(htmlFiltrado).toContain("No hay empresas en este estado");
     expect(htmlFiltrado).toContain('href="/empresas"');
+  });
+
+  it("enlaza cada fila a /empresas/<id> sin anidar los botones de aprobar y descartar", () => {
+    const filas: FilaListaEmpresas[] = [
+      empresaDePrueba({ id: 7, nombre: "Vega Redes", estado: "candidata" }),
+      empresaDePrueba({ id: 8, nombre: "NubeSur Sistemas", estado: "aprobada" }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ListaEmpresas
+        filas={filas}
+        total={2}
+        pagina={1}
+        porPagina={50}
+        accionDecidir={accionPrueba}
+      />,
+    );
+
+    expect(html).toContain('href="/empresas/7"');
+    expect(html).toContain('href="/empresas/8"');
+    const enlace = html.match(/<a\b[^>]*href="\/empresas\/7"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
+    expect(enlace).toContain("Vega Redes");
+    expect(enlace).not.toContain("<button");
+  });
+});
+
+describe("ListaEmpresas - filas clicables y botones independientes", () => {
+  let contenedor: HTMLDivElement;
+  let raiz: Root;
+
+  beforeEach(() => {
+    contenedor = document.createElement("div");
+    document.body.appendChild(contenedor);
+    raiz = createRoot(contenedor);
+  });
+
+  afterEach(() => {
+    act(() => {
+      raiz.unmount();
+    });
+    contenedor.remove();
+    vi.restoreAllMocks();
+  });
+
+  it("pulsar Aprobar o Descartar ejecuta accionDecidir sin activar el enlace de la fila", async () => {
+    const accion = vi.fn<
+      (estado: ResultadoDecisionEmpresa | null, fd: FormData) => Promise<ResultadoDecisionEmpresa>
+    >(async () => ({ ok: true, empresaId: 7, estado: "aprobada" }));
+
+    act(() => {
+      raiz.render(
+        <ListaEmpresas
+          filas={[empresaDePrueba({ id: 7, nombre: "Vega Redes", estado: "candidata" })]}
+          total={1}
+          pagina={1}
+          porPagina={50}
+          accionDecidir={accion}
+        />,
+      );
+    });
+
+    const enlace = contenedor.querySelector<HTMLAnchorElement>('a[href="/empresas/7"]');
+    const botonAprobar = contenedor.querySelector<HTMLButtonElement>('button[value="aprobada"]');
+    const botonDescartar = contenedor.querySelector<HTMLButtonElement>('button[value="descartada"]');
+    expect(enlace).not.toBeNull();
+    expect(botonAprobar).not.toBeNull();
+    expect(botonDescartar).not.toBeNull();
+    if (!enlace || !botonAprobar || !botonDescartar) return;
+
+    const alClicEnlace = vi.fn((e: MouseEvent) => e.preventDefault());
+    enlace.addEventListener("click", alClicEnlace);
+
+    await act(async () => {
+      botonAprobar.click();
+    });
+    await act(async () => {
+      botonDescartar.click();
+    });
+
+    expect(accion).toHaveBeenCalledTimes(2);
+    expect(alClicEnlace).not.toHaveBeenCalled();
+  });
+});
+
+describe("lista-empresas.module.css (filas clicables)", () => {
+  const css = readFileSync(
+    resolve(process.cwd(), "src/components/lista-empresas.module.css"),
+    "utf8",
+  );
+
+  function bloquesCon(selector: RegExp): string[] {
+    return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, sel]) => selector.test(sel ?? ""))
+      .map(([, , cuerpo]) => cuerpo ?? "");
+  }
+
+  it("el enlace de la empresa cubre toda la fila con ::after absoluto, inset 0 y z-index 1", () => {
+    const bloques = bloquesCon(/\.enlaceEmpresa::after\b/);
+    expect(
+      bloques.some(
+        (b) =>
+          /position:\s*absolute/.test(b) &&
+          /inset:\s*0\b/.test(b) &&
+          /z-index:\s*1\b/.test(b),
+      ),
+    ).toBe(true);
+  });
+
+  it("la fila es el contenedor de posicionamiento y define :hover y :focus-within", () => {
+    const bloquesTr = bloquesCon(/\.tabla\s+tbody\s+tr\s*$/);
+    expect(
+      bloquesTr.some((b) => /position:\s*relative/.test(b) && /cursor:\s*pointer/.test(b)),
+    ).toBe(true);
+    expect(bloquesCon(/tbody\s+tr:focus-within\b/).length).toBeGreaterThan(0);
+    expect(bloquesCon(/tbody\s+tr:hover\b/).length).toBeGreaterThan(0);
+  });
+
+  it("la celda de acciones queda por encima del pseudo-elemento de la fila", () => {
+    const bloques = bloquesCon(/\.accionesFila\b/);
+    expect(
+      bloques.some((b) => /position:\s*relative/.test(b) && /z-index:\s*2\b/.test(b)),
+    ).toBe(true);
   });
 });

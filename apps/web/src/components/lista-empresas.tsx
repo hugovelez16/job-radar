@@ -9,6 +9,7 @@ import {
   tieneConectorAts,
 } from "../lib/empresas/listado";
 import { AccionesEmpresa, type AccionDecisionEmpresa } from "./acciones-empresa";
+import { EnlaceFila } from "./enlace-fila";
 import styles from "./lista-empresas.module.css";
 
 export interface PropsListaEmpresas {
@@ -128,7 +129,12 @@ export function ListaEmpresas({
                     <tr key={fila.id}>
                       <td className={styles.celdaNombre} data-label="Empresa">
                         <div className={styles.bloqueNombre}>
-                          <span>{fila.nombre}</span>
+                          <EnlaceFila
+                            className={styles.enlaceEmpresa}
+                            href={`/empresas/${fila.id}`}
+                          >
+                            {fila.nombre}
+                          </EnlaceFila>
                           {aprobadaSinConector ? (
                             <div
                               className={styles.avisoConector}

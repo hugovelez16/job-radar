@@ -7,6 +7,7 @@ import {
   formatearFechaPasada,
   parsearFiltrosEmpresas,
   tieneConectorAts,
+  urlWebSegura,
 } from "./listado";
 
 describe("parsearFiltrosEmpresas", () => {
@@ -91,5 +92,26 @@ describe("etiquetas y formato de empresas", () => {
   it("formatea la fecha en zona Europe/Madrid", () => {
     const texto = formatearFechaPasada(new Date("2026-12-10T07:05:00Z"));
     expect(texto).toMatch(/10\/12\/2026.*08:05/);
+  });
+});
+
+describe("urlWebSegura", () => {
+  it("acepta URLs http y https validas y recorta espacios", () => {
+    expect(urlWebSegura("https://jobs.example.com/careers")).toBe(
+      "https://jobs.example.com/careers",
+    );
+    expect(urlWebSegura("  http://example.com/empleo  ")).toBe("http://example.com/empleo");
+  });
+
+  it("rechaza esquemas no web, valores vacios y URLs malformadas", () => {
+    expect(urlWebSegura(null)).toBeNull();
+    expect(urlWebSegura(undefined)).toBeNull();
+    expect(urlWebSegura("")).toBeNull();
+    expect(urlWebSegura("   ")).toBeNull();
+    expect(urlWebSegura("javascript:alert(1)")).toBeNull();
+    expect(urlWebSegura("data:text/html,<h1>x</h1>")).toBeNull();
+    expect(urlWebSegura("ftp://example.com/jobs")).toBeNull();
+    expect(urlWebSegura("//evil.com/jobs")).toBeNull();
+    expect(urlWebSegura("no-es-url")).toBeNull();
   });
 });
