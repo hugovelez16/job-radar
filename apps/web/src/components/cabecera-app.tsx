@@ -1,19 +1,27 @@
 import type { ReactNode } from "react";
+import { asistenteActivo } from "../lib/asistente/config";
 import styles from "./cabecera-app.module.css";
 
-export type RutaApp = "/ofertas" | "/empresas" | "/ejecuciones";
+export type RutaApp = "/ofertas" | "/empresas" | "/ejecuciones" | "/asistente";
 
-const ENLACES_NAVEGACION: readonly { href: RutaApp; etiqueta: string }[] = [
+const ENLACES_BASE: readonly { href: RutaApp; etiqueta: string }[] = [
   { href: "/ofertas", etiqueta: "Ofertas" },
   { href: "/empresas", etiqueta: "Empresas" },
   { href: "/ejecuciones", etiqueta: "Ejecuciones" },
 ];
 
+const ENLACE_ASISTENTE: { href: RutaApp; etiqueta: string } = {
+  href: "/asistente",
+  etiqueta: "Asistente",
+};
+
 export interface PropsCabeceraApp {
   rutaActiva?: RutaApp;
+  mostrarAsistente?: boolean;
 }
 
-export function CabeceraApp({ rutaActiva }: PropsCabeceraApp = {}) {
+export function CabeceraApp({ rutaActiva, mostrarAsistente = false }: PropsCabeceraApp = {}) {
+  const ENLACES_NAVEGACION = mostrarAsistente ? [...ENLACES_BASE, ENLACE_ASISTENTE] : ENLACES_BASE;
   return (
     <>
       <a className={styles.saltar} href="#contenido">
@@ -88,14 +96,16 @@ export function CabeceraApp({ rutaActiva }: PropsCabeceraApp = {}) {
 
 export function MarcoApp({
   rutaActiva,
+  mostrarAsistente = asistenteActivo(),
   children,
 }: {
   rutaActiva?: RutaApp;
+  mostrarAsistente?: boolean;
   children: ReactNode;
 }) {
   return (
     <>
-      <CabeceraApp rutaActiva={rutaActiva} />
+      <CabeceraApp rutaActiva={rutaActiva} mostrarAsistente={mostrarAsistente} />
       <main id="contenido" className={styles.contenido}>
         {children}
       </main>
