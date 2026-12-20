@@ -216,7 +216,15 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
           actualizarEmpresa: (empresaId, estado) => actualizarEstadoEmpresa(db, empresaId, estado),
           onError: (error) => {
             const mensaje = sanearToken(mensajeDe(error), configBot.token);
-            console.error(`[ERROR] Escucha de botones de Telegram: ${mensaje}`);
+            if (mensaje.includes("HTTP 409")) {
+              console.error(
+                `[ERROR] Escucha de botones de Telegram: conflicto 409, otro proceso sondea con el mismo token (${mensaje})`,
+              );
+            } else {
+              console.error(`[ERROR] Escucha de botones de Telegram: ${mensaje}`);
+            }
+          },
+          onFalloPersistente: () => {
             void avisador?.fallo("bot", "La escucha de botones de Telegram falla");
           },
           onRecuperada: () => {
