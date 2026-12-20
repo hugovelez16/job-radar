@@ -63,6 +63,8 @@ describe("OfertasPage", () => {
     expect(contarOfertasOcultas).toHaveBeenCalledWith(DB_DE_PRUEBA, {
       busqueda: undefined,
       modalidad: undefined,
+      zona: undefined,
+      sueldoMinimo: undefined,
     });
     expect(html).toContain("Solo hay ofertas descartadas o rechazadas");
     expect(html).toContain("4 ofertas descartadas o rechazadas");
@@ -81,6 +83,8 @@ describe("OfertasPage", () => {
     expect(contarOfertasOcultas).toHaveBeenCalledWith(DB_DE_PRUEBA, {
       busqueda: undefined,
       modalidad: "remoto",
+      zona: undefined,
+      sueldoMinimo: undefined,
     });
     expect(html).toContain("(modalidad: Remoto)");
     expect(html).not.toContain('con la busqueda ""');
@@ -97,5 +101,81 @@ describe("OfertasPage", () => {
     vi.mocked(contarOfertas).mockResolvedValue(0);
     await OfertasPage({ searchParams: Promise.resolve({ estado: "interesa" }) });
     expect(contarOfertasOcultas).not.toHaveBeenCalled();
+  });
+});
+
+describe("OfertasPage - zona, sueldo minimo y orden", () => {
+  it("pasa zona, sueldo minimo y orden a contarOfertas y a listarOfertas, y los pinta en el formulario", async () => {
+    vi.mocked(contarOfertas).mockResolvedValue(1);
+    vi.mocked(listarOfertas).mockResolvedValue([]);
+
+    const html = renderToStaticMarkup(
+      await OfertasPage({
+        searchParams: Promise.resolve({ zona: "granada", sueldo: "40000", orden: "sueldo" }),
+      }),
+    );
+
+    expect(contarOfertas).toHaveBeenCalledWith(
+      DB_DE_PRUEBA,
+      expect.objectContaining({ zona: "granada", sueldoMinimo: 40000, orden: "sueldo" }),
+    );
+    expect(listarOfertas).toHaveBeenCalledWith(
+      DB_DE_PRUEBA,
+      expect.objectContaining({
+        zona: "granada",
+        sueldoMinimo: 40000,
+        orden: "sueldo",
+        limite: 50,
+        desplazamiento: 0,
+      }),
+    );
+    expect(html).toContain('<option value="granada" selected="">Granada</option>');
+    expect(html).toContain('<option value="sueldo" selected="">Sueldo</option>');
+    expect(html).toMatch(/<input\b[^>]*id="sueldo"[^>]*value="40000"/);
+  });
+
+  it("sin parametros usa el orden por defecto y no fija zona ni sueldo minimo", async () => {
+    vi.mocked(contarOfertas).mockResolvedValue(1);
+    vi.mocked(listarOfertas).mockResolvedValue([]);
+
+    await OfertasPage({ searchParams: Promise.resolve({}) });
+
+    const filtroContado = vi.mocked(contarOfertas).mock.calls[0]?.[1];
+    expect(filtroContado).toMatchObject({ orden: "puntuacion" });
+    expect(filtroContado?.zona).toBeUndefined();
+    expect(filtroContado?.sueldoMinimo).toBeUndefined();
+  });
+
+  it("descarta zona, sueldo y orden no validos antes de consultar la BD", async () => {
+    vi.mocked(contarOfertas).mockResolvedValue(1);
+    vi.mocked(listarOfertas).mockResolvedValue([]);
+
+    for (const sueldo of ["abc", "-5", "0", "1.5", "10000001"]) {
+      vi.mocked(contarOfertas).mockClear();
+      await OfertasPage({
+        searchParams: Promise.resolve({ zona: "madrid", sueldo, orden: "inventado" }),
+      });
+
+      const filtro = vi.mocked(contarOfertas).mock.calls[0]?.[1];
+      expect(filtro?.zona, `sueldo=${sueldo}`).toBeUndefined();
+      expect(filtro?.sueldoMinimo, `sueldo=${sueldo}`).toBeUndefined();
+      expect(filtro?.orden, `sueldo=${sueldo}`).toBe("puntuacion");
+    }
+  });
+
+  it("con 0 ofertas visibles y ocultas presentes pasa la zona a contarOfertasOcultas y la muestra", async () => {
+    vi.mocked(contarOfertas).mockResolvedValue(0);
+    vi.mocked(contarOfertasOcultas).mockResolvedValue(2);
+
+    const html = renderToStaticMarkup(
+      await OfertasPage({ searchParams: Promise.resolve({ zona: "espana" }) }),
+    );
+
+    expect(contarOfertasOcultas).toHaveBeenCalledWith(
+      DB_DE_PRUEBA,
+      expect.objectContaining({ zona: "espana" }),
+    );
+    expect(html).toContain("(zona: Espana)");
+    expect(listarOfertas).not.toHaveBeenCalled();
   });
 });

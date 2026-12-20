@@ -1,10 +1,14 @@
 import {
   estadoOfertaEnum,
   MODALIDADES_FILTRABLES,
+  ORDENES_OFERTAS,
+  ZONAS_UBICACION,
   type EstadoListaOferta,
   type FiltroListaOfertas,
   type ModalidadFiltrable,
   type ModalidadOferta,
+  type OrdenOfertas,
+  type ZonaUbicacion,
 } from "@job-radar/db";
 
 export const ESTADOS_OFERTA = estadoOfertaEnum.enumValues;
@@ -21,13 +25,22 @@ export interface ParametrosListaRaw {
   estado?: string | string[];
   q?: string | string[];
   modalidad?: string | string[];
+  zona?: string | string[];
+  sueldo?: string | string[];
+  orden?: string | string[];
   pagina?: string | string[];
 }
+
+export const ORDEN_POR_DEFECTO: OrdenOfertas = "puntuacion";
+export const MAX_SUELDO_MINIMO = 10_000_000;
 
 export interface FiltrosListaOfertas {
   estado?: FiltroEstadoOfertas;
   q: string;
   modalidad?: ModalidadFiltrable;
+  zona?: ZonaUbicacion;
+  sueldoMinimo?: number;
+  orden: OrdenOfertas;
   pagina: number;
 }
 
@@ -64,6 +77,28 @@ function parsearModalidad(valor: string | string[] | undefined): ModalidadFiltra
   return MODALIDADES_OFERTA.find((modalidad) => modalidad === texto);
 }
 
+function parsearZona(valor: string | string[] | undefined): ZonaUbicacion | undefined {
+  const texto = cadenaSimple(valor);
+  return ZONAS_UBICACION.find((zona) => zona === texto);
+}
+
+function parsearSueldoMinimo(valor: string | string[] | undefined): number | undefined {
+  const texto = cadenaSimple(valor);
+  if (texto === undefined || !/^\d+$/.test(texto)) {
+    return undefined;
+  }
+  const numero = Number(texto);
+  if (!Number.isSafeInteger(numero) || numero < 1 || numero > MAX_SUELDO_MINIMO) {
+    return undefined;
+  }
+  return numero;
+}
+
+function parsearOrden(valor: string | string[] | undefined): OrdenOfertas {
+  const texto = cadenaSimple(valor);
+  return ORDENES_OFERTAS.find((orden) => orden === texto) ?? ORDEN_POR_DEFECTO;
+}
+
 function parsearPagina(valor: string | string[] | undefined): number {
   const texto = cadenaSimple(valor)?.trim();
   if (!texto || !/^\d+$/.test(texto)) {
@@ -82,32 +117,40 @@ export function parsearFiltrosOfertas(params: ParametrosListaRaw): FiltrosListaO
     estado: parsearEstado(params.estado),
     q: qRaw.trim().slice(0, MAX_BUSQUEDA),
     modalidad: parsearModalidad(params.modalidad),
+    zona: parsearZona(params.zona),
+    sueldoMinimo: parsearSueldoMinimo(params.sueldo),
+    orden: parsearOrden(params.orden),
     pagina: parsearPagina(params.pagina),
   };
 }
 
 export function construirFiltroConsultaOfertas(
-  filtros: Pick<FiltrosListaOfertas, "estado" | "q" | "modalidad">,
-): Pick<FiltroListaOfertas, "estado" | "incluirDescartadas" | "busqueda" | "modalidad"> {
-  const busqueda = filtros.q || undefined;
-  if (filtros.estado === ESTADO_FILTRO_TODAS) {
-    return {
-      incluirDescartadas: true,
-      busqueda,
-      modalidad: filtros.modalidad,
-    };
-  }
-  return {
-    estado: filtros.estado,
-    busqueda,
+  filtros: Pick<FiltrosListaOfertas, "estado" | "q" | "modalidad" | "zona" | "sueldoMinimo"> &
+    Partial<Pick<FiltrosListaOfertas, "orden">>,
+): Pick<
+  FiltroListaOfertas,
+  "estado" | "incluirDescartadas" | "busqueda" | "modalidad" | "zona" | "sueldoMinimo" | "orden"
+> {
+  const comunes = {
+    busqueda: filtros.q || undefined,
     modalidad: filtros.modalidad,
+    zona: filtros.zona,
+    sueldoMinimo: filtros.sueldoMinimo,
+    orden: filtros.orden ?? ORDEN_POR_DEFECTO,
   };
+  if (filtros.estado === ESTADO_FILTRO_TODAS) {
+    return { incluirDescartadas: true, ...comunes };
+  }
+  return { estado: filtros.estado, ...comunes };
 }
 
 export function construirUrlOfertas(opciones: {
   estado?: FiltroEstadoOfertas;
   q?: string;
   modalidad?: ModalidadFiltrable;
+  zona?: ZonaUbicacion;
+  sueldoMinimo?: number;
+  orden?: OrdenOfertas;
   pagina?: number;
 }): string {
   const search = new URLSearchParams();
@@ -120,6 +163,15 @@ export function construirUrlOfertas(opciones: {
   }
   if (opciones.modalidad) {
     search.set("modalidad", opciones.modalidad);
+  }
+  if (opciones.zona) {
+    search.set("zona", opciones.zona);
+  }
+  if (opciones.sueldoMinimo) {
+    search.set("sueldo", String(opciones.sueldoMinimo));
+  }
+  if (opciones.orden && opciones.orden !== ORDEN_POR_DEFECTO) {
+    search.set("orden", opciones.orden);
   }
   if (opciones.pagina && opciones.pagina > 1) {
     search.set("pagina", String(opciones.pagina));
@@ -160,6 +212,66 @@ export function etiquetaFiltroEstado(estado: FiltroEstadoOfertas): string {
     return "Todas incluidas descartadas y rechazadas";
   }
   return ETIQUETAS_ESTADO[estado];
+}
+
+const ETIQUETAS_ZONA: Record<ZonaUbicacion, string> = {
+  granada: "Granada",
+  andalucia: "Andalucia",
+  espana: "Espana",
+  europa: "Europa",
+  remoto_espana: "Remoto desde Espana",
+  remoto_europa: "Remoto desde Europa",
+  remoto_global: "Remoto global",
+  fuera_de_europa: "Fuera de Europa",
+  remoto_fuera_de_europa: "Remoto fuera de Europa",
+};
+
+export function etiquetaZona(zona: string | null): string | null {
+  if (zona === null) {
+    return null;
+  }
+  const etiqueta = (ETIQUETAS_ZONA as Record<string, string | undefined>)[zona];
+  return etiqueta ?? null;
+}
+
+const ETIQUETAS_ORDEN: Record<OrdenOfertas, string> = {
+  puntuacion: "Puntuacion",
+  sueldo: "Sueldo",
+  zona: "Zona",
+  modalidad: "Modalidad",
+};
+
+export function etiquetaOrden(orden: OrdenOfertas): string {
+  return ETIQUETAS_ORDEN[orden];
+}
+
+export const ORDENES_LISTA = ORDENES_OFERTAS;
+export const ZONAS_LISTA = ZONAS_UBICACION;
+
+// Separador de millar con punto, independiente de la configuracion regional del entorno.
+export function formatearCifra(numero: number): string {
+  return String(Math.trunc(numero)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+export function formatearSueldoEstructurado(sueldo: {
+  sueldoMin: number | null;
+  sueldoMax: number | null;
+  sueldoMoneda: string | null;
+  sueldoPeriodo: string | null;
+}): string | null {
+  const { sueldoMin, sueldoMax, sueldoMoneda, sueldoPeriodo } = sueldo;
+  if (sueldoMin === null && sueldoMax === null) {
+    return null;
+  }
+  let cifras: string;
+  if (sueldoMin !== null && sueldoMax !== null && sueldoMin !== sueldoMax) {
+    cifras = `${formatearCifra(sueldoMin)}-${formatearCifra(sueldoMax)}`;
+  } else {
+    cifras = formatearCifra((sueldoMin ?? sueldoMax) as number);
+  }
+  const moneda = sueldoMoneda ? ` ${sueldoMoneda}` : "";
+  const periodo = sueldoPeriodo ? `/${sueldoPeriodo}` : "";
+  return `${cifras}${moneda}${periodo}`;
 }
 
 const SUFIJO_RESUMEN = "...";

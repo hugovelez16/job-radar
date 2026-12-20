@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
-import { obtenerDetalleOferta, type DetalleOferta } from "@job-radar/db";
+import {
+  obtenerDetalleOferta,
+  type DetalleOferta,
+  type FichaExtraccion,
+} from "@job-radar/db";
 import { cookies } from "next/headers";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,6 +58,29 @@ function ofertaEjemplo(): DetalleOferta {
     desglose: null,
     modalidad: "desconocida",
     resumen: null,
+    estadoExtraccion: null,
+    ficha: null,
+  };
+}
+
+function fichaEjemplo(): FichaExtraccion {
+  return {
+    extraidaEn: new Date("2026-02-11T10:00:00Z"),
+    modelo: "modelo-prueba",
+    zonaUbicacion: "granada",
+    ubicacionNormalizada: "Granada, Andalucia, Espana",
+    modalidad: "hibrido",
+    sueldoMin: 40000,
+    sueldoMax: 50000,
+    sueldoMoneda: "EUR",
+    sueldoPeriodo: "ano",
+    experienciaAnosMin: 2,
+    experienciaAnosMax: 4,
+    contrato: "indefinido",
+    idiomas: [],
+    requisitosObligatorios: ["Node.js"],
+    requisitosDeseables: [],
+    evidencias: {},
   };
 }
 
@@ -101,5 +128,46 @@ describe("DetalleOfertaPage - errores de validacion", () => {
 
     expect(html).not.toContain('role="alert"');
     expect(html).not.toContain("alert(1)");
+  });
+});
+
+describe("DetalleOfertaPage - ficha estructurada", () => {
+  it("con ficha extraida pinta la seccion Ficha estructurada", async () => {
+    vi.mocked(obtenerDetalleOferta).mockResolvedValue({
+      ...ofertaEjemplo(),
+      estadoExtraccion: "extraida",
+      ficha: fichaEjemplo(),
+    });
+
+    const html = renderToStaticMarkup(
+      await DetalleOfertaPage({
+        params: Promise.resolve({ id: "42" }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+
+    expect(html).toContain("Ficha estructurada");
+    expect(html).toContain("Granada");
+    expect(html).not.toContain("Extraccion estructurada pendiente");
+  });
+
+  it("con extraccion pendiente muestra el aviso de datos originales y no la seccion", async () => {
+    vi.mocked(obtenerDetalleOferta).mockResolvedValue({
+      ...ofertaEjemplo(),
+      estadoExtraccion: "pendiente",
+      ficha: null,
+    });
+
+    const html = renderToStaticMarkup(
+      await DetalleOfertaPage({
+        params: Promise.resolve({ id: "42" }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+
+    expect(html).toMatch(
+      /<p\b[^>]*role="status"[^>]*>Extraccion estructurada pendiente: se muestran los datos originales de la oferta\.<\/p>/,
+    );
+    expect(html).not.toContain("Ficha estructurada");
   });
 });
