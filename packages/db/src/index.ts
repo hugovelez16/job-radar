@@ -9,6 +9,7 @@ export * from "./queries/estados.js";
 export * from "./queries/ofertas.js";
 export * from "./queries/extraccion.js";
 export * from "./queries/pasada.js";
+export * from "./queries/limpieza.js";
 export * from "./queries/puntuaciones.js";
 export * from "./queries/lista-ofertas.js";
 export * from "./queries/detalle-oferta.js";
