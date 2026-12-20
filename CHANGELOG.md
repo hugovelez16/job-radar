@@ -4,6 +4,9 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 
 ## [Unreleased]
 
+### Corregido
+- Ubicaciones espanolas poco conocidas ya no se puntuan como `desconocida`: `ubicacion.zonas.espana`, `andalucia` y `granada` de `config/perfil.yaml` incluyen municipios grandes de Madrid y Barcelona, capitales de provincia y comunidades autonomas que faltaban (p. ej. Getafe da `espana`), con tests en `apps/worker/tests/ubicacion-zonas.test.ts`. `fuera_de_europa` suma `jalisco`, `yucatan` y `ohio` para que los homonimos (Guadalajara, Merida, Toledo) no cuenten como Espana. Las ofertas ya guardadas no se reprocesan. Sin migracion (#162)
+
 ### Cambiado
 - Tope diario de puntuacion `CLAUDE_MAX_LLAMADAS_DIA` por defecto de 30 a 60 en `apps/worker/src/scoring/claude.ts`, `deploy/docker-compose.prod.yml`, `.env.example` y `docs/operaciones/configuracion-github.md`: con 30 el tope se alcanzaba en una pasada normal y cada llamada es un analisis corto; es el valor que ya propone ADR-0006. Sin migracion (#159)
 
