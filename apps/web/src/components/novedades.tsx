@@ -1,9 +1,6 @@
-import {
-  type SeccionNovedades,
-  trocearReferencias,
-  urlReferencia,
-} from "../lib/novedades/changelog";
+import type { SeccionNovedades } from "../lib/novedades/changelog";
 import type { VersionDesplegada } from "../lib/novedades/version";
+import { TarjetaNovedad } from "./tarjeta-novedad";
 import styles from "./novedades.module.css";
 
 interface Props {
@@ -66,27 +63,11 @@ export function Novedades({ secciones, version }: Props) {
             <h2 id={`novedades-${seccion.tipo}`} className={styles.subtitulo}>
               {seccion.tipo}
             </h2>
-            <ul className={styles.lista}>
+            <div className={styles.entradas}>
               {seccion.entradas.map((entrada, indiceEntrada) => (
-                <li key={indiceEntrada} className={styles.entrada}>
-                  {trocearReferencias(entrada.texto).map((trozo, indiceTrozo) =>
-                    trozo.referencia === undefined ? (
-                      trozo.texto
-                    ) : (
-                      <a
-                        key={indiceTrozo}
-                        className={styles.referencia}
-                        href={urlReferencia(trozo.referencia)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {trozo.texto}
-                      </a>
-                    ),
-                  )}
-                </li>
+                <TarjetaNovedad key={indiceEntrada} tipo={seccion.tipo} entrada={entrada} />
               ))}
-            </ul>
+            </div>
           </section>
         ))
       )}
