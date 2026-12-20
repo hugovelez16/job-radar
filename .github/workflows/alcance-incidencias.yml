@@ -1,0 +1,44 @@
+name: Alcance de incidencias
+
+# pull_request_target corre con la configuracion de la base y con un token de solo
+# lectura, aunque el PR venga de una rama ajena. Asi el check se evalua siempre
+# (sin filtro de rutas) y un PR no puede cambiar la logica que lo evalua.
+# No se hace checkout del commit del PR: el script solo usa la API de GitHub
+# (autor, ficheros, comentarios y veredictos), y ejecutar codigo del PR con este
+# token seria inseguro. El checkout de la base solo aporta el script.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+concurrency:
+  group: alcance-incidencias-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  alcance:
+    name: Alcance de incidencias
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout de la base (sin credenciales persistidas)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # Si INCIDENCIAS_AUTOR esta vacio el script termina con codigo 0 y un INFO.
+      - name: Comprobar alcance del PR
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          INCIDENCIAS_AUTOR: ${{ vars.INCIDENCIAS_AUTOR }}
+        run: node .github/scripts/alcance-incidencias.mjs
