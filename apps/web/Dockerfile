@@ -31,7 +31,13 @@ COPY --from=build --chown=node:node /app/apps/web/.next apps/web/.next
 # La web depende de @job-radar/db (main apunta a dist): se copia su compilado.
 COPY --from=build --chown=node:node /app/packages/db/dist packages/db/dist
 COPY --chown=node:node apps/web/next.config.ts apps/web/next.config.ts
+# La pagina /novedades lee el changelog en runtime desde /app/CHANGELOG.md.
+COPY --from=build --chown=node:node /app/CHANGELOG.md /app/CHANGELOG.md
 # apps/web/public no existe todavia; cuando exista, anadir aqui su COPY.
+# Identificadores de build para la pagina /novedades. Van al final para no invalidar la cache de capas.
+ARG BUILD_SHA=""
+ARG BUILD_FECHA=""
+ENV BUILD_SHA=$BUILD_SHA BUILD_FECHA=$BUILD_FECHA
 USER node
 WORKDIR /app/apps/web
 EXPOSE 3000
