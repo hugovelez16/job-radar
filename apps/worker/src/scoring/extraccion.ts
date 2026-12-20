@@ -4,6 +4,9 @@ import { normalizarTexto } from "./texto.js";
 
 // Extraccion estructurada y valoracion en una sola llamada (ADR-0008).
 
+// Version del esquema y del prompt de extraccion; subirla al cambiar cualquiera de los dos.
+export const VERSION_EXTRACCION = 1;
+
 export const ZONAS = [
   "granada",
   "andalucia",

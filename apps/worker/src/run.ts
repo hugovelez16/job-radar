@@ -1,8 +1,14 @@
-import type { DesglosePuntuacion } from "@job-radar/db";
+import type {
+  DatosExtraccion,
+  DesglosePuntuacion,
+  MetadatosExtraccion,
+  ResultadoFalloExtraccion,
+} from "@job-radar/db";
 import type { Ats, OfertaNormalizada } from "./connectors/types.js";
 import { puntuarLote, type OpcionesPuntuacion, type ResultadoPuntuacion } from "./scoring/claude.js";
+import { VERSION_EXTRACCION, type DatosExtraidos } from "./scoring/extraccion.js";
 import type { Perfil } from "./scoring/perfil.js";
-import { evaluarOferta } from "./scoring/reglas.js";
+import { evaluarFiltroPrevio } from "./scoring/reglas.js";
 
 const PAUSA_POR_DEFECTO_MS = 5000;
 const DIAS_CERO_OFERTAS_POR_DEFECTO = 3;
@@ -46,7 +52,9 @@ export interface PuntuacionAGuardar {
   resumen?: string | null;
 }
 
-// Oferta activa sin puntuacion, leida de la base de datos en una pasada anterior.
+// Oferta activa con estado_extraccion 'pendiente', leida de la base de datos en una pasada
+// anterior. La deduplicacion previa a Claude la hace guardarOferta: una oferta con
+// creada=false no es candidata.
 export interface PendientePuntuar {
   id: number;
   empresaId: number;
@@ -69,6 +77,14 @@ export interface RepositorioPasada {
     visto: Date,
   ): Promise<{ id: number; creada: boolean }>;
   guardarPuntuacion(ofertaId: number, puntuacion: PuntuacionAGuardar): Promise<{ creada: boolean }>;
+  guardarExtraccion(
+    ofertaId: number,
+    datos: DatosExtraccion,
+    metadatos: MetadatosExtraccion,
+  ): Promise<void>;
+  descartarPrevio(ofertaId: number): Promise<void>;
+  descartarPostExtraccion(ofertaId: number): Promise<void>;
+  registrarFalloExtraccion(ofertaId: number): Promise<ResultadoFalloExtraccion>;
   marcarDesaparecidas(empresaId: number, visto: Date): Promise<number>;
   ultimaVistaOferta(empresaId: number): Promise<Date | null>;
   iniciarEjecucion(inicio: Date): Promise<number>;
@@ -125,6 +141,12 @@ export interface ResumenPasada {
   // Subconjunto de ofertasPuntuadas que el agente marco como rechazadas.
   ofertasRechazadas: number;
   ofertasDescartadas: number;
+  // Subconjunto de ofertasDescartadas que cayo en el filtro previo, sin llamada a Claude.
+  ofertasDescartadasPrevio: number;
+  // Ofertas cuya extraccion se guardo en esta pasada.
+  ofertasExtraidas: number;
+  // Ofertas que agotaron los intentos de extraccion y pasan a fallida.
+  ofertasFallidas: number;
   ofertasSinPuntuar: number;
   // Pendientes de pasadas anteriores incluidas en la puntuacion, sin contar duplicadas de las nuevas.
   ofertasPendientes: number;
@@ -148,6 +170,20 @@ const logPorDefecto: Logger = {
 
 function mensajeDe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+// Mensaje seguro de un fallo de escritura en base de datos: drizzle incluye en
+// error.message la consulta y sus parametros (texto de la oferta o del modelo), asi
+// que solo se devuelve el nombre del error y, si existe, el codigo de pg.
+function mensajeErrorBd(error: unknown): string {
+  const nombre = error instanceof Error && error.name !== "" ? error.name : "Error";
+  const candidato =
+    (error as { cause?: { code?: unknown } } | null | undefined)?.cause?.code ??
+    (error as { code?: unknown } | null | undefined)?.code;
+  if (typeof candidato === "string" && /^[A-Za-z0-9]{5}$/.test(candidato)) {
+    return `${nombre} (${candidato})`;
+  }
+  return nombre;
 }
 
 function mapearOferta(ats: string, atsSlug: string, oferta: OfertaNormalizada): OfertaAGuardar {
@@ -178,6 +214,26 @@ function pendienteAOferta(pendiente: PendientePuntuar): OfertaNormalizada {
   };
 }
 
+// Pasa los datos extraidos (snake_case) a las columnas de la oferta.
+function aDatosExtraccion(datos: DatosExtraidos): DatosExtraccion {
+  return {
+    zonaUbicacion: datos.zona_ubicacion,
+    ubicacionNormalizada: datos.ubicacion_normalizada,
+    modalidad: datos.modalidad,
+    sueldoMin: datos.sueldo_min,
+    sueldoMax: datos.sueldo_max,
+    sueldoMoneda: datos.sueldo_moneda,
+    sueldoPeriodo: datos.sueldo_periodo,
+    experienciaAnosMin: datos.experiencia_anos_min,
+    experienciaAnosMax: datos.experiencia_anos_max,
+    contrato: datos.contrato,
+    idiomasExigidos: datos.idiomas_exigidos,
+    requisitosObligatorios: datos.requisitos_obligatorios,
+    requisitosDeseables: datos.requisitos_deseables,
+    evidenciasExtraccion: datos.evidencias,
+  };
+}
+
 function calcularResultado(fallos: number, totalEmpresas: number): ResultadoPasada {
   if (fallos === 0) {
     return "ok";
@@ -189,10 +245,18 @@ function calcularResultado(fallos: number, totalEmpresas: number): ResultadoPasa
  * Ejecuta una pasada completa: lista las empresas aprobadas, consulta el conector
  * de cada ATS, guarda las ofertas y marca como desaparecidas las que ya no aparecen.
  * Un fallo en una empresa no detiene a las demas.
- * Si se indica `puntuacion`, al terminar el bucle puntua en una sola llamada al lote las
- * ofertas nuevas y las pendientes (sin puntuacion, creadas en los ultimos `diasPendientes`
- * dias antes del inicio) que pasan las reglas del perfil. Las nuevas van primero. Los
- * fallos de puntuacion se registran como errores, pero no cambian el resultado de la pasada.
+ * Si se indica `puntuacion`, al terminar el bucle procesa las ofertas nuevas y las
+ * pendientes de extraccion (creadas en los ultimos `diasPendientes` dias antes del inicio),
+ * las nuevas primero (ADR-0008):
+ * - La deduplicacion previa a Claude la hace `guardarOferta`: una oferta ya conocida
+ *   (creada=false) no es candidata, salvo que siga pendiente de extraccion.
+ * - Filtro previo: descartes del titulo y ubicacion fuera de Europa; no gasta llamada.
+ * - Una sola llamada por oferta devuelve la extraccion y la valoracion.
+ * - La extraccion se guarda antes que la puntuacion; si falla la puntuacion, la oferta
+ *   vuelve a pendiente. El filtro duro sobre los datos extraidos puede descartarla.
+ * - Una llamada fallida suma un intento de extraccion; al agotarlos la oferta pasa a
+ *   fallida. El tope diario no suma intentos.
+ * Los fallos de puntuacion se registran como errores, pero no cambian el resultado de la pasada.
  */
 export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenPasada> {
   const { repositorio: repo, conectores, sleep, ahora } = deps;
@@ -222,6 +286,9 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
   let ofertasPuntuadas = 0;
   let ofertasRechazadas = 0;
   let ofertasDescartadas = 0;
+  let ofertasDescartadasPrevio = 0;
+  let ofertasExtraidas = 0;
+  let ofertasFallidas = 0;
   let ofertasSinPuntuar = 0;
   let ofertasPendientes = 0;
   let claudeTope = 0;
@@ -275,6 +342,26 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     }));
   }
 
+  // Suma un intento de extraccion; al agotarlos la oferta pasa a fallida.
+  async function registrarIntentoFallido(candidata: CandidataPuntuar): Promise<void> {
+    let fallo: ResultadoFalloExtraccion;
+    try {
+      fallo = await repo.registrarFalloExtraccion(candidata.ofertaId);
+    } catch (error) {
+      registrarErrorPuntuacion(
+        candidata.empresaId,
+        `Oferta ${candidata.ofertaId} sin registrar el intento de extraccion: ${mensajeErrorBd(error)}`,
+      );
+      return;
+    }
+    if (fallo.estado === "fallida") {
+      ofertasFallidas++;
+      const mensajeFallida = `[WARNING] Oferta ${candidata.ofertaId} pasa a fallida tras ${fallo.intentos} intentos de extraccion`;
+      errores.push({ empresaId: candidata.empresaId, mensaje: mensajeFallida });
+      log.warn(mensajeFallida);
+    }
+  }
+
   // Puntua las candidatas: reglas, una sola llamada al lote y guardado por oferta.
   async function puntuarCandidatas(): Promise<void> {
     const dependencias = deps.puntuacion;
@@ -292,9 +379,11 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     const pasan: CandidataPuntuar[] = [];
     for (const candidata of lista) {
       try {
-        const { decision } = evaluarOferta(candidata.oferta, perfil);
+        const { decision } = evaluarFiltroPrevio(candidata.oferta, perfil);
         if (decision === "descartar") {
+          await repo.descartarPrevio(candidata.ofertaId);
           ofertasDescartadas++;
+          ofertasDescartadasPrevio++;
         } else {
           pasan.push(candidata);
         }
@@ -302,7 +391,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
         ofertasSinPuntuar++;
         registrarErrorPuntuacion(
           candidata.empresaId,
-          `Oferta ${candidata.ofertaId} sin reglas evaluadas: ${mensajeDe(error)}`,
+          `Oferta ${candidata.ofertaId} sin reglas evaluadas: ${mensajeErrorBd(error)}`,
         );
       }
     }
@@ -326,6 +415,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
           candidata.empresaId,
           `Oferta ${candidata.ofertaId} sin puntuar: ${mensajeDe(error)}`,
         );
+        await registrarIntentoFallido(candidata);
       }
       return;
     }
@@ -340,6 +430,39 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
       }
 
       if (resultado.estado === "puntuada") {
+        for (const aviso of resultado.avisosEvidencia) {
+          log.warn(`[WARNING] Oferta ${candidata.ofertaId} con aviso de evidencia: ${aviso}`);
+        }
+        try {
+          await repo.guardarExtraccion(candidata.ofertaId, aDatosExtraccion(resultado.datosExtraidos), {
+            modelo: resultado.modelo,
+            version: VERSION_EXTRACCION,
+            extraidaEn: ahora(),
+          });
+        } catch (error) {
+          ofertasSinPuntuar++;
+          registrarErrorPuntuacion(
+            candidata.empresaId,
+            `Oferta ${candidata.ofertaId} no se pudo guardar la extraccion: ${mensajeErrorBd(error)}`,
+          );
+          await registrarIntentoFallido(candidata);
+          continue;
+        }
+        ofertasExtraidas++;
+
+        if (resultado.filtroDuro.decision === "descartar") {
+          try {
+            await repo.descartarPostExtraccion(candidata.ofertaId);
+            ofertasDescartadas++;
+          } catch (error) {
+            registrarErrorPuntuacion(
+              candidata.empresaId,
+              `Oferta ${candidata.ofertaId} no se pudo descartar tras la extraccion: ${mensajeErrorBd(error)}`,
+            );
+          }
+          continue;
+        }
+
         const rechazada = resultado.veredicto === "rechazar";
         const motivos = resultado.motivos.join("; ");
         const motivo = rechazada
@@ -372,22 +495,26 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
           ofertasSinPuntuar++;
           registrarErrorPuntuacion(
             candidata.empresaId,
-            `Oferta ${candidata.ofertaId} no se pudo guardar la puntuacion: ${mensajeDe(error)}`,
+            `Oferta ${candidata.ofertaId} no se pudo guardar la puntuacion: ${mensajeErrorBd(error)}`,
           );
+          // Suma intento y deja la oferta pendiente para no reintentar Claude toda la ventana.
+          await registrarIntentoFallido(candidata);
         }
         continue;
       }
 
       ofertasSinPuntuar++;
       if (resultado.razon === "tope_diario") {
+        // La oferta sigue pendiente y no suma intento de extraccion.
         topeAlcanzado++;
         claudeTope++;
         continue;
       }
       claudeFallos++;
-      const mensaje = `[WARNING] Oferta ${candidata.ofertaId} sin puntuar (${resultado.razon}): ${resultado.detalle}`;
+      const mensaje = `[WARNING] Oferta ${candidata.ofertaId} sin extraer (${resultado.razon}): ${resultado.detalle}`;
       errores.push({ empresaId: candidata.empresaId, mensaje });
       log.warn(mensaje);
+      await registrarIntentoFallido(candidata);
     }
 
     if (topeAlcanzado > 0) {
@@ -439,7 +566,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
   const resultado = calcularResultado(fallos, empresas.length);
   await repo.finalizarEjecucion(ejecucionId, ahora(), resultado, errores);
   log.info(
-    `[INFO] Pasada ${ejecucionId} finalizada: ${resultado}, ${ofertasNuevas} nuevas, ${ofertasPuntuadas} puntuadas, ${ofertasRechazadas} rechazadas por el agente, ${ofertasDescartadas} descartadas, ${ofertasSinPuntuar} sin puntuar, ${ofertasDesaparecidas} desaparecidas`,
+    `[INFO] Pasada ${ejecucionId} finalizada: ${resultado}, ${ofertasNuevas} nuevas, ${ofertasPuntuadas} puntuadas, ${ofertasRechazadas} rechazadas por el agente, ${ofertasExtraidas} extraidas, ${ofertasDescartadas} descartadas (${ofertasDescartadasPrevio} en el filtro previo), ${ofertasSinPuntuar} sin puntuar, ${ofertasFallidas} fallidas, ${ofertasDesaparecidas} desaparecidas`,
   );
 
   return {
@@ -451,6 +578,9 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     ofertasPuntuadas,
     ofertasRechazadas,
     ofertasDescartadas,
+    ofertasDescartadasPrevio,
+    ofertasExtraidas,
+    ofertasFallidas,
     ofertasSinPuntuar,
     ofertasPendientes,
     errores,
