@@ -30,6 +30,9 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD:?[ERROR] define POSTGRES_PASSWORD en .env}@postgres:5432/${POSTGRES_DB:-radar}
+      # Solo se usan para avisar por Telegram de un fallo de migracion; si estan vacios no avisa.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
     volumes:
       - ./packages/db/src:/app/packages/db/src:z
       - ./packages/db/drizzle:/app/packages/db/drizzle:z

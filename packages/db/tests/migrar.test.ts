@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CARPETA_MIGRACIONES,
   ErrorMigracion,
@@ -89,6 +89,82 @@ describe("ejecutarCli sin base de datos", () => {
 
     expect(codigo).not.toBe(0);
     expect(salida.errores.join("\n")).toContain("[ERROR]");
+  });
+
+  // Puerto 1 en loopback: la conexion se rechaza al instante, sin tocar ninguna base.
+  const URL_INALCANZABLE = "postgresql://usuario:clave@127.0.0.1:1/radar";
+
+  it("invoca avisar una sola vez despues de escribir el [ERROR] cuando la migracion falla", async () => {
+    const salida = crearSalida();
+    let erroresAlAvisar: string[] = [];
+    const avisar = vi.fn(async () => {
+      erroresAlAvisar = [...salida.errores];
+    });
+
+    const codigo = await ejecutarCli(
+      [],
+      { DATABASE_URL: URL_INALCANZABLE },
+      salida,
+      { avisar },
+    );
+
+    expect(codigo).toBe(1);
+    expect(avisar).toHaveBeenCalledTimes(1);
+    expect(erroresAlAvisar.some((linea) => linea.startsWith("[ERROR]"))).toBe(true);
+  });
+
+  it("no oculta el codigo de salida 1 ni propaga la excepcion si avisar rechaza", async () => {
+    const salida = crearSalida();
+    const avisar = vi.fn(async () => {
+      throw new Error("telegram no responde");
+    });
+
+    await expect(
+      ejecutarCli([], { DATABASE_URL: URL_INALCANZABLE }, salida, { avisar }),
+    ).resolves.toBe(1);
+
+    expect(avisar).toHaveBeenCalledTimes(1);
+    expect(salida.errores.join("\n")).toContain("[ERROR]");
+  });
+
+  it("no invoca avisar si falta DATABASE_URL", async () => {
+    const salida = crearSalida();
+    const avisar = vi.fn(async () => undefined);
+
+    const codigo = await ejecutarCli([], {}, salida, { avisar });
+
+    expect(codigo).toBe(1);
+    expect(avisar).not.toHaveBeenCalled();
+  });
+
+  it("no invoca avisar si los argumentos no son validos", async () => {
+    const salida = crearSalida();
+    const avisar = vi.fn(async () => undefined);
+
+    const codigo = await ejecutarCli(
+      ["--otra-cosa"],
+      { DATABASE_URL: URL_INALCANZABLE },
+      salida,
+      { avisar },
+    );
+
+    expect(codigo).toBe(1);
+    expect(avisar).not.toHaveBeenCalled();
+  });
+
+  it("no invoca avisar en modo --registrar-hasta aunque falle", async () => {
+    const salida = crearSalida();
+    const avisar = vi.fn(async () => undefined);
+
+    const codigo = await ejecutarCli(
+      ["--registrar-hasta", ETIQUETAS[0] ?? "0000"],
+      { DATABASE_URL: URL_INALCANZABLE },
+      salida,
+      { avisar },
+    );
+
+    expect(codigo).toBe(1);
+    expect(avisar).not.toHaveBeenCalled();
   });
 });
 
