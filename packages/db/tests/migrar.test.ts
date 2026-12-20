@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
+import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   CARPETA_MIGRACIONES,
@@ -292,6 +293,101 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("migrador de produccion", () => 
       }
       expect(await tablasPublicas()).not.toContain("tabla_parcial");
       expect(await registro()).toEqual([]);
+    });
+  });
+
+  describe("bloqueo consultivo del migrador", () => {
+    // Clave del bloqueo de migrar.ts (CLAVE_BLOQUEO). Otra sesion la retiene
+    // para simular un segundo despliegue que migra a la vez.
+    const CLAVE_BLOQUEO_MIGRADOR = 42_423_093;
+    const LIMITE_ESPERA_TEST_MS = 6_000;
+    const OPCIONES_RAPIDAS: { esperaBloqueoMs?: number; intervaloBloqueoMs?: number } = {
+      esperaBloqueoMs: 300,
+      intervaloBloqueoMs: 50,
+    };
+
+    const COLGADA = Symbol("colgada");
+
+    type Desenlace =
+      | { estado: "ok"; aplicadas: string[] }
+      | { estado: "error"; error: unknown };
+
+    async function retenerBloqueo(): Promise<pg.Client> {
+      const retenedora = new pg.Client({ connectionString: url });
+      await retenedora.connect();
+      await retenedora.query("SELECT pg_advisory_lock($1)", [CLAVE_BLOQUEO_MIGRADOR]);
+      return retenedora;
+    }
+
+    async function liberarBloqueo(retenedora: pg.Client): Promise<void> {
+      await retenedora.query("SELECT pg_advisory_unlock($1)", [CLAVE_BLOQUEO_MIGRADOR]);
+      await retenedora.end();
+    }
+
+    // Lanza la migracion y resuelve con su desenlace, sin lanzar.
+    function lanzarMigracion(opciones: typeof OPCIONES_RAPIDAS): Promise<Desenlace> {
+      return aplicarMigraciones(url, opciones).then(
+        (resultado): Desenlace => ({ estado: "ok", aplicadas: resultado.aplicadas }),
+        (error: unknown): Desenlace => ({ estado: "error", error }),
+      );
+    }
+
+    // Evita que un migrador sin limite de espera deje colgado el test.
+    function esperarHasta<T>(promesa: Promise<T>, ms: number): Promise<T | typeof COLGADA> {
+      let temporizador: NodeJS.Timeout | undefined;
+      const limite = new Promise<typeof COLGADA>((resolver) => {
+        temporizador = setTimeout(() => resolver(COLGADA), ms);
+      });
+      return Promise.race([promesa, limite]).finally(() => clearTimeout(temporizador));
+    }
+
+    it("rechaza con ErrorMigracion de bloqueo si otra sesion lo retiene, en pocos segundos y sin aplicar nada", async () => {
+      const retenedora = await retenerBloqueo();
+      const inicio = Date.now();
+      const intento = lanzarMigracion(OPCIONES_RAPIDAS);
+      let desenlace: Desenlace | typeof COLGADA;
+      try {
+        desenlace = await esperarHasta(intento, LIMITE_ESPERA_TEST_MS);
+      } finally {
+        await liberarBloqueo(retenedora);
+        await intento;
+      }
+      const duracion = Date.now() - inicio;
+
+      if (desenlace === COLGADA) {
+        throw new Error(
+          "[ERROR] aplicarMigraciones no termino en 6 s con el bloqueo retenido: no hay limite de espera",
+        );
+      }
+      expect(desenlace.estado).toBe("error");
+      const error = desenlace.estado === "error" ? desenlace.error : undefined;
+      expect(error).toBeInstanceOf(ErrorMigracion);
+      expect((error as Error).message).toMatch(/bloqueo/);
+      expect(duracion).toBeLessThan(5_000);
+      expect(await tablasPublicas()).toEqual([]);
+    });
+
+    it("tras liberar el bloqueo, la misma llamada termina bien y aplica todas las migraciones", async () => {
+      const retenedora = await retenerBloqueo();
+      const primera = lanzarMigracion(OPCIONES_RAPIDAS);
+      let desenlace: Desenlace | typeof COLGADA;
+      try {
+        desenlace = await esperarHasta(primera, LIMITE_ESPERA_TEST_MS);
+      } finally {
+        await liberarBloqueo(retenedora);
+        await primera;
+      }
+      if (desenlace === COLGADA) {
+        throw new Error(
+          "[ERROR] aplicarMigraciones no termino en 6 s con el bloqueo retenido: no hay limite de espera",
+        );
+      }
+      expect(desenlace.estado).toBe("error");
+
+      const resultado = await aplicarMigraciones(url, OPCIONES_RAPIDAS);
+
+      expect(resultado.aplicadas).toEqual(ETIQUETAS);
+      expect(await tablasPublicas()).toEqual(TABLAS_ESPERADAS);
     });
   });
 });
