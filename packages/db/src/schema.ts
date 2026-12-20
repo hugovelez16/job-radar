@@ -316,6 +316,98 @@ export const asistenteAcciones = pgTable(
   ],
 );
 
+export const estadoIncidenciaEnum = pgEnum("estado_incidencia", [
+  "nuevo",
+  "diagnosticando",
+  "explicado",
+  "issue_creada",
+  "en_pr",
+  "observando",
+  "resuelta",
+  "escalada",
+  "ignorada",
+]);
+
+export const clasificacionIncidenciaEnum = pgEnum("clasificacion_incidencia", [
+  "codigo",
+  "configuracion",
+  "datos",
+  "externo",
+  "desconocido",
+]);
+
+export const tipoEventoIncidenciaEnum = pgEnum("tipo_evento_incidencia", [
+  "diagnostico",
+  "issue",
+  "arreglo_lanzado",
+  "merge",
+  "fallo",
+  "aviso",
+  "escalada",
+  "apagado",
+]);
+
+// Registro de incidencias deduplicadas por huella. El paquete saneado se limita a 16384 bytes.
+export const incidencias = pgTable(
+  "incidencias",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    huella: text("huella").notNull(),
+    componente: text("componente").notNull(),
+    tipo: text("tipo").notNull(),
+    codigo: text("codigo"),
+    clasificacion: clasificacionIncidenciaEnum("clasificacion"),
+    causaProbable: text("causa_probable"),
+    paquete: jsonb("paquete").notNull(),
+    estado: estadoIncidenciaEnum("estado").notNull().default("nuevo"),
+    apariciones: integer("apariciones").notNull().default(1),
+    primeraVez: timestamp("primera_vez", { withTimezone: true }).notNull().defaultNow(),
+    ultimaVez: timestamp("ultima_vez", { withTimezone: true }).notNull().defaultNow(),
+    intentos: integer("intentos").notNull().default(0),
+    issueNumero: integer("issue_numero"),
+    prNumero: integer("pr_numero"),
+    shaArreglo: text("sha_arreglo"),
+    resultado: text("resultado"),
+    avisoPendiente: boolean("aviso_pendiente").notNull().default(false),
+    creadaEn: timestamp("creada_en", { withTimezone: true }).notNull().defaultNow(),
+    actualizadaEn: timestamp("actualizada_en", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("incidencias_huella_unique").on(t.huella),
+    check("incidencias_paquete_tamano", sql`octet_length(${t.paquete}::text) <= 16384`),
+    check("incidencias_apariciones_minimo", sql`${t.apariciones} >= 1`),
+    check("incidencias_intentos_minimo", sql`${t.intentos} >= 0`),
+    index("incidencias_estado_idx").on(t.estado),
+    index("incidencias_componente_codigo_idx").on(t.componente, t.codigo),
+    index("incidencias_primera_vez_idx").on(t.primeraVez),
+  ],
+);
+
+// Cronologia de cada incidencia; se borra en cascada con ella.
+export const incidenciasEventos = pgTable(
+  "incidencias_eventos",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    incidenciaId: integer("incidencia_id")
+      .notNull()
+      .references(() => incidencias.id, { onDelete: "cascade" }),
+    tipo: tipoEventoIncidenciaEnum("tipo").notNull(),
+    texto: text("texto").notNull(),
+    creadoEn: timestamp("creado_en", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("incidencias_eventos_texto_longitud", sql`char_length(${t.texto}) <= 500`),
+    index("incidencias_eventos_incidencia_id_creado_en_idx").on(t.incidenciaId, t.creadoEn),
+  ],
+);
+
+// Ajustes clave-valor del servicio.
+export const ajustes = pgTable("ajustes", {
+  clave: text("clave").primaryKey(),
+  valor: text("valor").notNull(),
+  actualizadoEn: timestamp("actualizado_en", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type Empresa = typeof empresas.$inferSelect;
 export type NuevaEmpresa = typeof empresas.$inferInsert;
 export type Oferta = typeof ofertas.$inferSelect;
@@ -334,3 +426,9 @@ export type AsistenteMensaje = typeof asistenteMensajes.$inferSelect;
 export type NuevoAsistenteMensaje = typeof asistenteMensajes.$inferInsert;
 export type AsistenteAccion = typeof asistenteAcciones.$inferSelect;
 export type NuevaAsistenteAccion = typeof asistenteAcciones.$inferInsert;
+export type Incidencia = typeof incidencias.$inferSelect;
+export type NuevaIncidencia = typeof incidencias.$inferInsert;
+export type IncidenciaEvento = typeof incidenciasEventos.$inferSelect;
+export type NuevoIncidenciaEvento = typeof incidenciasEventos.$inferInsert;
+export type Ajuste = typeof ajustes.$inferSelect;
+export type EstadoIncidencia = Incidencia["estado"];

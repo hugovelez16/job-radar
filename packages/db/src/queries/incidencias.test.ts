@@ -1,0 +1,498 @@
+import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  captureSqlState,
+  openTestDb,
+  truncateTables,
+  type Db,
+  type TestDb,
+} from "../../tests/helpers";
+import {
+  AJUSTE_INCIDENCIAS_ACTIVO,
+  calcularHuella,
+  contarIncidenciasNuevasDesde,
+  contarIntentosCausa,
+  ESTADOS_INCIDENCIA,
+  guardarAjuste,
+  listarEventosIncidencia,
+  listarIncidenciasPorEstado,
+  normalizarMensaje,
+  obtenerAjuste,
+  obtenerIncidencia,
+  registrarEventoIncidencia,
+  registrarIncidencia,
+  registrarIntento,
+  TRANSICIONES_INCIDENCIA,
+  TransicionIncidenciaInvalidaError,
+  transicionarIncidencia,
+  type DatosIncidencia,
+} from "./incidencias";
+
+const AHORA = new Date("2026-12-20T12:00:00.000Z");
+const HORA_MS = 3_600_000;
+
+function componenteUnico(): string {
+  return `componente-${randomUUID()}`;
+}
+
+function datosIncidencia(sobrescribir: Partial<DatosIncidencia> = {}): DatosIncidencia {
+  return {
+    componente: componenteUnico(),
+    tipo: "excepcion",
+    codigo: "E_PRUEBA",
+    mensaje: "Fallo de prueba",
+    paquete: { origen: "prueba" },
+    ahora: AHORA,
+    ...sobrescribir,
+  };
+}
+
+describe("normalizarMensaje y calcularHuella (sin base de datos)", () => {
+  it("pasa a minusculas, colapsa espacios y sustituye numeros por <n>", () => {
+    expect(normalizarMensaje("  Timeout   tras 30 s  ")).toBe("timeout tras <n> s");
+  });
+
+  it("sustituye rutas absolutas, relativas y de Windows por <ruta>", () => {
+    expect(normalizarMensaje("Error en /srv/app/src/a.ts")).toBe("error en <ruta>");
+    expect(normalizarMensaje("fallo en src/x/y.ts")).toBe("fallo en <ruta>");
+    expect(normalizarMensaje("fallo en C:\\x\\y")).toBe("fallo en <ruta>");
+  });
+
+  it("sustituye UUID, fechas ISO y cadenas hexadecimales por <id> y <fecha>", () => {
+    expect(normalizarMensaje(`job ${randomUUID()}`)).toBe("job <id>");
+    expect(normalizarMensaje("visto 2026-12-20T12:00:00.000Z")).toBe("visto <fecha>");
+    expect(normalizarMensaje("commit deadbeef01")).toBe("commit <id>");
+  });
+
+  it("mensajes que solo difieren en numeros, ids, fechas o rutas dan la misma huella", () => {
+    const base = { componente: "worker", tipo: "excepcion", codigo: "E_X" };
+    const primera = calcularHuella({
+      ...base,
+      mensaje: `Job ${randomUUID()} fallo a las 2026-12-20T10:00:00Z en /srv/a/b.ts linea 12`,
+    });
+    const segunda = calcularHuella({
+      ...base,
+      mensaje: `Job ${randomUUID()} fallo a las 2026-12-21T18:45:00Z en /otra/ruta/c.ts linea 407`,
+    });
+    expect(segunda).toBe(primera);
+  });
+
+  it("cambiar componente, tipo, codigo o texto no numerico cambia la huella", () => {
+    const entrada = {
+      componente: "worker",
+      tipo: "excepcion",
+      codigo: "E_X",
+      mensaje: "Timeout al consultar el portal",
+    };
+    const original = calcularHuella(entrada);
+
+    expect(calcularHuella({ ...entrada, componente: "web" })).not.toBe(original);
+    expect(calcularHuella({ ...entrada, tipo: "http" })).not.toBe(original);
+    expect(calcularHuella({ ...entrada, codigo: "E_Y" })).not.toBe(original);
+    expect(calcularHuella({ ...entrada, mensaje: "Error de parseo del portal" })).not.toBe(
+      original,
+    );
+  });
+
+  it("trata codigo null y codigo ausente como el mismo valor", () => {
+    const base = { componente: "worker", tipo: "excepcion", mensaje: "Fallo" };
+    expect(calcularHuella({ ...base, codigo: null })).toBe(calcularHuella(base));
+  });
+
+  it("devuelve un sha256 en hexadecimal de 64 caracteres", () => {
+    expect(
+      calcularHuella({ componente: "worker", tipo: "excepcion", mensaje: "Fallo" }),
+    ).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas del registro de incidencias", () => {
+  let base: TestDb;
+  let db: Db;
+
+  beforeAll(async () => {
+    base = await openTestDb();
+    db = base.db;
+  }, 60_000);
+
+  beforeEach(async () => {
+    await truncateTables(db);
+  });
+
+  afterAll(async () => {
+    await base.close();
+  });
+
+  it("las tablas incidencias, incidencias_eventos y ajustes existen tras las migraciones", async () => {
+    const { rows } = await db.execute(sql`
+      SELECT table_name FROM information_schema.tables
+      WHERE table_schema = 'public'
+        AND table_name IN ('incidencias', 'incidencias_eventos', 'ajustes')
+      ORDER BY table_name
+    `);
+    expect(rows.map((fila) => (fila as { table_name: string }).table_name)).toEqual([
+      "ajustes",
+      "incidencias",
+      "incidencias_eventos",
+    ]);
+  });
+
+  describe("deduplicacion por huella", () => {
+    it("dos registros del mismo error con numeros distintos dan una fila: nueva true y luego false", async () => {
+      const componente = componenteUnico();
+      const primera = await registrarIncidencia(
+        db,
+        datosIncidencia({ componente, mensaje: "Timeout tras 30 s en la pasada 12" }),
+      );
+      const segunda = await registrarIncidencia(
+        db,
+        datosIncidencia({
+          componente,
+          mensaje: "Timeout tras 45 s en la pasada 13",
+          ahora: new Date(AHORA.getTime() + 1000),
+        }),
+      );
+
+      expect(primera.nueva).toBe(true);
+      expect(segunda.nueva).toBe(false);
+      expect(segunda.incidencia.id).toBe(primera.incidencia.id);
+      expect(await listarIncidenciasPorEstado(db, "nuevo")).toHaveLength(1);
+    });
+
+    it("el contador de apariciones sube, ultimaVez se actualiza y primeraVez, estado y paquete se conservan", async () => {
+      const componente = componenteUnico();
+      const t0 = AHORA;
+      const t1 = new Date(AHORA.getTime() + HORA_MS);
+      const t2 = new Date(AHORA.getTime() + 2 * HORA_MS);
+
+      await registrarIncidencia(
+        db,
+        datosIncidencia({ componente, mensaje: "Error 1", paquete: { orden: "primero" }, ahora: t0 }),
+      );
+      await registrarIncidencia(
+        db,
+        datosIncidencia({ componente, mensaje: "Error 2", paquete: { orden: "segundo" }, ahora: t1 }),
+      );
+      const tercera = await registrarIncidencia(
+        db,
+        datosIncidencia({ componente, mensaje: "Error 3", paquete: { orden: "tercero" }, ahora: t2 }),
+      );
+
+      expect(tercera.nueva).toBe(false);
+      const fila = await obtenerIncidencia(db, tercera.incidencia.id);
+      expect(fila?.apariciones).toBe(3);
+      expect(fila?.ultimaVez.getTime()).toBe(t2.getTime());
+      expect(fila?.primeraVez.getTime()).toBe(t0.getTime());
+      expect(fila?.estado).toBe("nuevo");
+      expect(fila?.paquete).toEqual({ orden: "primero" });
+      expect(fila?.intentos).toBe(0);
+    });
+
+    it("huellas distintas generan filas distintas", async () => {
+      await registrarIncidencia(db, datosIncidencia({ mensaje: "Fallo A" }));
+      await registrarIncidencia(db, datosIncidencia({ mensaje: "Fallo B" }));
+
+      expect(await listarIncidenciasPorEstado(db, "nuevo")).toHaveLength(2);
+    });
+
+    it("rechaza con error [ERROR] un paquete de mas de 16384 bytes sin tocar la base", async () => {
+      await expect(
+        registrarIncidencia(db, datosIncidencia({ paquete: { texto: "x".repeat(17_000) } })),
+      ).rejects.toThrow(/\[ERROR\]/);
+
+      expect(await listarIncidenciasPorEstado(db, "nuevo")).toEqual([]);
+    });
+  });
+
+  describe("transiciones de estado", () => {
+    it("recorre nuevo -> diagnosticando -> explicado -> issue_creada -> en_pr -> observando -> resuelta", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+      const id = incidencia.id;
+
+      await transicionarIncidencia(db, { id, a: "diagnosticando", ahora: AHORA });
+      await transicionarIncidencia(db, {
+        id,
+        a: "explicado",
+        causaProbable: "Parseo de respuesta incompleto",
+        clasificacion: "codigo",
+        ahora: AHORA,
+      });
+      await transicionarIncidencia(db, { id, a: "issue_creada", issueNumero: 10, ahora: AHORA });
+      await transicionarIncidencia(db, { id, a: "en_pr", prNumero: 11, ahora: AHORA });
+      await transicionarIncidencia(db, { id, a: "observando", ahora: AHORA });
+      const resuelta = await transicionarIncidencia(db, { id, a: "resuelta", ahora: AHORA });
+
+      expect(resuelta.estado).toBe("resuelta");
+      expect(resuelta.issueNumero).toBe(10);
+      expect(resuelta.prNumero).toBe(11);
+      expect(resuelta.causaProbable).toBe("Parseo de respuesta incompleto");
+      expect(resuelta.clasificacion).toBe("codigo");
+    });
+
+    it("rechaza nuevo -> resuelta con motivo transicion y no cambia la fila", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+      const antes = await obtenerIncidencia(db, incidencia.id);
+
+      await expect(
+        transicionarIncidencia(db, { id: incidencia.id, a: "resuelta", prNumero: 1, ahora: AHORA }),
+      ).rejects.toMatchObject({ motivo: "transicion" });
+      await expect(
+        transicionarIncidencia(db, { id: incidencia.id, a: "resuelta", prNumero: 1, ahora: AHORA }),
+      ).rejects.toBeInstanceOf(TransicionIncidenciaInvalidaError);
+
+      expect(await obtenerIncidencia(db, incidencia.id)).toEqual(antes);
+    });
+
+    it("rechaza resuelta -> nuevo con motivo transicion", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+      await transicionarIncidencia(db, { id: incidencia.id, a: "diagnosticando", ahora: AHORA });
+      await transicionarIncidencia(db, { id: incidencia.id, a: "explicado", ahora: AHORA });
+      await transicionarIncidencia(db, { id: incidencia.id, a: "resuelta", ahora: AHORA });
+
+      await expect(
+        transicionarIncidencia(db, { id: incidencia.id, a: "nuevo", ahora: AHORA }),
+      ).rejects.toMatchObject({ motivo: "transicion" });
+    });
+
+    it("ignorada no transiciona a ningun estado, ni a si misma", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+      await transicionarIncidencia(db, { id: incidencia.id, a: "ignorada", ahora: AHORA });
+
+      for (const destino of ESTADOS_INCIDENCIA) {
+        await expect(
+          transicionarIncidencia(db, { id: incidencia.id, a: destino, prNumero: 1, issueNumero: 1, ahora: AHORA }),
+        ).rejects.toMatchObject({ motivo: "transicion" });
+      }
+      expect(TRANSICIONES_INCIDENCIA.ignorada).toEqual([]);
+    });
+
+    it("rechaza la transicion a si mismo con motivo transicion", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+
+      await expect(
+        transicionarIncidencia(db, { id: incidencia.id, a: "nuevo", ahora: AHORA }),
+      ).rejects.toMatchObject({ motivo: "transicion" });
+    });
+
+    it("rechaza issue_creada sin issue_numero con motivo requisito", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+      await transicionarIncidencia(db, { id: incidencia.id, a: "diagnosticando", ahora: AHORA });
+      await transicionarIncidencia(db, { id: incidencia.id, a: "explicado", ahora: AHORA });
+
+      await expect(
+        transicionarIncidencia(db, { id: incidencia.id, a: "issue_creada", ahora: AHORA }),
+      ).rejects.toMatchObject({ motivo: "requisito" });
+      expect((await obtenerIncidencia(db, incidencia.id))?.estado).toBe("explicado");
+    });
+
+    it("rechaza en_pr sin pr_numero con motivo requisito", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+      await transicionarIncidencia(db, { id: incidencia.id, a: "diagnosticando", ahora: AHORA });
+      await transicionarIncidencia(db, { id: incidencia.id, a: "explicado", ahora: AHORA });
+      await transicionarIncidencia(db, { id: incidencia.id, a: "issue_creada", issueNumero: 5, ahora: AHORA });
+
+      await expect(
+        transicionarIncidencia(db, { id: incidencia.id, a: "en_pr", ahora: AHORA }),
+      ).rejects.toMatchObject({ motivo: "requisito" });
+      expect((await obtenerIncidencia(db, incidencia.id))?.estado).toBe("issue_creada");
+    });
+
+    it("un id inexistente se rechaza con motivo inexistente", async () => {
+      await expect(
+        transicionarIncidencia(db, { id: 987_654, a: "diagnosticando", ahora: AHORA }),
+      ).rejects.toMatchObject({ motivo: "inexistente" });
+    });
+
+    it("transicionarIncidencia no modifica intentos ni apariciones", async () => {
+      const componente = componenteUnico();
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia({ componente }));
+      await registrarIncidencia(db, datosIncidencia({ componente, ahora: AHORA }));
+      await registrarIntento(db, incidencia.id, AHORA);
+      await registrarIntento(db, incidencia.id, AHORA);
+
+      await transicionarIncidencia(db, { id: incidencia.id, a: "diagnosticando", ahora: AHORA });
+
+      const fila = await obtenerIncidencia(db, incidencia.id);
+      expect(fila?.estado).toBe("diagnosticando");
+      expect(fila?.intentos).toBe(2);
+      expect(fila?.apariciones).toBe(2);
+    });
+  });
+
+  describe("intentos y conteo por causa", () => {
+    it("registrarIntento incrementa intentos y lanza si el id no existe", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+
+      expect((await registrarIntento(db, incidencia.id, AHORA)).intentos).toBe(1);
+      expect((await registrarIntento(db, incidencia.id, AHORA)).intentos).toBe(2);
+      await expect(registrarIntento(db, 987_654, AHORA)).rejects.toThrow();
+    });
+
+    it("contarIntentosCausa suma los intentos de las incidencias con el mismo componente y codigo", async () => {
+      const componente = componenteUnico();
+      const a = await registrarIncidencia(
+        db,
+        datosIncidencia({ componente, codigo: "E_CAUSA", mensaje: "Causa uno" }),
+      );
+      const b = await registrarIncidencia(
+        db,
+        datosIncidencia({ componente, codigo: "E_CAUSA", mensaje: "Causa dos" }),
+      );
+      const otroCodigo = await registrarIncidencia(
+        db,
+        datosIncidencia({ componente, codigo: "E_OTRA", mensaje: "Causa tres" }),
+      );
+
+      await registrarIntento(db, a.incidencia.id, AHORA);
+      await registrarIntento(db, a.incidencia.id, AHORA);
+      await registrarIntento(db, b.incidencia.id, AHORA);
+      await registrarIntento(db, otroCodigo.incidencia.id, AHORA);
+
+      expect(await contarIntentosCausa(db, { componente, codigo: "E_CAUSA" })).toBe(3);
+      expect(await contarIntentosCausa(db, { componente, codigo: "E_OTRA" })).toBe(1);
+    });
+
+    it("contarIntentosCausa cuenta las incidencias con codigo null usando IS NULL", async () => {
+      const componente = componenteUnico();
+      const sinCodigo = await registrarIncidencia(
+        db,
+        datosIncidencia({ componente, codigo: null, mensaje: "Sin codigo" }),
+      );
+      await registrarIncidencia(
+        db,
+        datosIncidencia({ componente, codigo: "E_CON_CODIGO", mensaje: "Con codigo" }),
+      );
+
+      await registrarIntento(db, sinCodigo.incidencia.id, AHORA);
+      await registrarIntento(db, sinCodigo.incidencia.id, AHORA);
+
+      expect(await contarIntentosCausa(db, { componente, codigo: null })).toBe(2);
+    });
+  });
+
+  describe("consultas de listado y conteo", () => {
+    it("contarIncidenciasNuevasDesde cuenta las primeraVez mayores o iguales que desde", async () => {
+      const desde = new Date("2026-12-20T00:00:00.000Z");
+      await registrarIncidencia(
+        db,
+        datosIncidencia({ ahora: new Date("2026-12-19T23:59:59.999Z") }),
+      );
+      await registrarIncidencia(db, datosIncidencia({ ahora: desde }));
+      await registrarIncidencia(db, datosIncidencia({ ahora: new Date("2026-12-20T09:00:00.000Z") }));
+
+      expect(await contarIncidenciasNuevasDesde(db, desde)).toBe(2);
+    });
+
+    it("listarIncidenciasPorEstado ordena por ultimaVez asc, id asc y respeta el limite", async () => {
+      const tarde = await registrarIncidencia(
+        db,
+        datosIncidencia({ ahora: new Date(AHORA.getTime() + 2 * HORA_MS) }),
+      );
+      const temprana = await registrarIncidencia(
+        db,
+        datosIncidencia({ ahora: AHORA }),
+      );
+      const media = await registrarIncidencia(
+        db,
+        datosIncidencia({ ahora: new Date(AHORA.getTime() + HORA_MS) }),
+      );
+
+      const nuevas = await listarIncidenciasPorEstado(db, "nuevo");
+      expect(nuevas.map((i) => i.id)).toEqual([
+        temprana.incidencia.id,
+        media.incidencia.id,
+        tarde.incidencia.id,
+      ]);
+
+      const limitada = await listarIncidenciasPorEstado(db, "nuevo", 2);
+      expect(limitada.map((i) => i.id)).toEqual([temprana.incidencia.id, media.incidencia.id]);
+
+      await transicionarIncidencia(db, { id: temprana.incidencia.id, a: "diagnosticando", ahora: AHORA });
+      const diagnosticando = await listarIncidenciasPorEstado(db, "diagnosticando");
+      expect(diagnosticando.map((i) => i.id)).toEqual([temprana.incidencia.id]);
+    });
+  });
+
+  describe("eventos de incidencia", () => {
+    it("listarEventosIncidencia devuelve los eventos por creadoEn asc y id asc", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+      const t1 = new Date(AHORA.getTime() + HORA_MS);
+
+      const tardio = await registrarEventoIncidencia(db, {
+        incidenciaId: incidencia.id,
+        tipo: "diagnostico",
+        texto: "Diagnostico tardio",
+        ahora: t1,
+      });
+      const primero = await registrarEventoIncidencia(db, {
+        incidenciaId: incidencia.id,
+        tipo: "aviso",
+        texto: "Primer aviso",
+        ahora: AHORA,
+      });
+      const empate = await registrarEventoIncidencia(db, {
+        incidenciaId: incidencia.id,
+        tipo: "fallo",
+        texto: "Mismo instante",
+        ahora: t1,
+      });
+
+      const eventos = await listarEventosIncidencia(db, incidencia.id);
+      expect(eventos.map((e) => e.id)).toEqual([primero.id, tardio.id, empate.id]);
+    });
+
+    it("acepta un texto de 500 caracteres y rechaza uno de 501 con check_violation (23514)", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+
+      const aceptado = await registrarEventoIncidencia(db, {
+        incidenciaId: incidencia.id,
+        tipo: "diagnostico",
+        texto: "a".repeat(500),
+        ahora: AHORA,
+      });
+      expect(aceptado.id).toEqual(expect.any(Number));
+
+      const sqlState = await captureSqlState(
+        registrarEventoIncidencia(db, {
+          incidenciaId: incidencia.id,
+          tipo: "diagnostico",
+          texto: "a".repeat(501),
+          ahora: AHORA,
+        }),
+      );
+      expect(sqlState).toBe("23514");
+    });
+
+    it("borrar la incidencia borra sus eventos en cascada", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+      await registrarEventoIncidencia(db, {
+        incidenciaId: incidencia.id,
+        tipo: "issue",
+        texto: "Issue creada",
+        ahora: AHORA,
+      });
+
+      await db.execute(sql`DELETE FROM incidencias WHERE id = ${incidencia.id}`);
+
+      const { rows } = await db.execute(
+        sql`SELECT count(*)::int AS total FROM incidencias_eventos WHERE incidencia_id = ${incidencia.id}`,
+      );
+      expect((rows[0] as { total: number }).total).toBe(0);
+    });
+  });
+
+  describe("ajustes", () => {
+    it("obtenerAjuste devuelve null si la clave no existe", async () => {
+      expect(await obtenerAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO)).toBeNull();
+    });
+
+    it("guardarAjuste hace upsert: la segunda escritura sustituye el valor", async () => {
+      await guardarAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO, "true", AHORA);
+      expect(await obtenerAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO)).toBe("true");
+
+      await guardarAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO, "false", AHORA);
+      expect(await obtenerAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO)).toBe("false");
+    });
+  });
+});

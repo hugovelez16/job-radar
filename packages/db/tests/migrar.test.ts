@@ -17,12 +17,15 @@ import {
 import { openTestDb, type TestDb } from "./helpers";
 
 const TABLAS_ESPERADAS = [
+  "ajustes",
   "asistente_acciones",
   "asistente_mensajes",
   "ejecuciones",
   "empresas",
   "envios",
   "estados_oferta",
+  "incidencias",
+  "incidencias_eventos",
   "ofertas",
   "puntuaciones",
 ];
