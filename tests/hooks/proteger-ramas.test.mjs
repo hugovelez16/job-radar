@@ -153,3 +153,121 @@ for (const [comando, bloquea] of [
     assert.equal(r.status !== 0, bloquea, r.stderr);
   });
 }
+
+// Issue #88 (M5 y M6): bypasses de redireccion y de ordenes que escriben.
+const CASOS_M5 = ['echo x >"f"', "echo x >'f'", 'echo x >| f', 'echo x >>"f"', 'echo x 2>"f"', 'echo x > f', 'echo x >> f'];
+const CASOS_M6 = [
+  `python3 -c "open('f','w').write('x')"`,
+  `python -c "print(1)"`,
+  `node -e "require('fs').writeFileSync('f','x')"`,
+  `perl -pi -e 's/a/b/' f`,
+  `ruby -e "File.write('f','x')"`,
+  'dd if=/dev/zero of=f count=1',
+  'ln -s /etc/passwd enlace',
+  'rm f',
+  'rm -rf dir',
+  'patch -p1 -i x.patch',
+  'curl -o f http://x.test',
+  'curl -O http://x.test/f',
+  'curl --output f http://x.test',
+  'tar -xf a.tar',
+  'tar xf a.tar',
+  'tar --extract -f a.tar',
+  'rsync -a a/ b/',
+  'mkdir nuevo',
+  'chmod +x f',
+  'git checkout otra',
+  'git switch otra',
+  'git reset --hard HEAD~1',
+  'git rebase origin/main',
+  'git pull',
+  'git update-ref refs/heads/main HEAD',
+  'git branch -f main HEAD~1',
+  'git branch -D otra',
+  'git branch -M otra',
+  'git restore f',
+  'git clean -fd',
+  'git mv a b',
+  'git rm f',
+  'git stash',
+  'git stash pop',
+  'git stash apply',
+];
+const PERMITIDOS = [
+  'git status',
+  'git log --oneline -3',
+  'git fetch origin',
+  'git diff',
+  'git branch --show-current',
+  'git branch --list',
+  'git stash list',
+  'git worktree add ../x -b feat/1-x origin/main',
+  'ls -la',
+  'cat a.md',
+  'node --test tests/hooks/*.test.mjs',
+  'python3 --version',
+  'curl http://x.test',
+  'tar -tf a.tar',
+  'echo "a > b"',
+  'echo ">"',
+  'echo x > /tmp/pp-88.txt',
+  'rm /tmp/pp-88.txt',
+  'mkdir -p /tmp/pp-88',
+  'gh pr view 1',
+  'npm test',
+];
+
+function conRepo(rama, fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'pp-88-'));
+  try {
+    execFileSync('git', ['init', '-q', '-b', rama, dir]);
+    fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('M5 y M6: en main se bloquean los bypasses y en una rama de trabajo no', () => {
+  conRepo('main', (dir) => {
+    for (const c of [...CASOS_M5, ...CASOS_M6]) assert.equal(bashEn(dir, c).status, 2, `main: ${c}`);
+  });
+  conRepo('feat/88-x', (dir) => {
+    for (const c of [...CASOS_M5, ...CASOS_M6]) assert.equal(bashEn(dir, c).status, 0, `trabajo: ${c}`);
+  });
+});
+
+test('M6: comandos de lectura y del flujo del orquestador siguen permitidos en main', () => {
+  conRepo('main', (dir) => {
+    for (const c of PERMITIDOS) assert.equal(bashEn(dir, c).status, 0, c);
+  });
+});
+
+test('M6: ordenes de fichero con destino fuera del repo se permiten desde main', () => {
+  conRepo('main', (dir) => {
+    for (const c of [`curl -o ${fuera}/f http://x.test`, `tar -xf a.tar -C ${fuera}`, `dd if=/dev/zero of=${fuera}/f`, `mkdir ${fuera}/n`]) {
+      assert.equal(bashEn(dir, c).status, 0, c);
+    }
+    assert.equal(bashEn(dir, `tar -xf a.tar -C ${dir}/sub`).status, 2);
+  });
+});
+
+test('expansion no resoluble en comando o subcomando git se bloquea en rama protegida', () => {
+  conRepo('main', (dir) => {
+    for (const c of ['G=git; $G commit -m x', 'C=commit; git $C -m x', '$(echo git) commit', 'git $(echo commit)', 'git `echo commit`', 'git ${C} -m x']) {
+      assert.equal(bashEn(dir, c).status, 2, c);
+    }
+  });
+});
+
+test('expansion en comando o subcomando git se permite en rama de trabajo y sin falsos positivos en main', () => {
+  conRepo('feat/88-x', (dir) => {
+    for (const c of ['G=git; $G commit -m x', 'C=commit; git $C -m x', '$(echo git) commit', 'git $(echo commit)']) {
+      assert.equal(bashEn(dir, c).status, 0, c);
+    }
+  });
+  conRepo('main', (dir) => {
+    for (const c of ['git status', 'git log --format=%H', 'git commit-tree -h', 'echo $HOME', 'git show $(git rev-parse HEAD)', 'git -C $PWD status']) {
+      assert.equal(bashEn(dir, c).status, 0, c);
+    }
+  });
+});
