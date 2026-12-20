@@ -45,16 +45,39 @@ ubicacion:
      mn, ms, mo, mt, ne, nv, nh, nj, nm, ny, nc, nd, oh, ok, or, pa, ri, sc, sd, tn, tx,
      ut, vt, va, wa, wv, wi, wy, dc, on, bc, qc, ab]
   zonas:
-    granada: [granada]
+    granada:
+      [granada, armilla, maracena, atarfe, churriana de la vega, las gabias, albolote,
+       peligros, ogijares, cullar vega, la zubia]
     andalucia:
       [andalucia, andalusia, sevilla, seville, malaga, cordoba, almeria, jaen, huelva, cadiz,
-       jerez, marbella, motril, algeciras]
+       jerez, marbella, motril, algeciras, dos hermanas, roquetas de mar, roquetas,
+       fuengirola, benalmadena, estepona, churriana, torremolinos, velez-malaga,
+       el puerto de santa maria, chiclana de la frontera, mijas, nerja, linares, ubeda,
+       baeza, sanlucar de barrameda, la linea de la concepcion, alcala de guadaira,
+       utrera, el ejido, lepe, isla cristina]
     espana:
       [espana, spain, madrid, barcelona, valencia, bilbao, zaragoza, alicante, murcia,
        valladolid, vigo, gijon, oviedo, santander, pamplona, san sebastian, donostia,
        vitoria, a coruna, la coruna, palma, las palmas, tenerife, salamanca, burgos,
        leon, cantabria, cataluna, catalonia, galicia, asturias, pais vasco, basque country,
-       navarra, aragon, castilla, extremadura, canarias, baleares]
+       navarra, aragon, castilla, extremadura, canarias, baleares,
+       comunidad de madrid, comunidad valenciana, comunitat valenciana, valencian community,
+       la rioja, castilla y leon, castilla-la mancha, castilla la mancha,
+       region de murcia, principado de asturias, islas baleares, islas canarias,
+       mallorca, menorca, ibiza, ceuta, melilla,
+       getafe, alcobendas, leganes, mostoles, alcala de henares, fuenlabrada, pozuelo,
+       las rozas, tres cantos, san sebastian de los reyes, torrejon, alcorcon, parla,
+       rivas, rivas-vaciamadrid, majadahonda, boadilla, boadilla del monte, coslada,
+       san fernando de henares, villaviciosa de odon, collado villalba, aranjuez,
+       valdemoro, pinto, arganda del rey, ciudad real, hospitalet, l'hospitalet,
+       sant cugat, badalona, terrassa, sabadell, cornella, mataro, granollers,
+       sant boi de llobregat, viladecans, castelldefels, cerdanyola, esplugues,
+       santa cruz de tenerife, elche, castellon, castello, albacete, badajoz, caceres,
+       toledo, cuenca, girona, gerona, guadalajara, huesca, logrono, lugo, ourense,
+       orense, palencia, pontevedra, segovia, soria, tarragona, teruel, zamora, avila,
+       lleida, lerida, merida, talavera de la reina, cartagena, lorca, torrevieja,
+       benidorm, gandia, paterna, sagunto, reus, manresa, ferrol, santiago de compostela,
+       vilanova i la geltru, getxo, barakaldo, irun, eibar]
     europa:
       [europe, europa, emea, eu, european union, union europea, cet, cest,
        portugal, lisboa, lisbon, porto, oporto, braga,
@@ -110,7 +133,8 @@ ubicacion:
        shanghai, hong kong, taiwan, korea, seoul, philippines, manila, vietnam,
        indonesia, malaysia, thailand, australia, sydney, melbourne, new zealand,
        auckland, israel, tel aviv, dubai, uae, united arab emirates, saudi arabia,
-       qatar, turkey, turquia, istanbul, egypt, south africa, nigeria, kenya]
+       qatar, turkey, turquia, istanbul, egypt, south africa, nigeria, kenya,
+       jalisco, yucatan, ohio]
   contratacion_remoto_extranjero:
     - contrato_laboral_en_espana
     - autonomo_facturando
