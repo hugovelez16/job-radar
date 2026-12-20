@@ -241,6 +241,33 @@ describe("leerConfigClaude", () => {
       expect(() => leerConfigClaude({ CLAUDE_TIMEOUT_MS: valor })).toThrow();
     },
   );
+
+  it("acepta CLAUDE_MAX_LLAMADAS_DIA en el maximo codificado (1000)", () => {
+    expect(
+      leerConfigClaude({ CLAUDE_MAX_LLAMADAS_DIA: "1000" }).maxLlamadasDia,
+    ).toBe(1000);
+  });
+
+  it("lanza con el nombre de la variable si CLAUDE_MAX_LLAMADAS_DIA supera el maximo (1001)", () => {
+    expect(() =>
+      leerConfigClaude({ CLAUDE_MAX_LLAMADAS_DIA: "1001" }),
+    ).toThrow(/CLAUDE_MAX_LLAMADAS_DIA/);
+  });
+
+  it("acepta CLAUDE_TIMEOUT_MS en el maximo codificado (600000)", () => {
+    expect(
+      leerConfigClaude({ CLAUDE_TIMEOUT_MS: "600000" }).timeoutMs,
+    ).toBe(600000);
+  });
+
+  it.each(["600001", "2147483647"])(
+    "lanza con el nombre de la variable si CLAUDE_TIMEOUT_MS es %s (supera el maximo)",
+    (valor) => {
+      expect(() => leerConfigClaude({ CLAUDE_TIMEOUT_MS: valor })).toThrow(
+        /CLAUDE_TIMEOUT_MS/,
+      );
+    },
+  );
 });
 
 describe("entornoMinimo", () => {

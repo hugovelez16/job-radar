@@ -29,7 +29,14 @@ export class ErrorMigracion extends Error {
 
 export interface OpcionesMigracion {
   carpeta?: string;
+  // Tiempo maximo de espera por el bloqueo consultivo. Defecto 60 s.
+  esperaBloqueoMs?: number;
+  // Pausa entre intentos de obtener el bloqueo. Defecto 1 s.
+  intervaloBloqueoMs?: number;
 }
+
+const ESPERA_BLOQUEO_MS = 60_000;
+const INTERVALO_BLOQUEO_MS = 1_000;
 
 export interface ResultadoMigracion {
   aplicadas: string[];
@@ -63,13 +70,40 @@ function leerJournal(carpeta: string): EntradaJournal[] {
   }));
 }
 
-// Abre una conexion dedicada, toma el bloqueo consultivo y lo libera al cerrar
-// la sesion.
-async function conBloqueo<T>(url: string, accion: (cliente: pg.Client) => Promise<T>): Promise<T> {
+function esperar(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Abre una conexion dedicada, toma el bloqueo consultivo (reintentando hasta
+// agotar la espera) y lo libera al cerrar la sesion.
+async function conBloqueo<T>(
+  url: string,
+  opciones: OpcionesMigracion,
+  accion: (cliente: pg.Client) => Promise<T>,
+): Promise<T> {
+  const esperaMs = opciones.esperaBloqueoMs ?? ESPERA_BLOQUEO_MS;
+  const intervaloMs = opciones.intervaloBloqueoMs ?? INTERVALO_BLOQUEO_MS;
   const cliente = new pg.Client({ connectionString: url, connectionTimeoutMillis: 10_000 });
   await cliente.connect();
   try {
-    await cliente.query("SELECT pg_advisory_lock($1)", [CLAVE_BLOQUEO]);
+    const limite = Date.now() + esperaMs;
+    for (;;) {
+      const { rows } = await cliente.query<{ ok: boolean }>(
+        "SELECT pg_try_advisory_lock($1) AS ok",
+        [CLAVE_BLOQUEO],
+      );
+      if (rows[0]?.ok) {
+        break;
+      }
+      const restante = limite - Date.now();
+      if (restante <= 0) {
+        throw new ErrorMigracion(
+          `no se pudo obtener el bloqueo de migraciones tras ${Math.round(esperaMs / 1000)} s: ` +
+            "otra ejecucion del migrador o una sesion de PostgreSQL lo retiene",
+        );
+      }
+      await esperar(Math.min(intervaloMs, restante));
+    }
     return await accion(cliente);
   } finally {
     await cliente.end();
@@ -109,7 +143,7 @@ export async function aplicarMigraciones(
   const carpeta = opciones.carpeta ?? CARPETA_MIGRACIONES;
   const journal = leerJournal(carpeta);
 
-  return conBloqueo(url, async (cliente) => {
+  return conBloqueo(url, opciones, async (cliente) => {
     const registro = await leerRegistro(cliente);
 
     if (!registro || registro.length === 0) {
@@ -157,7 +191,7 @@ export async function registrarComoAplicadas(
   }
   const migraciones = readMigrationFiles({ migrationsFolder: carpeta });
 
-  return conBloqueo(url, async (cliente) => {
+  return conBloqueo(url, opciones, async (cliente) => {
     if ((await tablasPublicas(cliente)).length === 0) {
       throw new ErrorMigracion(
         "la base no tiene tablas en el esquema public: no hay nada aplicado a mano que registrar; " +
