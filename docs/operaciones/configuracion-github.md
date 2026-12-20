@@ -70,7 +70,7 @@ Las siguientes variables son opcionales y publicas: en Komodo van en claro dentr
 | `RESUMEN_SIN_OFERTAS` | `mensaje` | `mensaje` o `ninguno` (que hacer cuando no hay ofertas nuevas) |
 | `UMBRAL_DESTACADA` | `80` | Entero `0`-`100` (puntuacion minima para marcar una oferta como destacada) |
 | `CLAUDE_MODELO` | `sonnet` | Nombre de modelo aceptado por `claude -p` |
-| `CLAUDE_MAX_LLAMADAS_DIA` | `30` | Entero `>= 0` (tope diario UTC de llamadas a `claude -p`) |
+| `CLAUDE_MAX_LLAMADAS_DIA` | `60` | Entero `>= 0` (tope diario UTC de llamadas a `claude -p`) |
 | `CLAUDE_TIMEOUT_MS` | `120000` | Entero `>= 1` (tiempo maximo por llamada en milisegundos) |
 | `JOB_RADAR_HORAS` | `08:00,20:00` | Hasta dos horas `HH:MM` separadas por coma en `Europe/Madrid` |
 

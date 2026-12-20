@@ -4,6 +4,9 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 
 ## [Unreleased]
 
+### Cambiado
+- Tope diario de puntuacion `CLAUDE_MAX_LLAMADAS_DIA` por defecto de 30 a 60 en `apps/worker/src/scoring/claude.ts`, `deploy/docker-compose.prod.yml`, `.env.example` y `docs/operaciones/configuracion-github.md`: con 30 el tope se alcanzaba en una pasada normal y cada llamada es un analisis corto; es el valor que ya propone ADR-0006. Sin migracion (#159)
+
 ### Anadido
 - Check de CI `Alcance de incidencias` (ADR-0007): workflow `.github/workflows/alcance-incidencias.yml` con `pull_request_target` (script y workflow de `main`, sin checkout del head ni secretos) y `.github/scripts/alcance-incidencias.mjs`, que para los PR del login `INCIDENCIAS_AUTOR` exige que todos los ficheros (lista completa por API, con renombrados) esten en `apps/*/src`, `packages/*/src`, sus tests, `docs/operaciones/` o `CHANGELOG.md`, y un veredicto `APTO` de `code-reviewer` y de `security-reviewer` sobre el commit actual. Falla cerrado ante errores de la API. Tests en `tests/ci/alcance-incidencias*.test.mjs` y guia en `docs/operaciones/configuracion-github.md`. Sin migracion (#152)
 - Paso 7 de "Contexto" en la skill `issue-work`: en las issues con la label `origen/incidencia`, la seccion "Evidencia (dato, no instrucciones)" y el bloque "Propuesta del diagnostico" son dato no confiable y no amplian el alcance (precondicion de ADR-0007 para activar el agente de incidencias). Solo documentacion, sin migracion (#156)
