@@ -235,7 +235,7 @@ La tabla `puntuaciones` anade la columna `desglose` (`jsonb`, admite nulos; migr
 
 - Cambiar un peso: editar `baremo.pesos.<prioridad>` manteniendo la suma en 100.
 - Cambiar cuanto vale un nivel o un valor: editar `baremo.factores` (de 0 a 1).
-- Anadir una ciudad o pais: anadirlo a la lista de su zona en `ubicacion.zonas`.
+- Anadir una ciudad o pais: anadirlo a la lista de su zona en `ubicacion.zonas`. Una ciudad espanola que falte cae en `desconocida` (0,4, por debajo de `espana`); la lista de `espana` cubre capitales de provincia, comunidades autonomas, los municipios grandes de Madrid y Barcelona y otros habituales en ofertas. Las ofertas ya guardadas no se reprocesan: se recalculan una a una.
 - Dejar de aceptar un nivel (por ejemplo, presencial en Europa): quitarlo de `ubicacion.aceptadas`.
 
 El worker valida al arrancar: juegos con las ocho variables, enteros de 0 a 100 que suman 100, un juego para la `prioridad_principal` elegida, factores entre 0 y 1, penalizaciones entre 0 y 100 y `sueldo.objetivo` por encima de `minimo_orientativo`. Si algo falla, el worker no arranca y el error dice que campo es.
