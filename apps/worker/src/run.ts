@@ -82,6 +82,19 @@ export interface RepositorioPasada {
     datos: DatosExtraccion,
     metadatos: MetadatosExtraccion,
   ): Promise<void>;
+  // Extraccion y descarte en una sola transaccion.
+  guardarExtraccionYDescartar(
+    ofertaId: number,
+    datos: DatosExtraccion,
+    metadatos: MetadatosExtraccion,
+  ): Promise<void>;
+  // Extraccion y puntuacion en una sola transaccion.
+  guardarExtraccionYPuntuar(
+    ofertaId: number,
+    datos: DatosExtraccion,
+    metadatos: MetadatosExtraccion,
+    puntuacion: PuntuacionAGuardar,
+  ): Promise<{ creada: boolean }>;
   descartarPrevio(ofertaId: number): Promise<void>;
   descartarPostExtraccion(ofertaId: number): Promise<void>;
   registrarFalloExtraccion(ofertaId: number): Promise<ResultadoFalloExtraccion>;
@@ -433,33 +446,31 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
         for (const aviso of resultado.avisosEvidencia) {
           log.warn(`[WARNING] Oferta ${candidata.ofertaId} con aviso de evidencia: ${aviso}`);
         }
-        try {
-          await repo.guardarExtraccion(candidata.ofertaId, aDatosExtraccion(resultado.datosExtraidos), {
-            modelo: resultado.modelo,
-            version: VERSION_EXTRACCION,
-            extraidaEn: ahora(),
-          });
-        } catch (error) {
-          ofertasSinPuntuar++;
-          registrarErrorPuntuacion(
-            candidata.empresaId,
-            `Oferta ${candidata.ofertaId} no se pudo guardar la extraccion: ${mensajeErrorBd(error)}`,
-          );
-          await registrarIntentoFallido(candidata);
-          continue;
-        }
-        ofertasExtraidas++;
+        const datosExtraccion = aDatosExtraccion(resultado.datosExtraidos);
+        const metadatosExtraccion = {
+          modelo: resultado.modelo,
+          version: VERSION_EXTRACCION,
+          extraidaEn: ahora(),
+        };
 
         if (resultado.filtroDuro.decision === "descartar") {
           try {
-            await repo.descartarPostExtraccion(candidata.ofertaId);
-            ofertasDescartadas++;
+            await repo.guardarExtraccionYDescartar(
+              candidata.ofertaId,
+              datosExtraccion,
+              metadatosExtraccion,
+            );
           } catch (error) {
+            ofertasSinPuntuar++;
             registrarErrorPuntuacion(
               candidata.empresaId,
-              `Oferta ${candidata.ofertaId} no se pudo descartar tras la extraccion: ${mensajeErrorBd(error)}`,
+              `Oferta ${candidata.ofertaId} no se pudo guardar la extraccion y el descarte: ${mensajeErrorBd(error)}`,
             );
+            await registrarIntentoFallido(candidata);
+            continue;
           }
+          ofertasExtraidas++;
+          ofertasDescartadas++;
           continue;
         }
 
@@ -469,7 +480,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
           ? `Rechazada por el agente: ${resultado.motivoVeredicto ?? "sin motivo indicado"}; ${motivos}`
           : motivos;
         try {
-          await repo.guardarPuntuacion(candidata.ofertaId, {
+          await repo.guardarExtraccionYPuntuar(candidata.ofertaId, datosExtraccion, metadatosExtraccion, {
             puntuacion: resultado.puntuacion,
             motivo,
             modelo: resultado.modelo,
@@ -477,6 +488,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
             ...(rechazada ? { rechazada: true } : {}),
             ...(resultado.resumen !== undefined ? { resumen: resultado.resumen } : {}),
           });
+          ofertasExtraidas++;
           ofertasPuntuadas++;
           if (rechazada) {
             ofertasRechazadas++;
@@ -495,7 +507,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
           ofertasSinPuntuar++;
           registrarErrorPuntuacion(
             candidata.empresaId,
-            `Oferta ${candidata.ofertaId} no se pudo guardar la puntuacion: ${mensajeErrorBd(error)}`,
+            `Oferta ${candidata.ofertaId} no se pudo guardar la extraccion y la puntuacion: ${mensajeErrorBd(error)}`,
           );
           // Suma intento y deja la oferta pendiente para no reintentar Claude toda la ventana.
           await registrarIntentoFallido(candidata);

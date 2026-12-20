@@ -249,6 +249,20 @@ export async function valorarConClaude(
     },
     guardarExtraccion: (ofertaId, datos, metadatos) =>
       base.guardarExtraccion(ofertaId, datos, metadatos),
+    guardarExtraccionYDescartar: (ofertaId, datos, metadatos) =>
+      base.guardarExtraccionYDescartar(ofertaId, datos, metadatos),
+    guardarExtraccionYPuntuar: async (
+      ofertaId: number,
+      datos,
+      metadatos,
+      entrada: PuntuacionAGuardar,
+    ) => {
+      const resultado = await base.guardarExtraccionYPuntuar(ofertaId, datos, metadatos, entrada);
+      if (!resultado.creada && entrada.rechazada === true) {
+        await rechazarOfertaPorReglas(db, ofertaId, entrada.motivo);
+      }
+      return resultado;
+    },
     descartarPrevio: (ofertaId) => base.descartarPrevio(ofertaId),
     descartarPostExtraccion: (ofertaId) => base.descartarPostExtraccion(ofertaId),
     registrarFalloExtraccion: (ofertaId) => base.registrarFalloExtraccion(ofertaId),
