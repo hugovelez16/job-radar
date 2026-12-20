@@ -1,13 +1,12 @@
-import { contarLlamadasAsistenteDesde, contarPuntuacionesDesde, type Db } from "@job-radar/db";
+import { contarLlamadasAsistenteDesde, contarLlamadasExtraccionDesde, type Db } from "@job-radar/db";
 import { TopeDiario } from "./claude.js";
 
 // Tope diario de llamadas a claude -p, persistido en base de datos.
 //
-// LIMITACION (decision del propietario, issue 49): de la puntuacion solo cuentan
-// las llamadas que han producido puntuacion, es decir, las filas de `puntuaciones`
-// del dia UTC en curso. Las llamadas fallidas (resultado sin_puntuar) no dejan
-// fila y, tras un reinicio, no cuentan. Por eso un crash-loop con fallos puede
-// superar el tope diario.
+// Cuentan las ofertas extraidas hoy (dia UTC) mas las puntuaciones legacy sin
+// extraccion. LIMITACION (decision del propietario, issue 49): una llamada
+// fallida no deja rastro y, tras un reinicio, no cuenta. Por eso un crash-loop
+// con fallos puede superar el tope diario.
 //
 // El asistente (ADR-0006, punto 7) comparte este tope: se suman las llamadas del
 // asistente del dia UTC (filas `asistente_mensajes` de rol `asistente`, de
@@ -27,17 +26,18 @@ export interface OpcionesTopeDiario {
   ahora?: () => Date;
 }
 
-// Crea un TopeDiario que parte de las puntuaciones y las llamadas del asistente ya
-// persistidas hoy (dia UTC).
+// Crea un TopeDiario que parte de las llamadas de extraccion y del asistente ya
+// persistidas hoy (dia UTC). Una reextraccion de una oferta sobrescribe `extraida_en`,
+// por lo que cuenta una sola vez tras un reinicio (limitacion conocida junto a la de la issue 49).
 export async function crearTopeDiario({
   db,
   maximo,
   ahora = () => new Date(),
 }: OpcionesTopeDiario): Promise<TopeDiario> {
   const inicio = inicioDiaUtc(ahora());
-  const [puntuaciones, asistente] = await Promise.all([
-    contarPuntuacionesDesde(db, inicio),
+  const [extracciones, asistente] = await Promise.all([
+    contarLlamadasExtraccionDesde(db, inicio),
     contarLlamadasAsistenteDesde(db, inicio),
   ]);
-  return new TopeDiario(maximo, ahora, puntuaciones + asistente);
+  return new TopeDiario(maximo, ahora, extracciones + asistente);
 }

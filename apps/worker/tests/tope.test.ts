@@ -197,6 +197,67 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("crearTopeDiario", () => {
     expect(tope.restantes()).toBe(6);
   });
 
+  // Oferta extraida (extraida_en fijado) y, opcionalmente, su puntuacion en la fecha indicada.
+  async function extraer(extraidaEn: Date, puntuadaEn?: Date): Promise<void> {
+    contadorOfertas += 1;
+    const [oferta] = await db
+      .insert(ofertas)
+      .values({
+        empresaId,
+        ats: "greenhouse",
+        atsSlug: "acme",
+        idExterno: String(contadorOfertas),
+        titulo: "Ingeniero backend",
+        texto: "Descripcion de prueba",
+        url: `https://example.com/ofertas/${contadorOfertas}`,
+        extraidaEn,
+      })
+      .returning({ id: ofertas.id });
+    if (!oferta) {
+      throw new Error("[ERROR] no se pudo insertar la oferta de prueba");
+    }
+    if (puntuadaEn !== undefined) {
+      await db.insert(puntuaciones).values({
+        ofertaId: oferta.id,
+        puntuacion: 50,
+        motivo: "Motivo de prueba",
+        creadaEn: puntuadaEn,
+      });
+    }
+  }
+
+  it("una oferta extraida hoy cuenta 1 aunque aun no tenga puntuacion", async () => {
+    await extraer(new Date("2026-03-15T08:00:00Z"));
+
+    const tope = await crearTopeDiario({ db, maximo: 3, ahora: () => AHORA });
+
+    expect(tope.restantes()).toBe(2);
+  });
+
+  it("una oferta extraida hoy con su puntuacion de hoy cuenta 1 y no 2", async () => {
+    await extraer(new Date("2026-03-15T08:00:00Z"), new Date("2026-03-15T08:05:00Z"));
+
+    const tope = await crearTopeDiario({ db, maximo: 3, ahora: () => AHORA });
+
+    expect(tope.restantes()).toBe(2);
+  });
+
+  it("una puntuacion de hoy de oferta con extraida_en NULL cuenta 1", async () => {
+    await puntuar(new Date("2026-03-15T08:00:00Z"));
+
+    const tope = await crearTopeDiario({ db, maximo: 3, ahora: () => AHORA });
+
+    expect(tope.restantes()).toBe(2);
+  });
+
+  it("una oferta extraida ayer y puntuada ayer no cuenta hoy", async () => {
+    await extraer(new Date("2026-03-14T20:00:00Z"), new Date("2026-03-14T20:05:00Z"));
+
+    const tope = await crearTopeDiario({ db, maximo: 3, ahora: () => AHORA });
+
+    expect(tope.restantes()).toBe(3);
+  });
+
   it("con maximo 0 no permite consumir", async () => {
     const tope = await crearTopeDiario({ db, maximo: 0, ahora: () => AHORA });
 

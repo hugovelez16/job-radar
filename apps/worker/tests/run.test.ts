@@ -11,6 +11,8 @@ import type {
 import type { OfertaNormalizada } from "../src/connectors/types.js";
 import { TopeDiario, type ResultadoPuntuacion } from "../src/scoring/claude.js";
 import { cargarPerfil, type Perfil } from "../src/scoring/perfil.js";
+import { VERSION_EXTRACCION } from "../src/scoring/extraccion.js";
+import { datosDe, datosVacios } from "./helpers/extraccion.js";
 import type { DesglosePuntuacion } from "@job-radar/db";
 import { fileURLToPath } from "node:url";
 
@@ -59,6 +61,10 @@ function repositorioFalso(
     iniciarEjecucion: vi.fn(async () => ID_EJECUCION),
     finalizarEjecucion: vi.fn(async () => {}),
     listarPendientesPuntuar: vi.fn(async () => []),
+    guardarExtraccion: vi.fn(async () => {}),
+    descartarPrevio: vi.fn(async () => {}),
+    descartarPostExtraccion: vi.fn(async () => {}),
+    registrarFalloExtraccion: vi.fn(async () => ({ intentos: 1, estado: "pendiente" as const })),
     ...overrides,
   };
 }
@@ -92,6 +98,27 @@ function montar(
   if (opciones.diasPendientes !== undefined) deps.diasPendientes = opciones.diasPendientes;
   if (opciones.puntuacion !== undefined) deps.puntuacion = opciones.puntuacion;
   return { deps, repo, sleep, log, ejecutar: () => ejecutarPasada(deps) };
+}
+
+// Oferta de una pasada anterior, sin puntuacion, tal como la devuelve el repositorio.
+function pendiente(
+  id: number,
+  idExterno: string,
+  overrides: Partial<PendientePuntuar> = {},
+): PendientePuntuar {
+  return {
+    id,
+    empresaId: 1,
+    ats: "greenhouse",
+    atsSlug: "empresa-1",
+    idExterno,
+    titulo: "Ingeniero/a de backend",
+    texto: "Descripcion de la oferta",
+    ubicacion: "Remoto",
+    sueldo: null,
+    url: `https://ejemplo.invalid/empresa-1/jobs/${idExterno}`,
+    ...overrides,
+  };
 }
 
 describe("ejecutarPasada", () => {
@@ -153,7 +180,7 @@ describe("ejecutarPasada", () => {
 
       await ejecutar();
 
-      expect(repo.guardarOferta.mock.calls[0]?.[1].sueldo).toBeUndefined();
+      expect(vi.mocked(repo.guardarOferta).mock.calls[0]?.[1].sueldo).toBeUndefined();
     });
 
     it("cuenta como nuevas solo las ofertas que el repositorio marca como creadas", async () => {
@@ -636,15 +663,21 @@ describe("ejecutarPasada", () => {
       };
     }
 
-    function puntuada(puntuacion: number, motivos: string[] = ["encaje con backend"]): ResultadoPuntuacion {
+    type ResultadoPuntuada = Extract<ResultadoPuntuacion, { estado: "puntuada" }>;
+
+    function puntuada(puntuacion: number, motivos: string[] = ["encaje con backend"]): ResultadoPuntuada {
       return {
         estado: "puntuada",
         puntuacion,
         motivos,
         modelo: "sonnet",
         desglose: desgloseDe(puntuacion),
+        datosExtraidos: datosVacios(),
+        avisosEvidencia: [],
+        filtroDuro: { decision: "pasar", motivos: [] },
         veredicto: "aceptar",
         motivoVeredicto: null,
+        resumen: null,
       };
     }
 
@@ -653,7 +686,10 @@ describe("ejecutarPasada", () => {
       return { ...puntuada(70, motivos), veredicto: "rechazar", motivoVeredicto };
     }
 
-    function sinPuntuar(razon: "error_api" | "tope_diario", detalle: string): ResultadoPuntuacion {
+    function sinPuntuar(
+      razon: "error_api" | "tope_diario" | "timeout" | "fallo_ejecucion" | "salida_invalida",
+      detalle: string,
+    ): ResultadoPuntuacion {
       return { estado: "sin_puntuar", razon, detalle };
     }
 
@@ -746,6 +782,7 @@ describe("ejecutarPasada", () => {
       expect(resumen).toMatchObject({
         ofertasPuntuadas: 1,
         ofertasDescartadas: 2,
+        ofertasDescartadasPrevio: 2,
         ofertasSinPuntuar: 0,
       });
       expect(repo.guardarPuntuacion).toHaveBeenCalledTimes(1);
@@ -890,7 +927,7 @@ describe("ejecutarPasada", () => {
       expect(resumen.errores).toEqual([
         expect.objectContaining({
           empresaId: 1,
-          mensaje: expect.stringContaining("BD caida"),
+          mensaje: expect.stringContaining("no se pudo guardar la puntuacion"),
         }),
       ]);
       expect(resumen.resultado).toBe("ok");
@@ -914,6 +951,9 @@ describe("ejecutarPasada", () => {
       expect(resumen.resultado).toBe("ok");
       expect(resumen.errores.length).toBeGreaterThanOrEqual(1);
       expect(repo.guardarPuntuacion).not.toHaveBeenCalled();
+      expect(repo.registrarFalloExtraccion).toHaveBeenCalledTimes(2);
+      expect(repo.registrarFalloExtraccion).toHaveBeenNthCalledWith(1, 1);
+      expect(repo.registrarFalloExtraccion).toHaveBeenNthCalledWith(2, 2);
       expect(repo.finalizarEjecucion).toHaveBeenCalledTimes(1);
     });
 
@@ -987,6 +1027,7 @@ describe("ejecutarPasada", () => {
           motivo: "Rechazada por el agente: Exige ingles nativo; encaje con backend",
           modelo: "sonnet",
           desglose: desgloseDe(70),
+          resumen: null,
           rechazada: true,
         });
       });
@@ -1185,27 +1226,6 @@ describe("ejecutarPasada", () => {
     });
 
     describe("reintento de pendientes", () => {
-      // Oferta de una pasada anterior, sin puntuacion, tal como la devuelve el repositorio.
-      function pendiente(
-        id: number,
-        idExterno: string,
-        overrides: Partial<PendientePuntuar> = {},
-      ): PendientePuntuar {
-        return {
-          id,
-          empresaId: 1,
-          ats: "greenhouse",
-          atsSlug: "empresa-1",
-          idExterno,
-          titulo: "Ingeniero/a de backend",
-          texto: "Descripcion de la oferta",
-          ubicacion: "Remoto",
-          sueldo: null,
-          url: `https://ejemplo.invalid/empresa-1/jobs/${idExterno}`,
-          ...overrides,
-        };
-      }
-
       it("puntua las pendientes junto a las nuevas y pasa primero las nuevas al lote", async () => {
         const puntuarLote = loteSimulado(() => puntuada(70));
         const deps = dependencias(puntuarLote);
@@ -1278,9 +1298,11 @@ describe("ejecutarPasada", () => {
 
         expect(puntuarLote).toHaveBeenCalledWith([ofertaPuntuable("1")], PERFIL, expect.anything());
         expect(repoMontado.guardarPuntuacion).not.toHaveBeenCalledWith(500, expect.anything());
+        expect(repoMontado.descartarPrevio).toHaveBeenCalledWith(500);
         expect(resumen).toMatchObject({
           ofertasPendientes: 1,
           ofertasDescartadas: 1,
+          ofertasDescartadasPrevio: 1,
           ofertasPuntuadas: 1,
         });
       });
@@ -1441,6 +1463,7 @@ describe("ejecutarPasada", () => {
           motivo: "encaje con backend",
           modelo: "sonnet",
           desglose: desgloseDe(70),
+          resumen: null,
         });
 
         const segunda = await ejecutar();
@@ -1448,6 +1471,442 @@ describe("ejecutarPasada", () => {
         expect(puntuarLote).toHaveBeenCalledTimes(1);
         expect(repoMontado.guardarPuntuacion).toHaveBeenCalledTimes(1);
         expect(segunda).toMatchObject({ ofertasPendientes: 0, ofertasPuntuadas: 0 });
+      });
+    });
+
+    describe("extraccion y filtro previo", () => {
+      type Puntuada = Extract<ResultadoPuntuacion, { estado: "puntuada" }>;
+
+      function repoConId101(overrides: Partial<RepositorioPasada> = {}): Partial<RepositorioPasada> {
+        return { guardarOferta: vi.fn(async () => ({ id: 101, creada: true })), ...overrides };
+      }
+
+      // Datos extraidos de una oferta remota de Espana con sueldo y requisitos.
+      function datosRemotoEspana() {
+        return datosDe({
+          zona_ubicacion: "remoto_espana",
+          ubicacion_normalizada: "Remoto (Espana)",
+          modalidad: "remoto",
+          sueldo_min: 40000,
+          sueldo_max: 50000,
+          sueldo_moneda: "EUR",
+          sueldo_periodo: "ano",
+          experiencia_anos_min: 3,
+          experiencia_anos_max: 5,
+          idiomas_exigidos: [{ idioma: "en", nivel: "avanzado", obligatorio: true }],
+          contrato: "indefinido",
+          requisitos_obligatorios: ["Node.js"],
+          requisitos_deseables: ["Kubernetes"],
+          evidencias: {
+            ubicacion: "Remoto",
+            modalidad: null,
+            sueldo: null,
+            experiencia: null,
+            idiomas: null,
+            contrato: null,
+            requisitos: "Node.js",
+          },
+        });
+      }
+
+      // Resultado puntuado con el filtro duro indicado (pasar o descartar).
+      function puntuadaCon(decision: "pasar" | "descartar", overrides: Partial<Puntuada> = {}): Puntuada {
+        return {
+          ...(puntuada(70) as Puntuada),
+          datosExtraidos: datosRemotoEspana(),
+          filtroDuro: {
+            decision,
+            motivos:
+              decision === "pasar" ? [] : ["ubicacion: presencial o hibrido fuera de Europa"],
+          },
+          ...overrides,
+        };
+      }
+
+      it("una oferta que ya estaba guardada no se puntua ni se extrae", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1")]) },
+          repo: { guardarOferta: vi.fn(async () => ({ id: 101, creada: false })) },
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(puntuarLote).not.toHaveBeenCalled();
+        expect(repo.guardarExtraccion).not.toHaveBeenCalled();
+        expect(repo.guardarPuntuacion).not.toHaveBeenCalled();
+        expect(resumen).toMatchObject({ ofertasNuevas: 0, ofertasExtraidas: 0 });
+      });
+
+      it.each<[string, Partial<OfertaNormalizada>]>([
+        ["titulo con un descarte del perfil", { titulo: "Desarrollador frontend" }],
+        ["ubicacion presencial fuera de Europa", { ubicacion: "Austin, Texas" }],
+        ["ubicacion de Nueva York", { ubicacion: "New York, NY" }],
+        ["remoto limitado a Estados Unidos", { ubicacion: "Remoto, Estados Unidos" }],
+      ])("descarta antes de Claude si hay %s", async (_etiqueta, overrides) => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1", overrides)]) },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(repo.descartarPrevio).toHaveBeenCalledWith(101);
+        expect(puntuarLote).not.toHaveBeenCalled();
+        expect(repo.guardarExtraccion).not.toHaveBeenCalled();
+        expect(resumen).toMatchObject({
+          ofertasDescartadas: 1,
+          ofertasDescartadasPrevio: 1,
+          ofertasExtraidas: 0,
+        });
+      });
+
+      it.each<[string, Partial<OfertaNormalizada>]>([
+        ["ubicacion Getafe con sueldo bajo", { ubicacion: "Getafe", sueldo: "18000-22000 EUR/ano" }],
+        ["ubicacion vacia con sueldo bajo", { ubicacion: "", sueldo: "18000-22000 EUR/ano" }],
+        ["ubicacion Getafe y experiencia alta", { ubicacion: "Getafe", texto: "Minimo 10 anos de experiencia en backend" }],
+      ])("no descarta por sueldo ni experiencia antes de Claude: %s", async (_etiqueta, overrides) => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const oferta = ofertaPuntuable("1", overrides);
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [oferta]) },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repo.descartarPrevio).not.toHaveBeenCalled();
+        expect(puntuarLote).toHaveBeenCalledWith([oferta], PERFIL, expect.anything());
+      });
+
+      it("resultado puntuado con filtro pasar: guarda la extraccion antes que la puntuacion, con datos y metadatos", async () => {
+        const puntuarLote = loteSimulado(() => puntuadaCon("pasar"));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(repo.guardarExtraccion).toHaveBeenCalledWith(
+          101,
+          {
+            zonaUbicacion: "remoto_espana",
+            ubicacionNormalizada: "Remoto (Espana)",
+            modalidad: "remoto",
+            sueldoMin: 40000,
+            sueldoMax: 50000,
+            sueldoMoneda: "EUR",
+            sueldoPeriodo: "ano",
+            experienciaAnosMin: 3,
+            experienciaAnosMax: 5,
+            idiomasExigidos: [{ idioma: "en", nivel: "avanzado", obligatorio: true }],
+            contrato: "indefinido",
+            requisitosObligatorios: ["Node.js"],
+            requisitosDeseables: ["Kubernetes"],
+            evidenciasExtraccion: datosRemotoEspana().evidencias,
+          },
+          { modelo: "sonnet", version: VERSION_EXTRACCION, extraidaEn: INICIO },
+        );
+        const ordenExtraccion = vi.mocked(repo.guardarExtraccion).mock.invocationCallOrder[0] ?? 0;
+        const ordenPuntuacion = vi.mocked(repo.guardarPuntuacion).mock.invocationCallOrder[0] ?? 0;
+        expect(ordenExtraccion).toBeGreaterThan(0);
+        expect(ordenExtraccion).toBeLessThan(ordenPuntuacion);
+        expect(repo.guardarPuntuacion).toHaveBeenCalledWith(101, expect.anything());
+        expect(repo.descartarPostExtraccion).not.toHaveBeenCalled();
+        expect(resumen).toMatchObject({ ofertasExtraidas: 1, ofertasPuntuadas: 1 });
+      });
+
+      it("filtro duro post-extraccion en descartar: guarda la extraccion, no la puntuacion y descarta", async () => {
+        const puntuarLote = loteSimulado(() => puntuadaCon("descartar"));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(repo.guardarExtraccion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({ zonaUbicacion: "remoto_espana" }),
+          expect.objectContaining({ version: VERSION_EXTRACCION }),
+        );
+        expect(repo.guardarPuntuacion).not.toHaveBeenCalled();
+        expect(repo.descartarPostExtraccion).toHaveBeenCalledWith(101);
+        expect(resumen).toMatchObject({
+          ofertasExtraidas: 1,
+          ofertasDescartadas: 1,
+          ofertasDescartadasPrevio: 0,
+          ofertasPuntuadas: 0,
+        });
+      });
+
+      it("con avisosEvidencia registra un [WARNING] con el id y el aviso, y guarda la oferta igual", async () => {
+        const aviso = "evidencia de sueldo no aparece en la oferta";
+        const puntuarLote = loteSimulado(() => puntuadaCon("pasar", { avisosEvidencia: [aviso] }));
+        const { ejecutar, repo, log } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(log.warn).toHaveBeenCalledWith(
+          expect.stringMatching(/^\[WARNING\] Oferta 101 .*evidencia de sueldo/),
+        );
+        expect(repo.guardarPuntuacion).toHaveBeenCalledWith(101, expect.anything());
+        expect(resumen).toMatchObject({ ofertasPuntuadas: 1 });
+      });
+
+      it("si guardarExtraccion lanza, cuenta como sin puntuar, registra el error, no guarda puntuacion y suma un intento", async () => {
+        const puntuarLote = loteSimulado(() => puntuadaCon("pasar"));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101({
+            guardarExtraccion: vi.fn(async () => {
+              throw new Error("BD caida extraccion");
+            }),
+          }),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(repo.guardarPuntuacion).not.toHaveBeenCalled();
+        expect(repo.registrarFalloExtraccion).toHaveBeenCalledWith(101);
+        expect(resumen).toMatchObject({ ofertasSinPuntuar: 1, ofertasPuntuadas: 0 });
+        expect(resumen.errores).toEqual([
+          expect.objectContaining({
+            empresaId: 1,
+            mensaje: expect.stringContaining("no se pudo guardar la extraccion"),
+          }),
+        ]);
+      });
+
+      it("si guardarExtraccion lanza un error con texto de la oferta, ni los errores ni los logs lo contienen", async () => {
+        const puntuarLote = loteSimulado(() => puntuadaCon("pasar"));
+        const { ejecutar, log } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101({
+            guardarExtraccion: vi.fn(async () => {
+              throw new Error("Failed query: UPDATE ofertas SET x = $1 params: SECRETO-OFERTA");
+            }),
+          }),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(resumen.errores.length).toBeGreaterThan(0);
+        for (const error of resumen.errores) {
+          expect(error.mensaje).not.toContain("SECRETO-OFERTA");
+        }
+        for (const llamada of [...log.error.mock.calls, ...log.warn.mock.calls]) {
+          expect(String(llamada[0])).not.toContain("SECRETO-OFERTA");
+        }
+      });
+
+      it("si guardarPuntuacion lanza un error con texto de la oferta, ni los errores ni los logs lo contienen", async () => {
+        const puntuarLote = loteSimulado(() => puntuadaCon("pasar"));
+        const { ejecutar, log } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101({
+            guardarPuntuacion: vi.fn(async () => {
+              throw new Error("Failed query: INSERT INTO puntuaciones params: SECRETO-OFERTA");
+            }),
+          }),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(resumen.errores.length).toBeGreaterThan(0);
+        for (const error of resumen.errores) {
+          expect(error.mensaje).not.toContain("SECRETO-OFERTA");
+        }
+        for (const llamada of [...log.error.mock.calls, ...log.warn.mock.calls]) {
+          expect(String(llamada[0])).not.toContain("SECRETO-OFERTA");
+        }
+      });
+
+      it("el codigo de pg del error se conserva en el mensaje saneado", async () => {
+        const puntuarLote = loteSimulado(() => puntuadaCon("pasar"));
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101({
+            guardarExtraccion: vi.fn(async () => {
+              throw Object.assign(new Error("Failed query: params: SECRETO-OFERTA"), {
+                cause: { code: "23505" },
+              });
+            }),
+          }),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(resumen.errores[0]?.mensaje).toContain("23505");
+        expect(resumen.errores[0]?.mensaje).not.toContain("SECRETO-OFERTA");
+      });
+
+      it("si guardarPuntuacion lanza tras guardar la extraccion, suma un intento y registra el error", async () => {
+        const puntuarLote = loteSimulado(() => puntuadaCon("pasar"));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101({
+            guardarPuntuacion: vi.fn(async () => {
+              throw new Error("BD caida puntuacion");
+            }),
+          }),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(repo.guardarExtraccion).toHaveBeenCalledTimes(1);
+        expect(repo.registrarFalloExtraccion).toHaveBeenCalledWith(101);
+        expect(resumen).toMatchObject({ ofertasSinPuntuar: 1, ofertasPuntuadas: 0 });
+        expect(resumen.errores).toEqual([
+          expect.objectContaining({ mensaje: expect.stringContaining("no se pudo guardar la puntuacion") }),
+        ]);
+      });
+
+      it("un sin_puntuar tope_diario no registra fallo, no escribe extraccion y suma topeAlcanzado", async () => {
+        const puntuarLote = loteSimulado(() => sinPuntuar("tope_diario", "Tope diario alcanzado"));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(repo.registrarFalloExtraccion).not.toHaveBeenCalled();
+        expect(repo.guardarExtraccion).not.toHaveBeenCalled();
+        expect(resumen.claude).toEqual({ topeAlcanzado: 1, fallos: 0 });
+      });
+
+      it.each(["timeout", "fallo_ejecucion", "error_api", "salida_invalida"] as const)(
+        "un sin_puntuar %s registra fallo de extraccion una vez por oferta y suma claude.fallos",
+        async (razon) => {
+          const puntuarLote = loteSimulado(() => sinPuntuar(razon, "detalle"));
+          const { ejecutar, repo } = montar({
+            empresas: [empresa(1)],
+            conectores: {
+              greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1"), ofertaPuntuable("2")]),
+            },
+            puntuacion: dependencias(puntuarLote),
+          });
+
+          const resumen = await ejecutar();
+
+          expect(repo.registrarFalloExtraccion).toHaveBeenCalledTimes(2);
+          expect(repo.registrarFalloExtraccion).toHaveBeenNthCalledWith(1, 1);
+          expect(repo.registrarFalloExtraccion).toHaveBeenNthCalledWith(2, 2);
+          expect(repo.guardarExtraccion).not.toHaveBeenCalled();
+          expect(resumen.claude.fallos).toBe(2);
+        },
+      );
+
+      it("con intentos 3 y estado fallida suma ofertasFallidas y avisa con [WARNING] que menciona fallida", async () => {
+        const puntuarLote = loteSimulado(() => sinPuntuar("error_api", "HTTP 500"));
+        const { ejecutar, log } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101({
+            registrarFalloExtraccion: vi.fn(async () => ({ intentos: 3, estado: "fallida" as const })),
+          }),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(resumen.ofertasFallidas).toBe(1);
+        expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/^\[WARNING\] Oferta 101 .*fallida/));
+      });
+
+      it("con estado pendiente tras el fallo no suma ofertasFallidas ni avisa de fallida", async () => {
+        const puntuarLote = loteSimulado(() => sinPuntuar("error_api", "HTTP 500"));
+        const { ejecutar, log } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(resumen.ofertasFallidas).toBe(0);
+        expect(log.warn).not.toHaveBeenCalledWith(expect.stringContaining("fallida"));
+      });
+
+      it("una pendiente de una pasada anterior va detras de las nuevas y recibe la extraccion guardada", async () => {
+        const puntuarLote = loteSimulado(() => puntuadaCon("pasar"));
+        const deps = dependencias(puntuarLote);
+        const repo: Partial<RepositorioPasada> = {
+          listarPendientesPuntuar: vi.fn(async () => [pendiente(500, "P1")]),
+        };
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1")]) },
+          repo,
+          puntuacion: deps,
+        });
+
+        await ejecutar();
+
+        expect(puntuarLote).toHaveBeenCalledWith(
+          [ofertaPuntuable("1"), ofertaPuntuable("P1")],
+          PERFIL,
+          deps.opciones,
+        );
+        expect(repoMontado.guardarExtraccion).toHaveBeenCalledWith(
+          500,
+          expect.objectContaining({ zonaUbicacion: "remoto_espana" }),
+          expect.objectContaining({ version: VERSION_EXTRACCION }),
+        );
+      });
+
+      it("sin dependencias de puntuacion no extrae ni descarta en el prefiltro y las nuevas cuentan como sin puntuar", async () => {
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: {
+            greenhouse: vi.fn<Conector>(async () => [
+              ofertaPuntuable("1", { titulo: "Desarrollador frontend" }),
+              ofertaPuntuable("2"),
+            ]),
+          },
+        });
+
+        const resumen = await ejecutar();
+
+        expect(repo.guardarExtraccion).not.toHaveBeenCalled();
+        expect(repo.descartarPrevio).not.toHaveBeenCalled();
+        expect(resumen).toMatchObject({
+          ofertasSinPuntuar: 2,
+          ofertasExtraidas: 0,
+          ofertasDescartadasPrevio: 0,
+          ofertasFallidas: 0,
+        });
       });
     });
   });
