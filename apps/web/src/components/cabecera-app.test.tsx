@@ -62,3 +62,25 @@ describe("CabeceraApp", () => {
     expect(logo).not.toContain("font-family");
   });
 });
+
+describe("CabeceraApp con el enlace al asistente", () => {
+  it("pinta el enlace Asistente hacia /asistente cuando se activa mostrarAsistente", () => {
+    const html = renderToStaticMarkup(<CabeceraApp mostrarAsistente />);
+
+    expect(html).toMatch(/<a[^>]*href="\/asistente"[^>]*>\s*Asistente\s*<\/a>/);
+  });
+
+  it("marca el enlace /asistente con aria-current cuando es la ruta activa", () => {
+    const html = renderToStaticMarkup(<CabeceraApp mostrarAsistente rutaActiva="/asistente" />);
+
+    expect(html).toMatch(/href="\/asistente"[^>]*aria-current="page"/);
+    expect(html).not.toMatch(/href="\/ofertas"[^>]*aria-current="page"/);
+  });
+
+  it("no pinta el enlace /asistente por defecto", () => {
+    const html = renderToStaticMarkup(<CabeceraApp />);
+
+    expect(html).not.toContain('href="/asistente"');
+    expect(html).not.toContain(">Asistente<");
+  });
+});
