@@ -2,12 +2,13 @@ import type { ReactNode } from "react";
 import { asistenteActivo } from "../lib/asistente/config";
 import styles from "./cabecera-app.module.css";
 
-export type RutaApp = "/ofertas" | "/empresas" | "/ejecuciones" | "/asistente";
+export type RutaApp = "/ofertas" | "/empresas" | "/ejecuciones" | "/novedades" | "/asistente";
 
 const ENLACES_BASE: readonly { href: RutaApp; etiqueta: string }[] = [
   { href: "/ofertas", etiqueta: "Ofertas" },
   { href: "/empresas", etiqueta: "Empresas" },
   { href: "/ejecuciones", etiqueta: "Ejecuciones" },
+  { href: "/novedades", etiqueta: "Novedades" },
 ];
 
 const ENLACE_ASISTENTE: { href: RutaApp; etiqueta: string } = {

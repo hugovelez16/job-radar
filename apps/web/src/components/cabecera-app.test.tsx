@@ -84,3 +84,18 @@ describe("CabeceraApp con el enlace al asistente", () => {
     expect(html).not.toContain(">Asistente<");
   });
 });
+
+describe("CabeceraApp con el enlace a novedades", () => {
+  it("incluye en la navegacion el enlace Novedades hacia /novedades", () => {
+    const html = renderToStaticMarkup(<CabeceraApp />);
+
+    expect(html).toMatch(/<a[^>]*href="\/novedades"[^>]*>\s*Novedades\s*<\/a>/);
+  });
+
+  it("marca el enlace /novedades con aria-current cuando es la ruta activa", () => {
+    const html = renderToStaticMarkup(<CabeceraApp rutaActiva="/novedades" />);
+
+    expect(html).toMatch(/href="\/novedades"[^>]*aria-current="page"/);
+    expect(html).not.toMatch(/href="\/ofertas"[^>]*aria-current="page"/);
+  });
+});
