@@ -195,7 +195,7 @@ describe("leerConfigClaude", () => {
     expect(leerConfigClaude({})).toEqual({
       ejecutable: "claude",
       modelo: "sonnet",
-      maxLlamadasDia: 30,
+      maxLlamadasDia: 60,
       timeoutMs: 120000,
       maxTurnos: 3,
     });
