@@ -62,6 +62,23 @@
   min-width: 9rem;
 }
 
+.campoZona,
+.campoOrden {
+  flex: 0 1 12rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 10rem;
+}
+
+.campoSueldo {
+  flex: 0 1 11rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 9rem;
+}
+
 .etiqueta {
   font-size: 0.8125rem;
   font-weight: 500;
@@ -269,6 +286,14 @@
   white-space: nowrap;
 }
 
+/* La zona va en su propia linea bajo la ubicacion, siempre como texto. */
+.zona {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
 .puntuacion {
   display: inline-flex;
   align-items: center;
@@ -441,6 +466,9 @@
 
   .campoBusqueda,
   .campoModalidad,
+  .campoZona,
+  .campoSueldo,
+  .campoOrden,
   .campoEstado {
     flex: 1 1 auto;
     min-width: 0;

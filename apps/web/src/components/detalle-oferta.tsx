@@ -1,7 +1,10 @@
 import {
+  type ClaveEvidencia,
   type DesglosePuntuacion,
   type DetalleOferta as DatosDetalleOferta,
   type EstadoDetalleOferta as EstadoOferta,
+  type FichaExtraccion,
+  type ModalidadOferta,
 } from "@job-radar/db";
 import { estructurarDescripcion } from "../lib/ofertas/descripcion";
 import {
@@ -10,7 +13,13 @@ import {
   MAX_NOTA,
   separarNotas,
 } from "../lib/ofertas/formulario";
-import { clasificarPuntuacion, etiquetaEstado, etiquetaModalidad } from "../lib/ofertas/listado";
+import {
+  clasificarPuntuacion,
+  etiquetaEstado,
+  etiquetaModalidad,
+  etiquetaZona,
+  formatearSueldoEstructurado,
+} from "../lib/ofertas/listado";
 import styles from "./detalle-oferta.module.css";
 
 const ESTADOS_RAPIDOS = ["interesa", "aplicada", "descartada"] as const;
@@ -115,6 +124,176 @@ function DescripcionEstructurada({ texto }: { texto: string }) {
   );
 }
 
+const SIN_INDICAR = "Sin indicar";
+
+const ETIQUETAS_CONTRATO = new Map<string, string>([
+  ["indefinido", "Indefinido"],
+  ["temporal_con_opcion_a_indefinido", "Temporal con opcion a indefinido"],
+  ["temporal", "Temporal"],
+  ["freelance", "Freelance"],
+]);
+
+const ETIQUETAS_IDIOMA = new Map<string, string>([
+  ["en", "Ingles"],
+  ["es", "Espanol"],
+  ["fr", "Frances"],
+  ["de", "Aleman"],
+  ["it", "Italiano"],
+  ["pt", "Portugues"],
+]);
+
+function etiquetaIdioma(codigo: string): string {
+  return ETIQUETAS_IDIOMA.get(codigo) ?? codigo.toUpperCase();
+}
+
+function textoIdioma(idioma: FichaExtraccion["idiomas"][number]): string {
+  const detalle = [idioma.nivel, idioma.obligatorio ? "obligatorio" : "deseable"]
+    .filter((parte): parte is string => parte !== null)
+    .join(", ");
+  return `${etiquetaIdioma(idioma.idioma)} (${detalle})`;
+}
+
+function textoExperiencia(min: number | null, max: number | null): string {
+  if (min !== null && max !== null) {
+    return min === max ? `${min} anos` : `${min}-${max} anos`;
+  }
+  if (min !== null) {
+    return `${min}+ anos`;
+  }
+  if (max !== null) {
+    return `hasta ${max} anos`;
+  }
+  return SIN_INDICAR;
+}
+
+function Cita({ ficha, clave }: { ficha: FichaExtraccion; clave: ClaveEvidencia }) {
+  const texto = ficha.evidencias[clave];
+  if (!texto) {
+    return null;
+  }
+  return (
+    <blockquote className={styles.cita} data-evidencia={clave}>
+      {texto}
+    </blockquote>
+  );
+}
+
+function ListaRequisitos({
+  ficha,
+  items,
+}: {
+  ficha: FichaExtraccion;
+  items: string[];
+}) {
+  return (
+    <>
+      {items.length > 0 ? (
+        <ul className={styles.listaFicha}>
+          {items.map((item, indice) => (
+            <li key={`requisito-${indice}`}>{item}</li>
+          ))}
+        </ul>
+      ) : (
+        SIN_INDICAR
+      )}
+      <Cita ficha={ficha} clave="requisitos" />
+    </>
+  );
+}
+
+function SeccionFicha({ ficha }: { ficha: FichaExtraccion }) {
+  const zona = etiquetaZona(ficha.zonaUbicacion);
+  const modalidad = ficha.modalidad
+    ? (etiquetaModalidad(ficha.modalidad as ModalidadOferta) ?? null)
+    : null;
+  const sueldo = formatearSueldoEstructurado(ficha);
+  const contrato = ficha.contrato
+    ? (ETIQUETAS_CONTRATO.get(ficha.contrato) ?? ficha.contrato)
+    : null;
+  const fechaExtraccion = ficha.extraidaEn ? ficha.extraidaEn.toISOString().slice(0, 10) : null;
+
+  return (
+    <section className={styles.tarjeta} aria-labelledby="ficha-titulo">
+      <h2 id="ficha-titulo" className={styles.subtitulo}>
+        Ficha estructurada
+      </h2>
+      <dl className={styles.fichaLista}>
+        <div className={styles.dato}>
+          <dt>Zona</dt>
+          <dd>
+            {zona ?? SIN_INDICAR}
+            <Cita ficha={ficha} clave="ubicacion" />
+          </dd>
+        </div>
+        {ficha.ubicacionNormalizada ? (
+          <div className={styles.dato}>
+            <dt>Ubicacion normalizada</dt>
+            <dd>{ficha.ubicacionNormalizada}</dd>
+          </div>
+        ) : null}
+        <div className={styles.dato}>
+          <dt>Modalidad</dt>
+          <dd>
+            {modalidad ?? SIN_INDICAR}
+            <Cita ficha={ficha} clave="modalidad" />
+          </dd>
+        </div>
+        <div className={styles.dato}>
+          <dt>Sueldo</dt>
+          <dd>
+            {sueldo ?? SIN_INDICAR}
+            <Cita ficha={ficha} clave="sueldo" />
+          </dd>
+        </div>
+        <div className={styles.dato}>
+          <dt>Experiencia</dt>
+          <dd>
+            {textoExperiencia(ficha.experienciaAnosMin, ficha.experienciaAnosMax)}
+            <Cita ficha={ficha} clave="experiencia" />
+          </dd>
+        </div>
+        <div className={styles.dato}>
+          <dt>Contrato</dt>
+          <dd>
+            {contrato ?? SIN_INDICAR}
+            <Cita ficha={ficha} clave="contrato" />
+          </dd>
+        </div>
+        <div className={styles.dato}>
+          <dt>Idiomas</dt>
+          <dd>
+            {ficha.idiomas.length > 0 ? (
+              <ul className={styles.listaFicha}>
+                {ficha.idiomas.map((idioma, indice) => (
+                  <li key={`idioma-${indice}`}>{textoIdioma(idioma)}</li>
+                ))}
+              </ul>
+            ) : (
+              SIN_INDICAR
+            )}
+            <Cita ficha={ficha} clave="idiomas" />
+          </dd>
+        </div>
+        <div className={styles.dato}>
+          <dt>Requisitos obligatorios</dt>
+          <dd>
+            <ListaRequisitos ficha={ficha} items={ficha.requisitosObligatorios} />
+          </dd>
+        </div>
+        <div className={styles.dato}>
+          <dt>Requisitos deseables</dt>
+          <dd>
+            <ListaRequisitos ficha={ficha} items={ficha.requisitosDeseables} />
+          </dd>
+        </div>
+      </dl>
+      {ficha.modelo && fechaExtraccion ? (
+        <p className={styles.pieFicha}>{`Extraido con ${ficha.modelo} el ${fechaExtraccion}`}</p>
+      ) : null}
+    </section>
+  );
+}
+
 function SeccionDesglose({ desglose }: { desglose: DesglosePuntuacion }) {
   return (
     <section className={styles.tarjeta} aria-labelledby="desglose-titulo">
@@ -205,6 +384,17 @@ export function DetalleOferta({ oferta, error }: Props) {
           </p>
         ) : null}
 
+        {oferta.ficha === null && oferta.estadoExtraccion === "pendiente" ? (
+          <p className={styles.avisoExtraccion} role="status">
+            Extraccion estructurada pendiente: se muestran los datos originales de la oferta.
+          </p>
+        ) : null}
+        {oferta.ficha === null && oferta.estadoExtraccion === "fallida" ? (
+          <p className={styles.avisoExtraccion} role="status">
+            La extraccion estructurada ha fallado: se muestran los datos originales de la oferta.
+          </p>
+        ) : null}
+
         <dl className={styles.metadatos}>
           <div className={styles.dato}>
             <dt>Ubicacion</dt>
@@ -276,6 +466,8 @@ export function DetalleOferta({ oferta, error }: Props) {
               <p className={styles.resumen}>{oferta.resumen}</p>
             </section>
           ) : null}
+
+          {oferta.ficha !== null ? <SeccionFicha ficha={oferta.ficha} /> : null}
 
           <section className={styles.tarjeta} aria-labelledby="descripcion-titulo">
             <h2 id="descripcion-titulo" className={styles.subtitulo}>

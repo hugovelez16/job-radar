@@ -26,6 +26,9 @@ interface Props {
     estado?: string | string[];
     q?: string | string[];
     modalidad?: string | string[];
+    zona?: string | string[];
+    sueldo?: string | string[];
+    orden?: string | string[];
     pagina?: string | string[];
   }>;
 }
@@ -47,6 +50,8 @@ export default async function OfertasPage({ searchParams }: Props) {
       ? await contarOfertasOcultas(db, {
           busqueda: filtros.q || undefined,
           modalidad: filtros.modalidad,
+          zona: filtros.zona,
+          sueldoMinimo: filtros.sueldoMinimo,
         })
       : 0;
   const totalPaginas = Math.max(1, Math.ceil(total / LIMITE_OFERTAS_POR_DEFECTO));
@@ -69,6 +74,9 @@ export default async function OfertasPage({ searchParams }: Props) {
       estado={filtros.estado}
       q={filtros.q}
       modalidad={filtros.modalidad}
+      zona={filtros.zona}
+      sueldoMinimo={filtros.sueldoMinimo}
+      orden={filtros.orden}
       ofertasOcultas={ofertasOcultas}
     />
   );

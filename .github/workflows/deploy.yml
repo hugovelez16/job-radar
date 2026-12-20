@@ -31,6 +31,7 @@ jobs:
       web: ${{ steps.deteccion.outputs.web }}
       worker: ${{ steps.deteccion.outputs.worker }}
       etiqueta: ${{ steps.deteccion.outputs.etiqueta }}
+      fecha: ${{ steps.deteccion.outputs.fecha }}
       webhook: ${{ steps.deteccion.outputs.webhook }}
     steps:
       - name: Checkout del repositorio
@@ -75,6 +76,7 @@ jobs:
           if [ "$BUILD_WORKER" = "true" ] && [ -f apps/worker/Dockerfile ]; then echo "worker=true" >> "$GITHUB_OUTPUT"; else echo "worker=false" >> "$GITHUB_OUTPUT"; fi
           echo "webhook=${WEBHOOK:-false}" >> "$GITHUB_OUTPUT"
           echo "etiqueta=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "fecha=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
   build-web:
     name: Compilar y Publicar Web
@@ -103,6 +105,9 @@ jobs:
           context: .
           file: ./apps/web/Dockerfile
           push: true
+          build-args: |
+            BUILD_SHA=${{ github.sha }}
+            BUILD_FECHA=${{ needs.detectar.outputs.fecha }}
           tags: |
             ${{ env.IMAGE_BASE }}/web:latest
             ${{ env.IMAGE_BASE }}/web:${{ needs.detectar.outputs.etiqueta }}

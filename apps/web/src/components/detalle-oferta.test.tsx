@@ -2,6 +2,7 @@
 import type {
   DesglosePuntuacion,
   DetalleOferta as DatosDetalleOferta,
+  FichaExtraccion,
 } from "@job-radar/db";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -47,6 +48,39 @@ function ofertaDePrueba(
     desglose: null,
     modalidad: "desconocida",
     resumen: null,
+    estadoExtraccion: null,
+    ficha: null,
+    ...sobrescribe,
+  };
+}
+
+// Ficha completa de ejemplo; los tests sobrescriben solo los campos que necesitan.
+function fichaDePrueba(sobrescribe: Partial<FichaExtraccion> = {}): FichaExtraccion {
+  return {
+    extraidaEn: new Date("2026-02-11T10:00:00Z"),
+    modelo: "modelo-prueba",
+    zonaUbicacion: "granada",
+    ubicacionNormalizada: "Granada, Andalucia, Espana",
+    modalidad: "hibrido",
+    sueldoMin: 40000,
+    sueldoMax: 50000,
+    sueldoMoneda: "EUR",
+    sueldoPeriodo: "ano",
+    experienciaAnosMin: 2,
+    experienciaAnosMax: 4,
+    contrato: "indefinido",
+    idiomas: [{ idioma: "en", nivel: "avanzado", obligatorio: true }],
+    requisitosObligatorios: ["Node.js"],
+    requisitosDeseables: ["Kubernetes"],
+    evidencias: {
+      ubicacion: "Oficinas en Granada",
+      modalidad: "hibrido dos dias por semana",
+      sueldo: "40.000-50.000 EUR brutos",
+      experiencia: "entre 2 y 4 anos",
+      idiomas: "ingles avanzado",
+      contrato: "contrato indefinido",
+      requisitos: "Node.js imprescindible",
+    },
     ...sobrescribe,
   };
 }
@@ -441,5 +475,319 @@ describe("DetalleOferta - maquetacion en columnas", () => {
     expect(columna).not.toBeNull();
     expect(columna?.children[0]?.getAttribute("aria-labelledby")).toBe("descripcion-titulo");
     expect(contenedor.querySelector("#resumen-titulo")).toBeNull();
+  });
+});
+
+// Localiza la seccion cuyo encabezado (referenciado por aria-labelledby) es "Ficha estructurada".
+function seccionFicha(contenedor: HTMLElement): HTMLElement | null {
+  const secciones = Array.from(contenedor.querySelectorAll("section"));
+  return (
+    secciones.find((seccion) => {
+      const id = seccion.getAttribute("aria-labelledby");
+      return (
+        id !== null &&
+        contenedor.querySelector(`[id="${id}"]`)?.textContent === "Ficha estructurada"
+      );
+    }) ?? null
+  );
+}
+
+function seccionDeFicha(ficha: FichaExtraccion): HTMLElement {
+  const seccion = seccionFicha(montarDom(ofertaDePrueba({ ficha, estadoExtraccion: "extraida" })));
+  if (seccion === null) {
+    throw new Error("No se pinta la seccion Ficha estructurada");
+  }
+  return seccion;
+}
+
+// Texto de un elemento sin las citas (blockquote) que cuelgan de el.
+function textoPropio(elemento: Element): string {
+  const clon = elemento.cloneNode(true) as Element;
+  clon.querySelectorAll("blockquote").forEach((cita) => cita.remove());
+  return (clon.textContent ?? "").trim();
+}
+
+function etiquetasDt(seccion: HTMLElement): string[] {
+  return Array.from(seccion.querySelectorAll("dt")).map((dt) => dt.textContent ?? "");
+}
+
+// Valor (dd) de la fila con esa etiqueta; devuelve un marcador si la fila no existe.
+function valorFichaTexto(seccion: HTMLElement, etiqueta: string): string {
+  const dt = Array.from(seccion.querySelectorAll("dt")).find(
+    (elemento) => elemento.textContent === etiqueta,
+  );
+  const dd = dt?.nextElementSibling;
+  return dd ? textoPropio(dd) : `<fila "${etiqueta}" ausente>`;
+}
+
+function itemsFicha(seccion: HTMLElement, etiqueta: string): string[] {
+  const dt = Array.from(seccion.querySelectorAll("dt")).find(
+    (elemento) => elemento.textContent === etiqueta,
+  );
+  const dd = dt?.nextElementSibling;
+  return Array.from(dd?.querySelectorAll("li") ?? []).map((li) => li.textContent ?? "");
+}
+
+describe("DetalleOferta - ficha estructurada", () => {
+  it("con ficha muestra la seccion 'Ficha estructurada' enlazada con aria-labelledby", () => {
+    const seccion = seccionFicha(
+      montarDom(ofertaDePrueba({ ficha: fichaDePrueba(), estadoExtraccion: "extraida" })),
+    );
+
+    expect(seccion).not.toBeNull();
+    expect(seccion?.getAttribute("aria-labelledby")).toBeTruthy();
+    expect(seccion?.tagName).toBe("SECTION");
+  });
+
+  it("con ficha null no muestra la seccion Ficha estructurada", () => {
+    const html = render({ oferta: ofertaDePrueba({ ficha: null, estadoExtraccion: "extraida" }) });
+
+    expect(html).not.toContain("Ficha estructurada");
+  });
+
+  it("muestra Zona con la etiqueta de la zona y la ubicacion normalizada en una fila propia", () => {
+    const seccion = seccionDeFicha(fichaDePrueba());
+
+    expect(valorFichaTexto(seccion, "Zona")).toBe("Granada");
+    expect(valorFichaTexto(seccion, "Ubicacion normalizada")).toBe(
+      "Granada, Andalucia, Espana",
+    );
+  });
+
+  it("con zona remota muestra su etiqueta y sin ubicacion normalizada no pinta esa fila", () => {
+    const seccion = seccionDeFicha(
+      fichaDePrueba({ zonaUbicacion: "remoto_espana", ubicacionNormalizada: null }),
+    );
+
+    expect(valorFichaTexto(seccion, "Zona")).toBe("Remoto desde Espana");
+    expect(etiquetasDt(seccion)).not.toContain("Ubicacion normalizada");
+  });
+
+  it("muestra modalidad, sueldo y contrato con etiquetas legibles", () => {
+    const seccion = seccionDeFicha(fichaDePrueba());
+
+    expect(valorFichaTexto(seccion, "Modalidad")).toBe("Hibrido");
+    expect(valorFichaTexto(seccion, "Sueldo")).toBe("40.000-50.000 EUR/ano");
+    expect(valorFichaTexto(seccion, "Contrato")).toBe("Indefinido");
+  });
+
+  it.each([
+    ["indefinido", "Indefinido"],
+    ["temporal_con_opcion_a_indefinido", "Temporal con opcion a indefinido"],
+    ["temporal", "Temporal"],
+    ["freelance", "Freelance"],
+  ])("el contrato '%s' se muestra como '%s'", (contrato, etiqueta) => {
+    const seccion = seccionDeFicha(fichaDePrueba({ contrato }));
+
+    expect(valorFichaTexto(seccion, "Contrato")).toBe(etiqueta);
+  });
+
+  it.each([
+    [2, 4, "2-4 anos"],
+    [3, 3, "3 anos"],
+    [2, null, "2+ anos"],
+    [null, 4, "hasta 4 anos"],
+    [null, null, "Sin indicar"],
+  ])("experiencia min=%s max=%s se muestra como '%s'", (experienciaAnosMin, experienciaAnosMax, esperado) => {
+    const seccion = seccionDeFicha(fichaDePrueba({ experienciaAnosMin, experienciaAnosMax }));
+
+    expect(valorFichaTexto(seccion, "Experiencia")).toBe(esperado);
+  });
+
+  it.each([
+    [[{ idioma: "en", nivel: "avanzado", obligatorio: true }], "Ingles (avanzado, obligatorio)"],
+    [[{ idioma: "en", nivel: null, obligatorio: false }], "Ingles (deseable)"],
+    [[{ idioma: "en", nivel: null, obligatorio: true }], "Ingles (obligatorio)"],
+    [[{ idioma: "ca", nivel: null, obligatorio: true }], "CA (obligatorio)"],
+    [[{ idioma: "es", nivel: null, obligatorio: false }], "Espanol (deseable)"],
+    [[{ idioma: "fr", nivel: null, obligatorio: false }], "Frances (deseable)"],
+    [[{ idioma: "de", nivel: null, obligatorio: false }], "Aleman (deseable)"],
+    [[{ idioma: "it", nivel: null, obligatorio: false }], "Italiano (deseable)"],
+    [[{ idioma: "pt", nivel: null, obligatorio: false }], "Portugues (deseable)"],
+  ])("el idioma %j se muestra como '%s'", (idiomas, esperado) => {
+    const seccion = seccionDeFicha(fichaDePrueba({ idiomas }));
+
+    expect(valorFichaTexto(seccion, "Idiomas")).toContain(esperado);
+  });
+
+  it("lista varios idiomas con su nivel y obligatoriedad", () => {
+    const seccion = seccionDeFicha(
+      fichaDePrueba({
+        idiomas: [
+          { idioma: "en", nivel: "avanzado", obligatorio: true },
+          { idioma: "fr", nivel: null, obligatorio: false },
+        ],
+      }),
+    );
+
+    const texto = valorFichaTexto(seccion, "Idiomas");
+    expect(texto).toContain("Ingles (avanzado, obligatorio)");
+    expect(texto).toContain("Frances (deseable)");
+  });
+
+  it("pinta los requisitos obligatorios y deseables como listas", () => {
+    const seccion = seccionDeFicha(
+      fichaDePrueba({
+        requisitosObligatorios: ["Node.js", "PostgreSQL"],
+        requisitosDeseables: ["Kubernetes"],
+      }),
+    );
+
+    expect(itemsFicha(seccion, "Requisitos obligatorios")).toEqual(["Node.js", "PostgreSQL"]);
+    expect(itemsFicha(seccion, "Requisitos deseables")).toEqual(["Kubernetes"]);
+  });
+
+  it("cada campo vacio o null muestra 'Sin indicar'", () => {
+    const seccion = seccionDeFicha(
+      fichaDePrueba({
+        zonaUbicacion: null,
+        ubicacionNormalizada: null,
+        modalidad: null,
+        sueldoMin: null,
+        sueldoMax: null,
+        sueldoMoneda: null,
+        sueldoPeriodo: null,
+        experienciaAnosMin: null,
+        experienciaAnosMax: null,
+        contrato: null,
+        idiomas: [],
+        requisitosObligatorios: [],
+        requisitosDeseables: [],
+        evidencias: {},
+      }),
+    );
+
+    for (const etiqueta of [
+      "Zona",
+      "Modalidad",
+      "Sueldo",
+      "Experiencia",
+      "Contrato",
+      "Idiomas",
+      "Requisitos obligatorios",
+      "Requisitos deseables",
+    ]) {
+      expect(valorFichaTexto(seccion, etiqueta), etiqueta).toBe("Sin indicar");
+    }
+    expect(itemsFicha(seccion, "Requisitos obligatorios")).toEqual([]);
+  });
+
+  it.each([
+    ["ubicacion", "Oficinas en Granada"],
+    ["modalidad", "hibrido dos dias por semana"],
+    ["sueldo", "40.000-50.000 EUR brutos"],
+    ["experiencia", "entre 2 y 4 anos"],
+    ["idiomas", "ingles avanzado"],
+    ["contrato", "contrato indefinido"],
+    ["requisitos", "Node.js imprescindible"],
+  ])("muestra la cita de la clave '%s' como blockquote con su texto", (clave, cita) => {
+    const seccion = seccionDeFicha(fichaDePrueba());
+
+    const citas = Array.from(seccion.querySelectorAll(`blockquote[data-evidencia="${clave}"]`));
+    expect(citas.length).toBeGreaterThanOrEqual(1);
+    expect(citas[0]?.textContent).toBe(cita);
+  });
+
+  it("la cita de requisitos aparece en las dos listas de requisitos", () => {
+    const seccion = seccionDeFicha(fichaDePrueba());
+
+    expect(
+      seccion.querySelectorAll('blockquote[data-evidencia="requisitos"]').length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("sin evidencias no pinta ningun blockquote y con una sola evidencia pinta solo esa", () => {
+    expect(seccionDeFicha(fichaDePrueba({ evidencias: {} })).querySelectorAll("blockquote")).toHaveLength(0);
+
+    const soloSueldo = seccionDeFicha(fichaDePrueba({ evidencias: { sueldo: "40.000 EUR" } }));
+    const citas = Array.from(soloSueldo.querySelectorAll("blockquote"));
+    expect(citas).toHaveLength(1);
+    expect(citas[0]?.getAttribute("data-evidencia")).toBe("sueldo");
+  });
+
+  it("escapa la cita: una etiqueta script se ve como texto y no crea elemento", () => {
+    const ficha = fichaDePrueba({
+      evidencias: { requisitos: "<script>alert(1)</script>" },
+    });
+
+    const html = render({ oferta: ofertaDePrueba({ ficha, estadoExtraccion: "extraida" }) });
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script");
+
+    const seccion = seccionDeFicha(ficha);
+    expect(seccion.querySelector("script")).toBeNull();
+    const cita = seccion.querySelector('blockquote[data-evidencia="requisitos"]');
+    expect(cita?.textContent).toBe("<script>alert(1)</script>");
+  });
+
+  it("el pie muestra el modelo y la fecha de extraccion cuando hay ambos", () => {
+    const seccion = seccionDeFicha(
+      fichaDePrueba({
+        modelo: "modelo-prueba",
+        extraidaEn: new Date("2026-02-11T10:00:00Z"),
+      }),
+    );
+
+    expect(seccion.textContent).toContain("Extraido con modelo-prueba el 2026-02-11");
+  });
+
+  it("el pie no se muestra si falta el modelo o la fecha", () => {
+    const sinModelo = seccionDeFicha(fichaDePrueba({ modelo: null }));
+    expect(sinModelo.textContent).not.toContain("Extraido con");
+
+    const sinFecha = seccionDeFicha(fichaDePrueba({ extraidaEn: null }));
+    expect(sinFecha.textContent).not.toContain("Extraido con");
+  });
+
+  it("los datos crudos de cabecera siguen mostrandose junto a la ficha", () => {
+    const html = render({
+      oferta: ofertaDePrueba({
+        ubicacion: "Madrid",
+        sueldo: "45.000 EUR",
+        ficha: fichaDePrueba(),
+        estadoExtraccion: "extraida",
+      }),
+    });
+
+    expect(html).toContain("Madrid");
+    expect(html).toContain("45.000 EUR");
+    expect(html).toContain("Ficha estructurada");
+  });
+
+  it("con extraccion pendiente y sin ficha muestra el aviso de pendiente en role=status y no la seccion", () => {
+    const html = render({ oferta: ofertaDePrueba({ ficha: null, estadoExtraccion: "pendiente" }) });
+
+    expect(html).toMatch(
+      /<p\b[^>]*role="status"[^>]*>Extraccion estructurada pendiente: se muestran los datos originales de la oferta\.<\/p>/,
+    );
+    expect(html).not.toContain("Ficha estructurada");
+  });
+
+  it("con extraccion fallida y sin ficha muestra el aviso de fallo en role=status y no la seccion", () => {
+    const html = render({ oferta: ofertaDePrueba({ ficha: null, estadoExtraccion: "fallida" }) });
+
+    expect(html).toMatch(
+      /<p\b[^>]*role="status"[^>]*>La extraccion estructurada ha fallado: se muestran los datos originales de la oferta\.<\/p>/,
+    );
+    expect(html).not.toContain("Ficha estructurada");
+  });
+
+  it("con estado de extraccion null o descartada_previo no muestra ningun aviso de extraccion", () => {
+    const estados: Array<DatosDetalleOferta["estadoExtraccion"]> = [null, "descartada_previo"];
+    for (const estadoExtraccion of estados) {
+      const html = render({ oferta: ofertaDePrueba({ ficha: null, estadoExtraccion }) });
+
+      expect(html, `estado ${estadoExtraccion}`).not.toContain("Extraccion estructurada pendiente");
+      expect(html, `estado ${estadoExtraccion}`).not.toContain("ha fallado");
+      expect(html, `estado ${estadoExtraccion}`).not.toContain("Ficha estructurada");
+    }
+  });
+
+  it("con ficha presente no muestra el aviso de pendiente", () => {
+    const html = render({
+      oferta: ofertaDePrueba({ ficha: fichaDePrueba(), estadoExtraccion: "extraida" }),
+    });
+
+    expect(html).not.toContain("Extraccion estructurada pendiente");
   });
 });
