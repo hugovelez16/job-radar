@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import type {
   DesglosePuntuacion,
   DetalleOferta as DatosDetalleOferta,
@@ -360,5 +361,77 @@ describe("DetalleOferta - desglose de la puntuacion", () => {
     });
 
     expect(html).not.toContain("Desglose de la puntuacion");
+  });
+});
+
+// Monta el HTML estatico en un contenedor del DOM de jsdom para comprobar la estructura real.
+function montarDom(oferta: DatosDetalleOferta): HTMLDivElement {
+  const contenedor = document.createElement("div");
+  contenedor.innerHTML = renderToStaticMarkup(<DetalleOferta oferta={oferta} />);
+  return contenedor;
+}
+
+describe("DetalleOferta - maquetacion en columnas", () => {
+  it("las tres tarjetas principales son hijos directos de columna-principal, en orden, y el aside no", () => {
+    const contenedor = montarDom(
+      ofertaDePrueba({ resumen: "Resumen de prueba.", desglose: DESGLOSE_PRUEBA }),
+    );
+
+    const columna = contenedor.querySelector('[data-testid="columna-principal"]');
+    expect(columna).not.toBeNull();
+    const hijos = Array.from(columna?.children ?? []);
+    expect(hijos.map((hijo) => hijo.getAttribute("aria-labelledby"))).toEqual([
+      "resumen-titulo",
+      "descripcion-titulo",
+      "desglose-titulo",
+    ]);
+    expect(hijos.every((hijo) => hijo.tagName === "SECTION")).toBe(true);
+
+    const aside = contenedor.querySelector('aside[aria-labelledby="seguimiento-titulo"]');
+    expect(aside).not.toBeNull();
+    expect(columna?.contains(aside)).toBe(false);
+  });
+
+  it("el aside de seguimiento va despues de columna-principal en el orden del documento", () => {
+    const contenedor = montarDom(
+      ofertaDePrueba({ resumen: "Resumen de prueba.", desglose: DESGLOSE_PRUEBA }),
+    );
+
+    const columna = contenedor.querySelector('[data-testid="columna-principal"]');
+    const aside = contenedor.querySelector('aside[aria-labelledby="seguimiento-titulo"]');
+    expect(columna).not.toBeNull();
+    expect(aside).not.toBeNull();
+    const posicion = columna?.compareDocumentPosition(aside as Node);
+    expect(posicion! & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("el cuerpo de la descripcion es una region enfocable con nombre y contiene el texto completo", () => {
+    const parrafos = Array.from(
+      { length: 200 },
+      (_, indice) => `Parrafo ${indice + 1} de la descripcion.`,
+    );
+    const contenedor = montarDom(ofertaDePrueba({ texto: parrafos.join("\n\n") }));
+
+    const seccion = contenedor.querySelector('section[aria-labelledby="descripcion-titulo"]');
+    const region = contenedor.querySelector('[data-testid="descripcion-scroll"]');
+    expect(region).not.toBeNull();
+    expect(seccion?.contains(region)).toBe(true);
+    expect(region?.getAttribute("role")).toBe("region");
+    expect(region?.getAttribute("aria-label")).toBe("Descripcion completa de la oferta");
+    expect((region as HTMLElement).tabIndex).toBe(0);
+
+    const textoRegion = region?.textContent ?? "";
+    for (const parrafo of parrafos) {
+      expect(textoRegion).toContain(parrafo);
+    }
+  });
+
+  it("sin resumen, columna-principal empieza por la descripcion", () => {
+    const contenedor = montarDom(ofertaDePrueba({ resumen: null, desglose: null }));
+
+    const columna = contenedor.querySelector('[data-testid="columna-principal"]');
+    expect(columna).not.toBeNull();
+    expect(columna?.children[0]?.getAttribute("aria-labelledby")).toBe("descripcion-titulo");
+    expect(contenedor.querySelector("#resumen-titulo")).toBeNull();
   });
 });
