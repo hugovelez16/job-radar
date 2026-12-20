@@ -1,6 +1,6 @@
 # ADR-0007: Agente de incidencias (diagnostico, issue y PR)
 
-Estado: propuesta (2026-12-19). Pasa a aceptada cuando el propietario fusiona el PR, y con ello aprueba el texto de las reglas 3, 8 y 10 de `CLAUDE.md` propuesto abajo. Hasta que ese texto este en `CLAUDE.md` no se implementa nada de este ADR.
+Estado: propuesta (2026-12-19). Pasa a aceptada cuando el propietario fusiona el PR, y con ello aprueba el texto de las reglas 3, 8 y 10 de `CLAUDE.md` propuesto abajo. Hasta que ese texto este en `CLAUDE.md` no se implementa nada de este ADR. Texto de las reglas 3, 8 y 10 aplicado en `CLAUDE.md` por la issue #140 (junto con el de ADR-0006).
 
 ## Contexto
 
