@@ -24,4 +24,5 @@ Que leer segun la tarea:
 | Envio de candidaturas por correo: montaje del CV, reservas huerfanas y envios fallidos | `docs/operaciones/envio-candidaturas.md` |
 | Primer arranque del worker, empresas semilla y pasada a demanda | `docs/operaciones/primer-arranque.md` |
 | Servidor interno del asistente: activacion, variables, aislamiento y version del CLI probada | `docs/operaciones/asistente-interno.md` |
+| Limpieza puntual de ofertas guardadas con las reglas del perfil y, opcionalmente, con Claude | `docs/operaciones/limpieza-ofertas.md` |
 | Lo que busca el usuario | `config/perfil.yaml` |
