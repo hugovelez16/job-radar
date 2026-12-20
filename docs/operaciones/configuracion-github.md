@@ -13,6 +13,9 @@ Ajustes del repositorio, Rules, nuevo ruleset sobre `main`:
 - Permitir solo "Merge commit" como metodo de fusion.
 - Borrar automaticamente la rama tras el merge.
 
+- Exigir tambien el check `Alcance de incidencias` (workflow `.github/workflows/alcance-incidencias.yml`, ADR-0007). Se evalua siempre, sin filtro de rutas, y pasa sin mas en los PR que no abre la identidad dedicada del agente de incidencias.
+- Incluir a los administradores en el ruleset (equivalente a `enforce_admins`) y no dejar bypass para la identidad del agente ni para el propietario con `--admin`: de lo contrario el check se puede saltar.
+
 Los rulesets de repositorios privados requieren un plan de pago: con el repositorio publico estan disponibles. Comprueba que el ruleset esta activo antes de dar por buena la proteccion.
 
 ## Secretos y variables (Settings, Secrets and variables, Actions)
@@ -23,6 +26,23 @@ Los rulesets de repositorios privados requieren un plan de pago: con el reposito
 | `KOMODO_SECRET` | Secret | Secreto para firmar el webhook (obligatorio: el workflow falla sin el) |
 
 Los tokens de Telegram y de Claude no se guardan en GitHub: son variables de Komodo (ver abajo).
+
+| Nombre | Tipo | Para que |
+|---|---|---|
+| `INCIDENCIAS_AUTOR` | Variable (no secreta) | Login de GitHub de la identidad dedicada del agente de incidencias (ADR-0007). El check `Alcance de incidencias` solo se aplica a los PR que abre ese login. Vacia o sin definir, el check no aplica a nadie: se define antes de activar el agente |
+
+## Check `Alcance de incidencias`
+
+Lo implementan `.github/workflows/alcance-incidencias.yml` y `.github/scripts/alcance-incidencias.mjs`. Corre con `pull_request_target`, de modo que el workflow y el script salen de `main` y un PR no puede editar su propio control; no hace checkout del head, no usa secretos y solo tiene `contents: read` y `pull-requests: read`. Se reevalua al abrir, reabrir, editar o actualizar el PR.
+
+Para los PR de la identidad `INCIDENCIAS_AUTOR` exige dos cosas:
+
+1. Todos los ficheros del PR (lista completa por la API, con paginacion, incluidos los nombres previos de los renombrados) estan en la lista blanca: `apps/*/src`, `packages/*/src`, sus tests (`apps/*/test` y `apps/*/tests`, y los ficheros `*.test.*` bajo `apps/*` y `packages/*`), `docs/operaciones/` y `CHANGELOG.md`. Cualquier otra ruta falla el check, en particular `.claude/`, `.githooks/`, `.github/`, `config/`, `deploy/`, migraciones, Dockerfiles, `package.json` y lockfiles. Si el numero de ficheros listados no coincide con el del PR, falla.
+2. Un comentario del PR por revisor con el veredicto sobre el commit actual, en una linea propia: `[code-reviewer] VEREDICTO: APTO <sha>` y `[security-reviewer] VEREDICTO: APTO <sha>`, con `<sha>` de 7 a 40 caracteres hexadecimales en minusculas que sean prefijo del head del PR. Cuenta el ultimo veredicto de cada revisor; un commit nuevo invalida los anteriores. Es autoatestacion del flujo, no un control independiente: lo unico que el check garantiza por si solo es la lista blanca de rutas.
+
+Limite conocido: la API de ficheros del PR no da el modo del fichero, asi que un enlace simbolico dentro de una ruta permitida no se detecta; lo cubre la revision.
+
+Los comentarios no relanzan el check. Tras publicar los veredictos hay que volver a lanzarlo (`gh run rerun <id>` sobre la ejecucion de `Alcance de incidencias`, o editar el PR).
 
 ## Komodo
 
