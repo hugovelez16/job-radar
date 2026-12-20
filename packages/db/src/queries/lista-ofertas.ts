@@ -1,4 +1,5 @@
-import { and, count, eq, or, sql, type SQL } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../client.js";
 import {
   detectarModalidad,
@@ -12,11 +13,31 @@ export type EstadoListaOferta = (typeof estadoOfertaEnum.enumValues)[number];
 export const LIMITE_OFERTAS_POR_DEFECTO = 50;
 export const LIMITE_OFERTAS_MAXIMO = 200;
 
+export const ZONAS_UBICACION = [
+  "granada",
+  "andalucia",
+  "espana",
+  "europa",
+  "remoto_espana",
+  "remoto_europa",
+  "remoto_global",
+  "fuera_de_europa",
+  "remoto_fuera_de_europa",
+] as const;
+export type ZonaUbicacion = (typeof ZONAS_UBICACION)[number];
+
+export const ORDENES_OFERTAS = ["puntuacion", "sueldo", "zona", "modalidad"] as const;
+export type OrdenOfertas = (typeof ORDENES_OFERTAS)[number];
+
 export interface FiltroListaOfertas {
   estado?: EstadoListaOferta;
   incluirDescartadas?: boolean;
   busqueda?: string;
   modalidad?: ModalidadFiltrable;
+  zona?: ZonaUbicacion;
+  // Sueldo anual minimo en EUR; se ignora si no es un numero finito mayor que cero.
+  sueldoMinimo?: number;
+  orden?: OrdenOfertas;
   limite?: number;
   desplazamiento?: number;
 }
@@ -27,6 +48,11 @@ export interface FilaListaOfertas {
   empresa: string;
   ubicacion: string | null;
   sueldo: string | null;
+  zonaUbicacion: ZonaUbicacion | null;
+  sueldoMin: number | null;
+  sueldoMax: number | null;
+  sueldoMoneda: string | null;
+  sueldoPeriodo: string | null;
   puntuacion: number | null;
   estado: EstadoListaOferta;
   modalidad: ModalidadOferta;
@@ -76,7 +102,10 @@ function normalizarDesplazamiento(desplazamiento: number | undefined): number {
 }
 
 function construirCondiciones(
-  filtro: Pick<FiltroListaOfertas, "estado" | "incluirDescartadas" | "busqueda"> & {
+  filtro: Pick<
+    FiltroListaOfertas,
+    "estado" | "incluirDescartadas" | "busqueda" | "zona" | "sueldoMinimo"
+  > & {
     soloOcultas?: boolean;
   },
 ): SQL | undefined {
@@ -99,107 +128,152 @@ function construirCondiciones(
       condiciones.push(coincideTexto);
     }
   }
+  if (filtro.zona) {
+    condiciones.push(sql`${ofertas.zonaUbicacion} = ${filtro.zona}`);
+  }
+  const minimo = filtro.sueldoMinimo;
+  if (typeof minimo === "number" && Number.isFinite(minimo) && minimo > 0) {
+    condiciones.push(sql`${sueldoAnualEur} >= ${minimo}`);
+  }
   return and(...condiciones);
 }
 
+// Sueldo maximo anualizado en EUR; null si la moneda no es EUR o falta sueldo_max o periodo.
+// Factores fijos: mes x 12, dia x 220, hora x 1760.
+const sueldoAnualEur = sql<number | null>`(
+  case when ${ofertas.sueldoMoneda} = 'EUR' and ${ofertas.sueldoMax} is not null then
+    ${ofertas.sueldoMax}::bigint * case ${ofertas.sueldoPeriodo}
+      when 'ano' then 1 when 'mes' then 12 when 'dia' then 220 when 'hora' then 1760 end
+  end
+)`;
+
+// Ranking de zonas y de modalidades: listas cerradas del codigo, nunca entrada de usuario.
+const RANKING_ZONAS: readonly ZonaUbicacion[] = [
+  "granada",
+  "andalucia",
+  "espana",
+  "remoto_espana",
+  "europa",
+  "remoto_europa",
+  "remoto_global",
+  "fuera_de_europa",
+  "remoto_fuera_de_europa",
+];
+const RANKING_MODALIDADES: readonly ModalidadFiltrable[] = ["remoto", "hibrido", "presencial"];
+
+function rankingSql(columna: SQL | AnyPgColumn, valores: readonly string[]): SQL {
+  const ramas = valores.map((valor, i) => sql`when ${valor}::text then ${i + 1}`);
+  return sql`(case ${columna} ${sql.join(ramas, sql` `)} end)`;
+}
+
+function ordenSql(orden: OrdenOfertas | undefined): SQL[] {
+  const porPuntuacion = [sql`${puntuacionReciente} desc nulls last`, sql`${ofertas.id} desc`];
+  switch (orden) {
+    case "sueldo":
+      return [sql`${sueldoAnualEur} desc nulls last`, ...porPuntuacion];
+    case "zona":
+      return [
+        sql`${rankingSql(ofertas.zonaUbicacion, RANKING_ZONAS)} asc nulls last`,
+        ...porPuntuacion,
+      ];
+    case "modalidad":
+      return [
+        sql`${rankingSql(ofertas.modalidad, RANKING_MODALIDADES)} asc nulls last`,
+        ...porPuntuacion,
+      ];
+    default:
+      return porPuntuacion;
+  }
+}
+
+type FiltroCondiciones = Pick<
+  FiltroListaOfertas,
+  "estado" | "incluirDescartadas" | "busqueda" | "modalidad" | "zona" | "sueldoMinimo"
+> & { soloOcultas?: boolean };
+
+// Condicion de modalidad: la columna guardada, o la detectada si la columna es NULL. La
+// deteccion usa texto libre, asi que se resuelve en TypeScript sobre las filas con modalidad
+// NULL que cumplen el resto de condiciones y se vuelve a SQL como lista de ids.
+async function condicionesCompletas(db: Db, filtro: FiltroCondiciones): Promise<SQL | undefined> {
+  const base = construirCondiciones(filtro);
+  const modalidad = filtro.modalidad;
+  if (!modalidad) {
+    return base;
+  }
+  const candidatas = await db
+    .select({
+      id: ofertas.id,
+      ubicacion: ofertas.ubicacion,
+      titulo: ofertas.titulo,
+      texto: ofertas.texto,
+    })
+    .from(ofertas)
+    .innerJoin(empresas, eq(empresas.id, ofertas.empresaId))
+    .leftJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
+    .where(and(base, isNull(ofertas.modalidad)));
+  const ids = candidatas
+    .filter((fila) => detectarModalidad(fila) === modalidad)
+    .map((fila) => fila.id);
+
+  const guardada = eq(ofertas.modalidad, modalidad);
+  const coincide =
+    ids.length > 0 ? or(guardada, and(isNull(ofertas.modalidad), inArray(ofertas.id, ids))) : guardada;
+  return and(base, coincide);
+}
+
 // Ofertas no desaparecidas. Sin filtro de estado ocultan las descartadas y las rechazadas por el
-// agente, salvo con incluirDescartadas; con estado devuelven solo ese estado. Orden: puntuacion
-// descendente (nulas al final) y luego id descendente.
+// agente, salvo con incluirDescartadas; con estado devuelven solo ese estado. Orden por defecto:
+// puntuacion descendente (nulas al final) y luego id descendente.
 export async function listarOfertas(
   db: Db,
   filtro: FiltroListaOfertas = {},
 ): Promise<FilaListaOfertas[]> {
   const limite = normalizarLimite(filtro.limite);
   const desplazamiento = normalizarDesplazamiento(filtro.desplazamiento);
+  const condiciones = await condicionesCompletas(db, filtro);
 
-  const consulta = db
+  const filas = await db
     .select({
       id: ofertas.id,
       titulo: ofertas.titulo,
       empresa: empresas.nombre,
       ubicacion: ofertas.ubicacion,
       sueldo: ofertas.sueldo,
+      zonaUbicacion: ofertas.zonaUbicacion,
+      sueldoMin: ofertas.sueldoMin,
+      sueldoMax: ofertas.sueldoMax,
+      sueldoMoneda: ofertas.sueldoMoneda,
+      sueldoPeriodo: ofertas.sueldoPeriodo,
       puntuacion: puntuacionReciente,
       resumen: resumenReciente,
       estado: estadoEfectivo,
-      // Solo para calcular la modalidad; no se devuelve.
-      texto: ofertas.texto,
+      modalidadGuardada: ofertas.modalidad,
+      // Solo para detectar la modalidad cuando no esta guardada; no se devuelve.
+      texto: sql<string | null>`case when ${ofertas.modalidad} is null then ${ofertas.texto} end`,
     })
     .from(ofertas)
     .innerJoin(empresas, eq(empresas.id, ofertas.empresaId))
     .leftJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
-    .where(construirCondiciones(filtro))
-    .orderBy(sql`${puntuacionReciente} desc nulls last`, sql`${ofertas.id} desc`);
+    .where(condiciones)
+    .orderBy(...ordenSql(filtro.orden))
+    .limit(limite)
+    .offset(desplazamiento);
 
-  // La modalidad no es una columna: con filtro se consultan todas las filas que cumplen
-  // las demas condiciones, se filtra en TypeScript y se pagina en memoria. Si el volumen
-  // crece conviene una columna `modalidad` con migracion y filtrar en SQL.
-  const filas = filtro.modalidad
-    ? await consulta
-    : await consulta.limit(limite).offset(desplazamiento);
-
-  const conModalidad = filas.map(({ texto, ...fila }) => ({
+  return filas.map(({ texto, modalidadGuardada, zonaUbicacion, ...fila }) => ({
     ...fila,
-    modalidad: detectarModalidad({ ubicacion: fila.ubicacion, titulo: fila.titulo, texto }),
+    zonaUbicacion: zonaUbicacion as ZonaUbicacion | null,
+    modalidad: esModalidadFiltrable(modalidadGuardada)
+      ? modalidadGuardada
+      : detectarModalidad({ ubicacion: fila.ubicacion, titulo: fila.titulo, texto }),
   }));
-
-  if (!filtro.modalidad) {
-    return conModalidad;
-  }
-  return conModalidad
-    .filter((fila) => fila.modalidad === filtro.modalidad)
-    .slice(desplazamiento, desplazamiento + limite);
 }
 
-// Total de ofertas visibles que coinciden con el filtro y busqueda actuales.
-export async function contarOfertas(
-  db: Db,
-  filtro: Pick<
-    FiltroListaOfertas,
-    "estado" | "incluirDescartadas" | "busqueda" | "modalidad"
-  > = {},
-): Promise<number> {
-  if (filtro.modalidad) {
-    // Sin columna de modalidad se cuenta en TypeScript (ver listarOfertas).
-    const filas = await db
-      .select({ titulo: ofertas.titulo, ubicacion: ofertas.ubicacion, texto: ofertas.texto })
-      .from(ofertas)
-      .innerJoin(empresas, eq(empresas.id, ofertas.empresaId))
-      .leftJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
-      .where(construirCondiciones(filtro));
-    return filas.filter((fila) => detectarModalidad(fila) === filtro.modalidad).length;
-  }
-
-  const [fila] = await db
-    .select({ total: count() })
-    .from(ofertas)
-    .innerJoin(empresas, eq(empresas.id, ofertas.empresaId))
-    .leftJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
-    .where(construirCondiciones(filtro));
-
-  return Number(fila?.total ?? 0);
+function esModalidadFiltrable(valor: string | null): valor is ModalidadFiltrable {
+  return valor === "remoto" || valor === "hibrido" || valor === "presencial";
 }
 
-// Total de ofertas no desaparecidas ocultadas por defecto (descartadas o rechazadas por el agente).
-export async function contarOfertasOcultas(
-  db: Db,
-  filtro: Pick<FiltroListaOfertas, "busqueda" | "modalidad"> = {},
-): Promise<number> {
-  const condiciones = construirCondiciones({
-    busqueda: filtro.busqueda,
-    soloOcultas: true,
-  });
-
-  if (filtro.modalidad) {
-    const filas = await db
-      .select({ titulo: ofertas.titulo, ubicacion: ofertas.ubicacion, texto: ofertas.texto })
-      .from(ofertas)
-      .innerJoin(empresas, eq(empresas.id, ofertas.empresaId))
-      .leftJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
-      .where(condiciones);
-    return filas.filter((fila) => detectarModalidad(fila) === filtro.modalidad).length;
-  }
-
+async function contarConCondiciones(db: Db, filtro: FiltroCondiciones): Promise<number> {
+  const condiciones = await condicionesCompletas(db, filtro);
   const [fila] = await db
     .select({ total: count() })
     .from(ofertas)
@@ -208,4 +282,32 @@ export async function contarOfertasOcultas(
     .where(condiciones);
 
   return Number(fila?.total ?? 0);
+}
+
+// Total de ofertas visibles que coinciden con el filtro y busqueda actuales.
+export async function contarOfertas(
+  db: Db,
+  filtro: Pick<
+    FiltroListaOfertas,
+    "estado" | "incluirDescartadas" | "busqueda" | "modalidad" | "zona" | "sueldoMinimo" | "orden"
+  > = {},
+): Promise<number> {
+  return contarConCondiciones(db, filtro);
+}
+
+// Total de ofertas no desaparecidas ocultadas por defecto (descartadas o rechazadas por el agente).
+export async function contarOfertasOcultas(
+  db: Db,
+  filtro: Pick<
+    FiltroListaOfertas,
+    "busqueda" | "modalidad" | "zona" | "sueldoMinimo" | "orden"
+  > = {},
+): Promise<number> {
+  return contarConCondiciones(db, {
+    busqueda: filtro.busqueda,
+    modalidad: filtro.modalidad,
+    zona: filtro.zona,
+    sueldoMinimo: filtro.sueldoMinimo,
+    soloOcultas: true,
+  });
 }

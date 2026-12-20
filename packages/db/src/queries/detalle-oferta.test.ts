@@ -263,6 +263,164 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("obtenerDetalleOferta", () => {
   it("devuelve null si la oferta no existe", async () => {
     expect(await obtenerDetalleOferta(db, OFERTA_INEXISTENTE)).toBeNull();
   });
+
+  it("sin extraccion devuelve estadoExtraccion y ficha nulos y la modalidad detectada", async () => {
+    const id = await insertarOferta(db, { empresaId, ubicacion: "Remoto" });
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    expect(detalle).toMatchObject({ estadoExtraccion: null, ficha: null, modalidad: "remoto" });
+  });
+
+  it.each(["pendiente", "fallida", "descartada_previo"] as const)(
+    "con estado de extraccion '%s' la ficha es null aunque la oferta tenga columnas extraidas",
+    async (estado) => {
+      const id = await insertarOferta(db, {
+        empresaId,
+        estadoExtraccion: estado,
+        zonaUbicacion: "granada",
+        sueldoMin: 35000,
+        sueldoMax: 35000,
+        sueldoMoneda: "EUR",
+        sueldoPeriodo: "ano",
+        idiomasExigidos: [{ idioma: "ingles", nivel: "B2", obligatorio: true }],
+        requisitosObligatorios: ["Node.js"],
+        evidenciasExtraccion: { sueldo: "35.000 EUR" },
+      });
+
+      const detalle = await obtenerDetalleOferta(db, id);
+
+      expect(detalle).toMatchObject({ estadoExtraccion: estado, ficha: null });
+    },
+  );
+
+  it("con extraccion 'extraida' devuelve la ficha completa y la modalidad guardada antes que la detectada", async () => {
+    const extraidaEn = new Date("2026-03-01T10:00:00Z");
+    const id = await insertarOferta(db, {
+      empresaId,
+      ubicacion: "Remote",
+      estadoExtraccion: "extraida",
+      extraidaEn,
+      modeloExtraccion: "modelo-de-prueba",
+      zonaUbicacion: "granada",
+      ubicacionNormalizada: "Granada, Andalucia, Espana",
+      modalidad: "hibrido",
+      sueldoMin: 35000,
+      sueldoMax: 42000,
+      sueldoMoneda: "EUR",
+      sueldoPeriodo: "ano",
+      experienciaAnosMin: 2,
+      experienciaAnosMax: 5,
+      contrato: "indefinido",
+      idiomasExigidos: [
+        { idioma: "ingles", nivel: "B2", obligatorio: true },
+        { idioma: "frances", nivel: null, obligatorio: false },
+      ],
+      requisitosObligatorios: ["Node.js", "PostgreSQL"],
+      requisitosDeseables: ["Docker"],
+      evidenciasExtraccion: {
+        ubicacion: "Granada (hibrido)",
+        sueldo: "35.000-42.000 EUR brutos al ano",
+        experiencia: "Entre 2 y 5 anos",
+        idiomas: "",
+        requisitos: 12,
+      },
+    });
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    expect(detalle).toMatchObject({ estadoExtraccion: "extraida", modalidad: "hibrido" });
+    expect(detalle?.ficha).toEqual({
+      extraidaEn,
+      modelo: "modelo-de-prueba",
+      zonaUbicacion: "granada",
+      ubicacionNormalizada: "Granada, Andalucia, Espana",
+      modalidad: "hibrido",
+      sueldoMin: 35000,
+      sueldoMax: 42000,
+      sueldoMoneda: "EUR",
+      sueldoPeriodo: "ano",
+      experienciaAnosMin: 2,
+      experienciaAnosMax: 5,
+      contrato: "indefinido",
+      idiomas: [
+        { idioma: "ingles", nivel: "B2", obligatorio: true },
+        { idioma: "frances", nivel: null, obligatorio: false },
+      ],
+      requisitosObligatorios: ["Node.js", "PostgreSQL"],
+      requisitosDeseables: ["Docker"],
+      // Solo las claves con cita string no vacia.
+      evidencias: {
+        ubicacion: "Granada (hibrido)",
+        sueldo: "35.000-42.000 EUR brutos al ano",
+        experiencia: "Entre 2 y 5 anos",
+      },
+    });
+  });
+
+  it("con extraccion 'extraida' y campos vacios devuelve nulos, listas vacias y evidencias vacias", async () => {
+    const id = await insertarOferta(db, { empresaId, estadoExtraccion: "extraida" });
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    expect(detalle?.ficha).toEqual({
+      extraidaEn: null,
+      modelo: null,
+      zonaUbicacion: null,
+      ubicacionNormalizada: null,
+      modalidad: null,
+      sueldoMin: null,
+      sueldoMax: null,
+      sueldoMoneda: null,
+      sueldoPeriodo: null,
+      experienciaAnosMin: null,
+      experienciaAnosMax: null,
+      contrato: null,
+      idiomas: [],
+      requisitosObligatorios: [],
+      requisitosDeseables: [],
+      evidencias: {},
+    });
+  });
+
+  it("lee de forma defensiva los jsonb con forma inesperada sin lanzar", async () => {
+    const id = await insertarOferta(db, {
+      empresaId,
+      estadoExtraccion: "extraida",
+      idiomasExigidos: "ingles",
+      requisitosObligatorios: { Node: true },
+      requisitosDeseables: ["Docker"],
+      evidenciasExtraccion: ["ubicacion"],
+    });
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    expect(detalle?.ficha).toMatchObject({
+      idiomas: [],
+      requisitosObligatorios: [],
+      requisitosDeseables: ["Docker"],
+      evidencias: {},
+    });
+  });
+
+  it("descarta elementos mal formados de idiomas y requisitos y evidencias con cita no valida", async () => {
+    const id = await insertarOferta(db, {
+      empresaId,
+      estadoExtraccion: "extraida",
+      idiomasExigidos: [{ idioma: "ingles", nivel: "C1", obligatorio: true }, { idioma: 5 }, "frances", null],
+      requisitosObligatorios: ["Node.js", 42, null, { texto: "PostgreSQL" }],
+      evidenciasExtraccion: { ubicacion: "Granada", sueldo: "", contrato: 7, experiencia: "2 anos" },
+    });
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    // Si el valor entero se descarta o solo se filtran los elementos, ambas formas son validas.
+    expect(detalle).not.toBeNull();
+    expect(Array.isArray(detalle?.ficha?.idiomas)).toBe(true);
+    expect(detalle?.ficha?.idiomas.every((idioma) => typeof idioma.idioma === "string")).toBe(true);
+    expect(detalle?.ficha?.requisitosObligatorios.every((r) => typeof r === "string")).toBe(true);
+    expect(detalle?.ficha?.evidencias).toEqual({ ubicacion: "Granada", experiencia: "2 anos" });
+  });
 });
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("guardarEstadoYNotas", () => {

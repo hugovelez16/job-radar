@@ -10,6 +10,11 @@ function filaDePrueba(sobrescribe: Partial<FilaListaOfertas> = {}): FilaListaOfe
     empresa: "Nube Iberia",
     ubicacion: "Madrid (hibrido)",
     sueldo: "45.000 - 52.000 EUR",
+    zonaUbicacion: null,
+    sueldoMin: null,
+    sueldoMax: null,
+    sueldoMoneda: null,
+    sueldoPeriodo: null,
     puntuacion: 86,
     estado: "nueva",
     modalidad: "desconocida",
@@ -438,5 +443,243 @@ describe("ListaOfertas", () => {
     expect(htmlPorBusqueda).toContain("inexistente");
     expect(htmlPorBusqueda).toContain('href="/ofertas"');
     expect(htmlPorBusqueda).toContain("Quitar filtros");
+  });
+});
+
+function filasDeCuerpo(html: string): string[] {
+  const cuerpo = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? "";
+  return cuerpo.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g) ?? [];
+}
+
+function celdaDeFila(fila: string, etiqueta: string): string {
+  const contenido = fila.match(new RegExp(`<td[^>]*data-label="${etiqueta}"[^>]*>([\\s\\S]*?)<\\/td>`))?.[1];
+  return (contenido ?? "").replace(/<[^>]+>/g, "").trim();
+}
+
+describe("ListaOfertas - zona, sueldo minimo y orden", () => {
+  it("ofrece el selector de zona con 'Todas' y las nueve zonas, marcando la zona actual", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[filaDePrueba()]}
+        total={1}
+        pagina={1}
+        porPagina={50}
+        q=""
+        zona="andalucia"
+      />,
+    );
+
+    expect(html).toMatch(/<select\b[^>]*id="zona"[^>]*name="zona"/);
+    const select = html.match(/<select\b[^>]*name="zona"[\s\S]*?<\/select>/)?.[0] ?? "";
+    expect(select).toContain('<option value="">Todas</option>');
+    expect(select).toContain('<option value="granada">Granada</option>');
+    expect(select).toContain('<option value="andalucia" selected="">Andalucia</option>');
+    expect(select).toContain('<option value="espana">Espana</option>');
+    expect(select).toContain('<option value="europa">Europa</option>');
+    expect(select).toContain('<option value="remoto_espana">Remoto desde Espana</option>');
+    expect(select).toContain('<option value="remoto_europa">Remoto desde Europa</option>');
+    expect(select).toContain('<option value="remoto_global">Remoto global</option>');
+    expect(select).toContain('<option value="fuera_de_europa">Fuera de Europa</option>');
+    expect(select).toContain('<option value="remoto_fuera_de_europa">Remoto fuera de Europa</option>');
+    expect(select.match(/<option\b/g)).toHaveLength(10);
+  });
+
+  it("pinta el campo de sueldo minimo numerico con su etiqueta y el valor actual", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[filaDePrueba()]}
+        total={1}
+        pagina={1}
+        porPagina={50}
+        q=""
+        sueldoMinimo={40000}
+      />,
+    );
+
+    expect(html).toMatch(/<label\b[^>]*for="sueldo"[^>]*>Sueldo anual minimo \(EUR\)<\/label>/);
+    const entrada = html.match(/<input\b[^>]*id="sueldo"[^>]*>/)?.[0] ?? "";
+    expect(entrada).toContain('name="sueldo"');
+    expect(entrada).toContain('type="number"');
+    expect(entrada).toContain('min="1"');
+    expect(entrada).toContain('inputmode="numeric"');
+    expect(entrada).toContain('value="40000"');
+  });
+
+  it("pinta el selector de orden con sus cuatro opciones y marca el orden actual", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[filaDePrueba()]}
+        total={1}
+        pagina={1}
+        porPagina={50}
+        q=""
+        orden="sueldo"
+      />,
+    );
+
+    expect(html).toMatch(/<select\b[^>]*id="orden"[^>]*name="orden"/);
+    const select = html.match(/<select\b[^>]*name="orden"[\s\S]*?<\/select>/)?.[0] ?? "";
+    expect(select).toContain('<option value="puntuacion">Puntuacion</option>');
+    expect(select).toContain('<option value="sueldo" selected="">Sueldo</option>');
+    expect(select).toContain('<option value="zona">Zona</option>');
+    expect(select).toContain('<option value="modalidad">Modalidad</option>');
+    expect(select.match(/<option\b/g)).toHaveLength(4);
+  });
+
+  it("usa 'puntuacion' como orden por defecto cuando no se pasa", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={[filaDePrueba()]} total={1} pagina={1} porPagina={50} q="" />,
+    );
+
+    const select = html.match(/<select\b[^>]*name="orden"[\s\S]*?<\/select>/)?.[0] ?? "";
+    expect(select).toContain('<option value="puntuacion" selected="">Puntuacion</option>');
+  });
+
+  it("los enlaces de paginacion conservan zona, sueldo minimo y orden", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[filaDePrueba({ id: 51 })]}
+        total={125}
+        pagina={2}
+        porPagina={50}
+        estado="interesa"
+        q="cloud"
+        zona="granada"
+        sueldoMinimo={40000}
+        orden="sueldo"
+      />,
+    );
+
+    expect(html).toContain(
+      'href="/ofertas?estado=interesa&amp;q=cloud&amp;zona=granada&amp;sueldo=40000&amp;orden=sueldo"',
+    );
+    expect(html).toContain(
+      'href="/ofertas?estado=interesa&amp;q=cloud&amp;zona=granada&amp;sueldo=40000&amp;orden=sueldo&amp;pagina=3"',
+    );
+  });
+
+  it("no anade orden a los enlaces de paginacion cuando es el orden por defecto", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={[filaDePrueba({ id: 51 })]} total={125} pagina={2} porPagina={50} q="" />,
+    );
+
+    expect(html).toContain('href="/ofertas?pagina=3"');
+    expect(html).not.toContain("orden=");
+  });
+
+  it("muestra 'Limpiar' con zona o sueldo activos, pero no cuando solo hay orden", () => {
+    const porZona = renderToStaticMarkup(
+      <ListaOfertas filas={[filaDePrueba()]} total={1} pagina={1} porPagina={50} q="" zona="granada" />,
+    );
+    expect(porZona).toContain("Limpiar");
+
+    const porSueldo = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[filaDePrueba()]}
+        total={1}
+        pagina={1}
+        porPagina={50}
+        q=""
+        sueldoMinimo={30000}
+      />,
+    );
+    expect(porSueldo).toContain("Limpiar");
+
+    const soloOrden = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[filaDePrueba()]}
+        total={1}
+        pagina={1}
+        porPagina={50}
+        q=""
+        orden="sueldo"
+      />,
+    );
+    expect(soloOrden).not.toContain("Limpiar");
+  });
+
+  it("el estado vacio con zona activa lo indica en la descripcion y ofrece quitar filtros", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={[]} total={0} pagina={1} porPagina={50} q="" zona="granada" />,
+    );
+
+    expect(html).toContain("No hay ofertas que coincidan");
+    expect(html).toContain("(zona: Granada)");
+    expect(html).toContain('href="/ofertas"');
+    expect(html).toContain("Quitar filtros");
+  });
+
+  it("el estado vacio con sueldo minimo activo lo indica en la descripcion", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={[]} total={0} pagina={1} porPagina={50} q="" sueldoMinimo={40000} />,
+    );
+
+    expect(html).toContain("No hay ofertas que coincidan");
+    // El importe puede ir con o sin separador de millar; se comprueba la forma del texto.
+    expect(html).toMatch(/\(sueldo minimo: 40\.?000 EUR\)/);
+    expect(html).toContain("Quitar filtros");
+  });
+
+  it("el estado vacio con zona y ocultas presentes incluye la zona en la descripcion", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[]}
+        total={0}
+        pagina={1}
+        porPagina={50}
+        q="devops"
+        zona="espana"
+        ofertasOcultas={2}
+      />,
+    );
+
+    expect(html).toContain("No hay ofertas que coincidan");
+    expect(html).toContain("(zona: Espana)");
+    expect(html).toContain("2 ofertas descartadas o rechazadas");
+  });
+
+  it("muestra la etiqueta de zona bajo la ubicacion con data-zona y nada si la zona es null", () => {
+    const filas: FilaListaOfertas[] = [
+      filaDePrueba({ id: 1, ubicacion: "Granada", zonaUbicacion: "granada" }),
+      filaDePrueba({ id: 2, ubicacion: "Remoto", zonaUbicacion: "remoto_espana" }),
+      filaDePrueba({ id: 3, ubicacion: "Bilbao", zonaUbicacion: null }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={filas} total={3} pagina={1} porPagina={50} q="" />,
+    );
+
+    const filasHtml = filasDeCuerpo(html);
+    expect(filasHtml).toHaveLength(3);
+    expect(filasHtml[0]).toMatch(/<span\b[^>]*data-zona="granada"[^>]*>Granada<\/span>/);
+    expect(filasHtml[1]).toMatch(
+      /<span\b[^>]*data-zona="remoto_espana"[^>]*>Remoto desde Espana<\/span>/,
+    );
+    expect(filasHtml[2]).not.toContain("data-zona");
+    expect(celdaDeFila(filasHtml[0] ?? "", "Ubicacion")).toContain("Granada");
+  });
+
+  it("la columna Sueldo muestra el rango estructurado, luego el texto crudo y por ultimo 'Sin indicar'", () => {
+    const filas: FilaListaOfertas[] = [
+      filaDePrueba({
+        id: 1,
+        sueldo: "45.000 - 52.000 EUR",
+        sueldoMin: 45000,
+        sueldoMax: 52000,
+        sueldoMoneda: "EUR",
+        sueldoPeriodo: "ano",
+      }),
+      filaDePrueba({ id: 2, sueldo: "Negociable" }),
+      filaDePrueba({ id: 3, sueldo: null }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={filas} total={3} pagina={1} porPagina={50} q="" />,
+    );
+
+    const filasHtml = filasDeCuerpo(html);
+    expect(celdaDeFila(filasHtml[0] ?? "", "Sueldo")).toBe("45.000-52.000 EUR/ano");
+    expect(celdaDeFila(filasHtml[1] ?? "", "Sueldo")).toBe("Negociable");
+    expect(celdaDeFila(filasHtml[2] ?? "", "Sueldo")).toBe("Sin indicar");
   });
 });
