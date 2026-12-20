@@ -76,6 +76,53 @@ describe("Novedades", () => {
     expect(encabezados("Corregido")).toHaveLength(1);
   });
 
+  it("pinta un h2 por tipo y no deja h2 extra", () => {
+    renderizar({ secciones: SECCIONES_DE_PRUEBA, version: VERSION_CON_FECHA });
+
+    expect(contenedor.querySelectorAll("h2")).toHaveLength(SECCIONES_DE_PRUEBA.length);
+  });
+
+  it("pinta una tarjeta article por cada entrada dentro de su seccion", () => {
+    renderizar({ secciones: SECCIONES_DE_PRUEBA, version: VERSION_CON_FECHA });
+
+    const seccionAnadido = contenedor.querySelector(
+      'section[aria-labelledby="novedades-Anadido"]',
+    );
+    const seccionCorregido = contenedor.querySelector(
+      'section[aria-labelledby="novedades-Corregido"]',
+    );
+
+    expect(seccionAnadido?.querySelectorAll("article")).toHaveLength(1);
+    expect(seccionCorregido?.querySelectorAll("article")).toHaveLength(1);
+  });
+
+  it("pinta varias tarjetas cuando una seccion tiene varias entradas", () => {
+    renderizar({
+      secciones: [
+        {
+          tipo: "Anadido",
+          tipoConocido: true,
+          entradas: [
+            { texto: "Primera entrada (#1)", referencias: [1] },
+            { texto: "Segunda entrada: con detalle (#2)", referencias: [2] },
+            { texto: "Tercera entrada (#3)", referencias: [3] },
+          ],
+        },
+      ],
+      version: VERSION_CON_FECHA,
+    });
+
+    const seccion = contenedor.querySelector('section[aria-labelledby="novedades-Anadido"]');
+    expect(seccion?.querySelectorAll("article")).toHaveLength(3);
+    expect(contenedor.querySelectorAll("h2")).toHaveLength(1);
+  });
+
+  it("no pinta entradas como li de texto plano", () => {
+    renderizar({ secciones: SECCIONES_DE_PRUEBA, version: VERSION_CON_FECHA });
+
+    expect(contenedor.querySelectorAll("li")).toHaveLength(0);
+  });
+
   it("convierte cada #n del texto en un enlace a la URL del pull request", () => {
     renderizar({ secciones: SECCIONES_DE_PRUEBA, version: VERSION_CON_FECHA });
 
