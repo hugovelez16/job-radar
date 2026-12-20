@@ -4,8 +4,12 @@ import {
   ejecuciones,
   empresas,
   estadoEmpresaEnum,
+  estadosOferta,
+  ofertas,
   type ErrorEjecucion,
 } from "../schema.js";
+import { clasificarErrorEjecucion, type CodigoErrorEjecucion } from "./ejecuciones.js";
+import type { EstadoListaOferta } from "./lista-ofertas.js";
 import type { ResultadoEjecucion } from "./pasada.js";
 
 export type EstadoEmpresa = (typeof estadoEmpresaEnum.enumValues)[number];
@@ -288,4 +292,184 @@ export async function contarEmpresas(
   const condicion = filtro.estado ? eq(empresas.estado, filtro.estado) : undefined;
   const [fila] = await db.select({ total: count() }).from(empresas).where(condicion);
   return Number(fila?.total ?? 0);
+}
+
+export const LIMITE_PASADAS_DETALLE_EMPRESA = 20;
+export const LIMITE_OFERTAS_DETALLE_EMPRESA = 200;
+
+export interface OfertaEmpresaDetalle {
+  id: number;
+  titulo: string;
+  ubicacion: string | null;
+  sueldo: string | null;
+  puntuacion: number | null;
+  estado: EstadoListaOferta;
+  desaparecida: boolean;
+  primeraVez: Date;
+  ultimaVez: Date;
+}
+
+export interface ErrorPasadaEmpresa {
+  ejecucionId: number;
+  fecha: Date;
+  resultadoEjecucion: ResultadoEjecucion | null;
+  codigo: CodigoErrorEjecucion;
+  esAviso: boolean;
+  ocurrencias: number;
+}
+
+export interface PasadaConErrores {
+  id: number;
+  inicio: Date;
+  resultado: ResultadoEjecucion | null;
+  errores: unknown;
+}
+
+export interface DetalleEmpresa {
+  id: number;
+  nombre: string;
+  estado: EstadoEmpresa;
+  ats: string | null;
+  atsSlug: string | null;
+  urlEmpleo: string | null;
+  creadaEn: Date;
+  ofertasActivas: number;
+  ofertas: OfertaEmpresaDetalle[];
+  erroresRecientes: ErrorPasadaEmpresa[];
+}
+
+const puntuacionRecienteOferta = sql<number | null>`(
+  select p.puntuacion from puntuaciones p
+  where p.oferta_id = ${ofertas.id}
+  order by p.creada_en desc, p.id desc
+  limit 1
+)`;
+
+const estadoEfectivoOferta = sql<EstadoListaOferta>`coalesce(${estadosOferta.estado}, 'nueva')`;
+
+/**
+ * Extrae y sanea los errores de una empresa a partir de las ultimas pasadas.
+ * Nunca conserva el mensaje crudo: solo el codigo cerrado devuelto por clasificarErrorEjecucion.
+ */
+export function extraerErroresPasadasEmpresa(
+  empresaId: number,
+  pasadas: readonly PasadaConErrores[],
+): ErrorPasadaEmpresa[] {
+  const resultado: ErrorPasadaEmpresa[] = [];
+
+  for (const pasada of pasadas) {
+    if (!Array.isArray(pasada.errores)) {
+      continue;
+    }
+
+    const porCodigo = new Map<CodigoErrorEjecucion, ErrorPasadaEmpresa>();
+    for (const item of pasada.errores) {
+      if (!item || typeof item !== "object") {
+        continue;
+      }
+      const candidato = item as { empresaId?: unknown; mensaje?: unknown };
+      if (candidato.empresaId !== empresaId) {
+        continue;
+      }
+
+      const { codigo, esAviso } = clasificarErrorEjecucion({
+        empresaId,
+        mensaje: typeof candidato.mensaje === "string" ? candidato.mensaje : "",
+      });
+
+      const existente = porCodigo.get(codigo);
+      if (existente) {
+        existente.ocurrencias += 1;
+      } else {
+        porCodigo.set(codigo, {
+          ejecucionId: pasada.id,
+          fecha: pasada.inicio,
+          resultadoEjecucion: pasada.resultado,
+          codigo,
+          esAviso,
+          ocurrencias: 1,
+        });
+      }
+    }
+
+    for (const entry of porCodigo.values()) {
+      resultado.push(entry);
+    }
+  }
+
+  return resultado;
+}
+
+/**
+ * Datos completos de una empresa para la pagina de detalle, o null si no existe.
+ * Incluye sus ofertas (activas primero, luego desaparecidas) y errores saneados de las ultimas pasadas.
+ */
+export async function obtenerDetalleEmpresa(
+  db: Db,
+  id: number,
+): Promise<DetalleEmpresa | null> {
+  const [empresa] = await db
+    .select({
+      id: empresas.id,
+      nombre: empresas.nombre,
+      estado: empresas.estado,
+      ats: empresas.ats,
+      atsSlug: empresas.atsSlug,
+      urlEmpleo: empresas.urlEmpleo,
+      creadaEn: empresas.creadaEn,
+      ofertasActivas: ofertasActivasSubconsulta,
+    })
+    .from(empresas)
+    .where(eq(empresas.id, id))
+    .limit(1);
+
+  if (!empresa) {
+    return null;
+  }
+
+  const filasOfertas = await db
+    .select({
+      id: ofertas.id,
+      titulo: ofertas.titulo,
+      ubicacion: ofertas.ubicacion,
+      sueldo: ofertas.sueldo,
+      puntuacion: puntuacionRecienteOferta,
+      estado: estadoEfectivoOferta,
+      desaparecida: ofertas.desaparecida,
+      primeraVez: ofertas.primeraVez,
+      ultimaVez: ofertas.ultimaVez,
+    })
+    .from(ofertas)
+    .leftJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
+    .where(eq(ofertas.empresaId, id))
+    .orderBy(
+      asc(ofertas.desaparecida),
+      sql`${puntuacionRecienteOferta} desc nulls last`,
+      desc(ofertas.id),
+    )
+    .limit(LIMITE_OFERTAS_DETALLE_EMPRESA);
+
+  const pasadasRecientes = await db
+    .select({
+      id: ejecuciones.id,
+      inicio: ejecuciones.inicio,
+      resultado: ejecuciones.resultado,
+      errores: ejecuciones.errores,
+    })
+    .from(ejecuciones)
+    .orderBy(desc(ejecuciones.inicio), desc(ejecuciones.id))
+    .limit(LIMITE_PASADAS_DETALLE_EMPRESA);
+
+  return {
+    id: empresa.id,
+    nombre: empresa.nombre,
+    estado: empresa.estado,
+    ats: empresa.ats,
+    atsSlug: empresa.atsSlug,
+    urlEmpleo: empresa.urlEmpleo,
+    creadaEn: empresa.creadaEn,
+    ofertasActivas: Number(empresa.ofertasActivas ?? 0),
+    ofertas: filasOfertas,
+    erroresRecientes: extraerErroresPasadasEmpresa(id, pasadasRecientes),
+  };
 }
