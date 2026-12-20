@@ -979,6 +979,80 @@ describe("ejecutarPasada", () => {
       ]);
     });
 
+    it("el lote que recibe puntuarLote va intercalado por empresa aunque una tenga muchas ofertas", async () => {
+      // Empresa "uno" con 4 ofertas, "dos" con 1, "tres" con 2. Entrada: uno, uno, uno, uno, dos, tres, tres.
+      const puntuarLote = loteSimulado(() => puntuada(70));
+      const conector = vi.fn<Conector>(async (slug) => {
+        const cuantas = slug === "uno" ? 4 : slug === "dos" ? 1 : 2;
+        return Array.from({ length: cuantas }, (_, i) =>
+          ofertaPuntuable(`${slug}-${i + 1}`, { slug }),
+        );
+      });
+      const { ejecutar } = montar({
+        empresas: [empresa(1, { atsSlug: "uno" }), empresa(2, { atsSlug: "dos" }), empresa(3, { atsSlug: "tres" })],
+        conectores: { greenhouse: conector },
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      const resumen = await ejecutar();
+
+      expect(puntuarLote).toHaveBeenCalledTimes(1);
+      const lote = puntuarLote.mock.calls[0]?.[0] ?? [];
+      expect(lote.map((o) => o.idExterno)).toEqual([
+        "uno-1",
+        "dos-1",
+        "tres-1",
+        "uno-2",
+        "tres-2",
+        "uno-3",
+        "uno-4",
+      ]);
+      expect(resumen.ofertasNuevas).toBe(7);
+    });
+
+    it("con el tope agotado a mitad de lote, las puntuadas incluyen una oferta de cada empresa y el resto cuenta como tope_diario", async () => {
+      // Tras el reparto el lote es uno-1, dos-1, tres-1, uno-2, tres-2, uno-3, uno-4.
+      // Solo las tres primeras se puntuan; el resto vuelve como tope_diario.
+      const puntuarLote = vi.fn(async (ofertas: OfertaNormalizada[]) =>
+        ofertas.map((o, indice) =>
+          indice < 3
+            ? puntuada(70, [o.slug ?? ""])
+            : sinPuntuar("tope_diario", "Tope diario alcanzado"),
+        ),
+      );
+      const conector = vi.fn<Conector>(async (slug) => {
+        const cuantas = slug === "uno" ? 4 : slug === "dos" ? 1 : 2;
+        return Array.from({ length: cuantas }, (_, i) =>
+          ofertaPuntuable(`${slug}-${i + 1}`, { slug }),
+        );
+      });
+      const { ejecutar, repo } = montar({
+        empresas: [empresa(1, { atsSlug: "uno" }), empresa(2, { atsSlug: "dos" }), empresa(3, { atsSlug: "tres" })],
+        conectores: { greenhouse: conector },
+        puntuacion: dependencias(puntuarLote),
+      });
+
+      const resumen = await ejecutar();
+
+      const motivosGuardados = vi
+        .mocked(repo.guardarPuntuacion)
+        .mock.calls.map(([, datos]) => datos.motivo);
+      expect(motivosGuardados).toHaveLength(3);
+      expect(motivosGuardados).toEqual(expect.arrayContaining(["uno", "dos", "tres"]));
+      expect(resumen).toMatchObject({
+        ofertasNuevas: 7,
+        ofertasPuntuadas: 3,
+        ofertasSinPuntuar: 4,
+      });
+      expect(resumen.claude).toEqual({ topeAlcanzado: 4, fallos: 0 });
+      expect(resumen.errores).toEqual([
+        expect.objectContaining({
+          empresaId: 0,
+          mensaje: expect.stringMatching(/Tope diario.*4|4.*Tope diario/),
+        }),
+      ]);
+    });
+
     it("si guardarPuntuacion lanza, esa oferta cuenta como sin puntuar y las demas se siguen guardando", async () => {
       const puntuarLote = loteSimulado(() => puntuada(70));
       const conector = vi.fn<Conector>(async () => [ofertaPuntuable("1"), ofertaPuntuable("2")]);
