@@ -237,7 +237,7 @@ export function crearServicioAsistente(deps: DepsServicioAsistente): ServicioAsi
               estado: 200,
               cuerpo: {
                 sesionId,
-                mensajeId,
+                mensajeId: String(mensajeId),
                 respuesta: salida.texto,
                 propuestas: [],
                 uso: {
@@ -292,14 +292,14 @@ export function crearServicioAsistente(deps: DepsServicioAsistente): ServicioAsi
       cuerpo: {
         sesionId,
         mensajes: mensajes.map((m) => ({
-          id: m.id,
+          id: String(m.id),
           rol: m.rol,
           texto: m.texto,
           resultado: m.resultado,
           creadoEn: m.creadoEn.toISOString(),
         })),
         propuestas: propuestas.map((p) => ({
-          id: p.id,
+          id: String(p.id),
           tipo: p.tipo,
           ofertaId: p.ofertaId,
           ofertaTitulo: p.ofertaTitulo,

@@ -39,7 +39,7 @@ afterEach(() => {
 describe("llamarWorker", () => {
   it("envia POST JSON a la ruta interna con cabeceras de firma verificables", async () => {
     const fetchFalso = vi.fn<typeof fetch>(async () =>
-      respuestaJson(200, { sesionId: randomUUID(), mensajeId: randomUUID(), respuesta: "ok" }),
+      respuestaJson(200, { sesionId: randomUUID(), mensajeId: "42", respuesta: "ok" }),
     );
     vi.stubGlobal("fetch", fetchFalso);
     const env = entornoDePrueba();

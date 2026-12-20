@@ -103,7 +103,7 @@ function respuestaWorker(cuerpo: unknown = {}): { estado: number; cuerpo: unknow
     estado: 200,
     cuerpo: {
       sesionId: randomUUID(),
-      mensajeId: randomUUID(),
+      mensajeId: "42",
       respuesta: "Respuesta de prueba",
       ...(typeof cuerpo === "object" && cuerpo !== null ? cuerpo : {}),
     },
@@ -245,7 +245,7 @@ describe("POST /api/asistente/mensajes con sesion valida", () => {
 
   it("con respuesta 200 del worker devuelve solo sesionId, mensajeId, respuesta y propuestas vacias", async () => {
     const sesionId = randomUUID();
-    const mensajeId = randomUUID();
+    const mensajeId = "42";
     vi.mocked(llamarWorker).mockResolvedValue({
       estado: 200,
       cuerpo: {
@@ -267,6 +267,47 @@ describe("POST /api/asistente/mensajes con sesion valida", () => {
       propuestas: [],
     });
   });
+
+  it("con respuesta 200 del worker y mensajeId entero positivo no descarta la respuesta y la normaliza a cadena", async () => {
+    const sesionId = randomUUID();
+    vi.mocked(llamarWorker).mockResolvedValue({
+      estado: 200,
+      cuerpo: {
+        sesionId,
+        mensajeId: 42,
+        respuesta: "Hay tres ofertas nuevas.",
+      },
+    });
+
+    const respuesta = await POST(pedirConCookie(CUERPO_VALIDO));
+
+    expect(respuesta.status).toBe(200);
+    expect(await respuesta.json()).toEqual({
+      sesionId,
+      mensajeId: "42",
+      respuesta: "Hay tres ofertas nuevas.",
+      propuestas: [],
+    });
+  });
+
+  it.each(["", "   ", 0, -1, 1.5, null, undefined, {}])(
+    "con respuesta 200 del worker y mensajeId invalido (%j) responde 502 error_asistente",
+    async (mensajeIdInvalido) => {
+      vi.mocked(llamarWorker).mockResolvedValue({
+        estado: 200,
+        cuerpo: {
+          sesionId: randomUUID(),
+          mensajeId: mensajeIdInvalido,
+          respuesta: "Respuesta de prueba",
+        },
+      });
+
+      const respuesta = await POST(pedirConCookie(CUERPO_VALIDO));
+
+      expect(respuesta.status).toBe(502);
+      expect(await respuesta.json()).toEqual({ error: "error_asistente" });
+    },
+  );
 
   it("recorta la respuesta del modelo a 4000 caracteres", async () => {
     vi.mocked(llamarWorker).mockResolvedValue(respuestaWorker({ respuesta: "a".repeat(4500) }));
