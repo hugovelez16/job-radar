@@ -538,8 +538,15 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
       continue;
     }
 
+    let ofertas: Awaited<ReturnType<NonNullable<typeof conector>>>;
     try {
-      const ofertas = await conector(atsSlug);
+      ofertas = await conector(atsSlug);
+    } catch (error) {
+      registrarFallo(empresa.id, mensajeDe(error));
+      continue;
+    }
+
+    try {
       for (const oferta of ofertas) {
         const { id, creada } = await repo.guardarOferta(
           empresa.id,
@@ -552,6 +559,13 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
           candidatas.push({ ofertaId: id, empresaId: empresa.id, oferta });
         }
       }
+    } catch (error) {
+      // El error de escritura puede incluir titulo o texto de la oferta: se registra solo el tipo de fallo.
+      registrarFallo(empresa.id, mensajeErrorBd(error));
+      continue;
+    }
+
+    try {
       if (ofertas.length === 0) {
         await avisarSinOfertas(empresa);
       }
