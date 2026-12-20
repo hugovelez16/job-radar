@@ -142,20 +142,22 @@ describe("construirArgumentos", () => {
     expect(JSON.parse(valor ?? "null")).toEqual(ESQUEMA_SALIDA_JSON);
   });
 
-  it("el JSON Schema exige veredicto y motivo_veredicto", () => {
+  it("el JSON Schema exige datos_extraidos y valoracion en la raiz", () => {
     const esquema = JSON.parse(valorTras(args, "--json-schema") ?? "null") as {
       required: string[];
     };
 
-    expect(esquema.required).toEqual(expect.arrayContaining(["veredicto", "motivo_veredicto"]));
+    expect(esquema.required).toEqual(expect.arrayContaining(["datos_extraidos", "valoracion"]));
   });
 
-  it("el JSON Schema exige resumen", () => {
+  it("el JSON Schema exige veredicto, motivo_veredicto y resumen dentro de valoracion", () => {
     const esquema = JSON.parse(valorTras(args, "--json-schema") ?? "null") as {
-      required: string[];
+      properties: { valoracion: { required: string[] } };
     };
 
-    expect(esquema.required).toEqual(expect.arrayContaining(["resumen"]));
+    expect(esquema.properties.valoracion.required).toEqual(
+      expect.arrayContaining(["veredicto", "motivo_veredicto", "resumen"]),
+    );
   });
 
   it("desactiva todas las herramientas integradas con --tools vacio", () => {
@@ -345,7 +347,7 @@ describe("puntuarOferta con el ejecutable falso", () => {
     // Oferta remota en Espana sin ambitos, anos ni sueldo, con el juicio del modo ok:
     // puesto 25 + aprendizaje 20 + ubicacion 20 + ambitos 0 + sueldo sin dato 5
     // + tipo 5 + contrato 5 + experiencia sin anos 5 = 85. Sin penalizaciones.
-    expect(resultado).toEqual({
+    expect(resultado).toMatchObject({
       estado: "puntuada",
       puntuacion: 85,
       desglose: expect.objectContaining({ version: 1, prioridad: "aprender", total: 85 }),
@@ -357,6 +359,9 @@ describe("puntuarOferta con el ejecutable falso", () => {
     });
     expect(resultado).not.toHaveProperty("avisoVeredicto");
     expect(resultado).not.toHaveProperty("avisoResumen");
+    expect(resultado).toHaveProperty("datosExtraidos.zona_ubicacion", "remoto_espana");
+    expect(resultado).toHaveProperty("avisosEvidencia", []);
+    expect(resultado).toHaveProperty("filtroDuro.decision", "pasar");
   });
 
   it("modo ok devuelve un desglose con las ocho variables del baremo y la puntuacion en 0..100", async () => {
@@ -707,5 +712,73 @@ describe("puntuarOferta, resumen del modelo", () => {
 
     const argv = leerRegistro(registro).argv;
     expect(valorTras(argv, "--system-prompt")).toMatch(/resumen/);
+  });
+});
+
+describe("puntuarOferta, extraccion y valoracion en una llamada", () => {
+  it("Getafe extraido como espana: la ubicacion usa factores.ubicacion.espana y no desconocida", async () => {
+    const { entorno } = entornoFalso("getafe");
+
+    const resultado = await puntuarOferta(
+      oferta({ ubicacion: "Getafe (Madrid)" }),
+      perfilReal,
+      opciones(entorno),
+    );
+
+    expect(resultado).toMatchObject({
+      estado: "puntuada",
+      datosExtraidos: { zona_ubicacion: "espana", ubicacion_normalizada: "Getafe, Madrid" },
+      filtroDuro: { decision: "pasar" },
+    });
+    if (resultado.estado !== "puntuada") {
+      return;
+    }
+    expect(resultado.desglose.variables.find((v) => v.variable === "ubicacion")).toMatchObject({
+      factor: perfilReal.baremo.factores.ubicacion.espana,
+      detalle: "espana",
+    });
+  });
+
+  it("una evidencia inventada no descarta la oferta: sigue puntuada con aviso y sin eco de la cita", async () => {
+    const { entorno } = entornoFalso("evidencia_inventada");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado).toMatchObject({
+      estado: "puntuada",
+      puntuacion: 85,
+      avisosEvidencia: ["evidencia de requisitos no aparece en la oferta"],
+    });
+    if (resultado.estado !== "puntuada") {
+      throw new Error("se esperaba puntuada");
+    }
+    // El aviso no repite la cita; la cita se conserva en el dato para que la ficha la muestre.
+    expect(JSON.stringify(resultado.avisosEvidencia)).not.toContain("COBOL");
+  });
+
+  it.each([
+    ["una clave extra en datos_extraidos", "campo_extra", "valor-que-no-debe-aparecer"],
+    ["un sueldo con min mayor que max", "sueldo_invertido", "40000"],
+    ["un sueldo sin moneda", "sueldo_sin_moneda", "28000"],
+    ["contrato dentro de valoracion", "contrato_en_valoracion", "indefinido"],
+  ])("con %s devuelve salida_invalida con detalle fijo y sin eco del contenido", async (_nombre, modo, eco) => {
+    const { entorno } = entornoFalso(modo);
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado).toEqual({
+      estado: "sin_puntuar",
+      razon: "salida_invalida",
+      detalle: "La salida estructurada no cumple el esquema",
+    });
+    expect(JSON.stringify(resultado)).not.toContain(eco);
+  });
+
+  it("la llamada sigue sin herramientas integradas", async () => {
+    const { entorno, registro } = entornoFalso("ok");
+
+    await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(valorTras(leerRegistro(registro).argv, "--tools")).toBe("");
   });
 });

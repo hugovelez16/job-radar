@@ -1,4 +1,5 @@
 import type { OfertaNormalizada } from "../connectors/types.js";
+import type { DatosExtraidos } from "./extraccion.js";
 import type { NivelUbicacion, Perfil } from "./perfil.js";
 import { normalizarTexto } from "./texto.js";
 import { clasificarUbicacion } from "./ubicacion.js";
@@ -166,6 +167,88 @@ function evaluarExperiencia(oferta: OfertaNormalizada, perfil: Perfil): string[]
     ];
   }
   return [];
+}
+
+// Sueldo anual en EUR a partir de los datos extraidos por el modelo. Null si falta cifra,
+// moneda o periodo anual/mensual, o si la moneda no tiene tipo de cambio en el perfil.
+export function sueldoAnualEurDeDatos(datos: DatosExtraidos, perfil: Perfil): SueldoAnualEur | null {
+  const { sueldo_min: min, sueldo_max: max, sueldo_moneda: monedaDato, sueldo_periodo: periodo } = datos;
+  if (min === null && max === null) {
+    return null;
+  }
+  if (monedaDato === null) {
+    return null;
+  }
+
+  let multiplicador: number;
+  if (periodo === "ano") {
+    multiplicador = 1;
+  } else if (periodo === "mes") {
+    multiplicador = 12;
+  } else {
+    return null;
+  }
+
+  const moneda = monedaDato.toUpperCase();
+  let cambio: number;
+  if (moneda === perfil.sueldo.moneda.toUpperCase()) {
+    cambio = 1;
+  } else {
+    const tipo = perfil.baremo.sueldo.tipos_de_cambio[moneda];
+    if (tipo === undefined) {
+      return null;
+    }
+    cambio = tipo;
+  }
+
+  const factor = multiplicador * cambio;
+  const minimo = min ?? max;
+  const maximo = max ?? min;
+  if (minimo === null || maximo === null) {
+    return null;
+  }
+  return { minimo: minimo * factor, maximo: maximo * factor };
+}
+
+// Filtro duro sobre los datos extraidos: misma politica que evaluarOferta, sin reclasificar
+// la ubicacion. Pura: sin red ni hora.
+export function evaluarFiltroDuro(datos: DatosExtraidos, perfil: Perfil): ResultadoReglas {
+  const motivos: string[] = [];
+  const zona = datos.zona_ubicacion;
+
+  if (zona === null) {
+    motivos.push(`${PREFIJO_SENAL_DEBIL} ubicacion sin zona`);
+  } else if (zona === "fuera_de_europa") {
+    motivos.push("ubicacion: presencial o hibrido fuera de Europa");
+  } else if (zona === "remoto_fuera_de_europa") {
+    motivos.push("ubicacion: remoto limitado a una region fuera de Europa");
+  } else if (!perfil.ubicacion.aceptadas.includes(zona)) {
+    motivos.push(`ubicacion: zona ${zona} no aceptada`);
+  }
+
+  const sueldo = sueldoAnualEurDeDatos(datos, perfil);
+  const minimoOrientativo = perfil.sueldo.minimo_orientativo;
+  if (
+    sueldo !== null &&
+    sueldo.maximo < minimoOrientativo &&
+    zona !== null &&
+    (NIVELES_QUE_DESCARTAN_POR_SUELDO as readonly string[]).includes(zona)
+  ) {
+    motivos.push(
+      `sueldo: maximo anual ${Math.round(sueldo.maximo)} ${perfil.sueldo.moneda} por debajo del minimo orientativo ${minimoOrientativo}`,
+    );
+  }
+
+  const experiencia = datos.experiencia_anos_min;
+  const aviso = perfil.experiencia_pedida.aviso_sobre_anos;
+  if (experiencia !== null && experiencia > aviso) {
+    motivos.push(
+      `${PREFIJO_SENAL_DEBIL} pide ${experiencia} anos de experiencia (aviso del perfil: ${aviso})`,
+    );
+  }
+
+  const descarta = motivos.some((motivo) => !motivo.startsWith(PREFIJO_SENAL_DEBIL));
+  return { decision: descarta ? "descartar" : "pasar", motivos };
 }
 
 export function evaluarOferta(oferta: OfertaNormalizada, perfil: Perfil): ResultadoReglas {

@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import type { DesglosePuntuacion } from "@job-radar/db";
 import type { OfertaNormalizada } from "../connectors/types.js";
 import { calcularPuntuacion, type ResultadoBaremo } from "./baremo.js";
+import {
+  salidaExtraccionSchema,
+  verificarEvidencias,
+  type DatosExtraidos,
+} from "./extraccion.js";
 import type { Perfil } from "./perfil.js";
 import {
   ESQUEMA_SALIDA_JSON,
@@ -10,9 +15,9 @@ import {
   construirPromptSistema,
   extraerResumen,
   extraerVeredicto,
-  salidaPuntuacionSchema,
   type Veredicto,
 } from "./prompt.js";
+import { evaluarFiltroDuro, type ResultadoReglas } from "./reglas.js";
 
 export type RazonSinPuntuar =
   | "tope_diario"
@@ -27,6 +32,10 @@ export type ResultadoPuntuacion =
       puntuacion: number;
       desglose: DesglosePuntuacion;
       motivos: string[];
+      datosExtraidos: DatosExtraidos;
+      // Citas de evidencia que no aparecen en la oferta; informativo, no descarta datos.
+      avisosEvidencia: string[];
+      filtroDuro: ResultadoReglas;
       modelo: string;
       veredicto: Veredicto;
       motivoVeredicto: string | null;
@@ -281,16 +290,27 @@ function sinPuntuar(razon: RazonSinPuntuar, detalle: string): ResultadoPuntuacio
   return { estado: "sin_puntuar", razon, detalle: limitarDetalle(detalle) };
 }
 
-// Quita el veredicto y el resumen del objeto estructurado: el esquema de baremo no los conoce.
+// Quita el veredicto y el resumen de la valoracion: el esquema de baremo no los conoce.
 const CLAVES_AUXILIARES = ["veredicto", "motivo_veredicto", "resumen"];
 
+function esObjeto(valor: unknown): valor is Record<string, unknown> {
+  return typeof valor === "object" && valor !== null && !Array.isArray(valor);
+}
+
+function valoracionDe(salida: unknown): unknown {
+  return esObjeto(salida) ? salida.valoracion : undefined;
+}
+
 function sinCamposAuxiliares(salida: unknown): unknown {
-  if (typeof salida !== "object" || salida === null || Array.isArray(salida)) {
+  if (!esObjeto(salida) || !esObjeto(salida.valoracion)) {
     return salida;
   }
-  return Object.fromEntries(
-    Object.entries(salida).filter(([clave]) => !CLAVES_AUXILIARES.includes(clave)),
-  );
+  return {
+    ...salida,
+    valoracion: Object.fromEntries(
+      Object.entries(salida.valoracion).filter(([clave]) => !CLAVES_AUXILIARES.includes(clave)),
+    ),
+  };
 }
 
 // Nunca lanza. Todo fallo se devuelve como sin_puntuar.
@@ -347,20 +367,22 @@ export async function puntuarOferta(
     return sinPuntuar("error_api", redactar(motivo));
   }
 
-  const validado = salidaPuntuacionSchema.safeParse(sinCamposAuxiliares(campos.structured_output));
+  const validado = salidaExtraccionSchema.safeParse(sinCamposAuxiliares(campos.structured_output));
   if (!validado.success) {
     return sinPuntuar("salida_invalida", "La salida estructurada no cumple el esquema");
   }
 
   // Un veredicto ausente o invalido no invalida la salida: se trata como aceptar.
-  const veredicto = extraerVeredicto(campos.structured_output);
+  const veredicto = extraerVeredicto(valoracionDe(campos.structured_output));
   // Un resumen ausente o invalido tampoco invalida la salida: se guarda sin resumen.
-  const resumen = extraerResumen(campos.structured_output);
+  const resumen = extraerResumen(valoracionDe(campos.structured_output));
 
-  const { motivos, ...juicio } = validado.data;
+  const datosExtraidos = validado.data.datos_extraidos;
+  const avisosEvidencia = verificarEvidencias(datosExtraidos, oferta);
+  const { motivos, ...juicio } = validado.data.valoracion;
   let calculo: ResultadoBaremo;
   try {
-    calculo = calcularPuntuacion(oferta, perfil, juicio);
+    calculo = calcularPuntuacion(oferta, perfil, datosExtraidos, juicio);
   } catch (error) {
     return sinPuntuar("salida_invalida", redactar(`No se pudo calcular el baremo: ${mensajeError(error)}`));
   }
@@ -370,6 +392,9 @@ export async function puntuarOferta(
     puntuacion: calculo.puntuacion,
     desglose: calculo.desglose,
     motivos,
+    datosExtraidos,
+    avisosEvidencia,
+    filtroDuro: evaluarFiltroDuro(datosExtraidos, perfil),
     modelo: config.modelo,
     veredicto: veredicto.veredicto,
     motivoVeredicto: veredicto.motivo,
