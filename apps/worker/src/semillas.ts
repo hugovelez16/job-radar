@@ -1,5 +1,6 @@
 // Siembra de empresas desde el perfil: las semillas las puso el propietario, asi que un ATS
-// conocido con conector entra ya aprobado. Nunca actualiza filas existentes.
+// conocido con conector entra ya aprobado. Las filas existentes no se modifican, salvo que no
+// tengan ATS: entonces se les completa ats, ats_slug y url_empleo desde la semilla.
 
 import { z } from "zod";
 import { normalizarNombre, slugsCandidatos } from "./discovery/normalizar.js";
@@ -19,8 +20,24 @@ export interface EmpresaSemillaNueva {
   urlEmpleo: string | null;
 }
 
+export interface EmpresaSinAts {
+  id: number;
+  nombre: string;
+  estado: string;
+}
+
+export interface DatosCompletarAts {
+  ats: string;
+  atsSlug: string;
+  urlEmpleo: string | null;
+  estado: "aprobada" | null;
+}
+
 export interface RepositorioSemillas {
   listarNombresEmpresas(): Promise<string[]>;
+  listarEmpresasSinAts(): Promise<EmpresaSinAts[]>;
+  // Devuelve false si no habia nada que completar o hay conflicto ats + slug.
+  completarAts(id: number, datos: DatosCompletarAts): Promise<boolean>;
   // Devuelve false si ya existia (conflicto ats + slug).
   insertarEmpresa(empresa: EmpresaSemillaNueva): Promise<boolean>;
 }
@@ -42,6 +59,7 @@ export interface ResumenSiembra {
   aprobadas: number;
   candidatas: number;
   candidatasConAts: number;
+  completadas: number;
   avisos: number;
   errores: number;
 }
@@ -162,6 +180,7 @@ export async function sembrarEmpresas(opciones: OpcionesSembrar): Promise<Resume
     aprobadas: 0,
     candidatas: 0,
     candidatasConAts: 0,
+    completadas: 0,
     avisos: 0,
     errores: 0,
   };
@@ -172,6 +191,21 @@ export async function sembrarEmpresas(opciones: OpcionesSembrar): Promise<Resume
 
   const conocidos = new Set((await repositorio.listarNombresEmpresas()).map(normalizarNombre));
 
+  // Se carga una sola vez, y solo cuando una semilla con ATS ya existe por nombre.
+  let sinAts: Map<string, EmpresaSinAts> | null = null;
+  const cargarSinAts = async (): Promise<Map<string, EmpresaSinAts>> => {
+    if (sinAts === null) {
+      sinAts = new Map();
+      for (const fila of await repositorio.listarEmpresasSinAts()) {
+        const claveFila = normalizarNombre(fila.nombre);
+        if (!sinAts.has(claveFila)) {
+          sinAts.set(claveFila, fila);
+        }
+      }
+    }
+    return sinAts;
+  };
+
   for (const semilla of semillas) {
     const clave = normalizarNombre(semilla.nombre);
     if (clave === "") {
@@ -180,7 +214,39 @@ export async function sembrarEmpresas(opciones: OpcionesSembrar): Promise<Resume
       continue;
     }
     if (conocidos.has(clave)) {
-      resumen.existentes++;
+      if (semilla.ats === null || semilla.atsSlug === null) {
+        resumen.existentes++;
+        continue;
+      }
+      try {
+        const pendientes = await cargarSinAts();
+        const pendiente = pendientes.get(clave);
+        if (pendiente === undefined) {
+          resumen.existentes++;
+          continue;
+        }
+        // Cada fila se completa una sola vez aunque haya semillas repetidas.
+        pendientes.delete(clave);
+        const aprobar = atsConConector.has(semilla.ats) && pendiente.estado === "candidata";
+        const completada = await repositorio.completarAts(pendiente.id, {
+          ats: semilla.ats,
+          atsSlug: semilla.atsSlug,
+          urlEmpleo: semilla.urlEmpleo,
+          estado: aprobar ? "aprobada" : null,
+        });
+        if (completada) {
+          resumen.completadas++;
+        } else {
+          log.warn(
+            `[WARNING] Semilla "${semilla.nombre}": no se pudo completar el ATS (conflicto ats + slug o fila ya completada)`,
+          );
+          resumen.avisos++;
+          resumen.existentes++;
+        }
+      } catch (error) {
+        log.error(`[ERROR] Semilla "${semilla.nombre}" no procesada: ${mensajeDe(error)}`);
+        resumen.errores++;
+      }
       continue;
     }
     conocidos.add(clave);
@@ -247,7 +313,8 @@ export async function sembrarEmpresas(opciones: OpcionesSembrar): Promise<Resume
 
   log.info(
     `[INFO] Siembra de empresas: ${resumen.aprobadas} aprobadas, ${resumen.candidatas} candidatas ` +
-      `(${resumen.candidatasConAts} con ATS), ${resumen.existentes} existentes, ` +
+      `(${resumen.candidatasConAts} con ATS), ${resumen.completadas} completadas, ` +
+      `${resumen.existentes} existentes, ` +
       `${resumen.avisos} avisos, ${resumen.errores} errores`,
   );
   return resumen;

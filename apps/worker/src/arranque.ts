@@ -2,12 +2,14 @@ import { readFileSync } from "node:fs";
 import {
   actualizarEstadoEmpresa,
   actualizarEstadoOferta,
+  completarAts,
   contarEjecucionesDesde,
   createDb,
   crearRepositorioPasada,
   insertarEmpresaCandidata,
   insertarEmpresaSemilla,
   listarCandidatasDesde,
+  listarEmpresasSinAts,
   listarNombresEmpresas,
   listarOfertasNuevasDesde,
 } from "@job-radar/db";
@@ -108,6 +110,8 @@ async function sembrarDesdePerfil(
       semillas: leerSemillas(perfil),
       repositorio: {
         listarNombresEmpresas: () => listarNombresEmpresas(db),
+        listarEmpresasSinAts: () => listarEmpresasSinAts(db),
+        completarAts: (id, datos) => completarAts(db, id, datos),
         insertarEmpresa: (empresa) => insertarEmpresaSemilla(db, empresa),
       },
       atsConConector: new Set(Object.keys(conectores)),
