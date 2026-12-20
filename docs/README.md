@@ -21,4 +21,5 @@ Que leer segun la tarea:
 | Entorno local de desarrollo con recarga en caliente y datos de ejemplo | `docs/operaciones/entorno-local.md` |
 | Migraciones en produccion: orden de despliegue, base aplicada a mano y recuperacion | `docs/operaciones/migraciones.md` |
 | Primer arranque del worker, empresas semilla y pasada a demanda | `docs/operaciones/primer-arranque.md` |
+| Servidor interno del asistente: activacion, variables, aislamiento y version del CLI probada | `docs/operaciones/asistente-interno.md` |
 | Lo que busca el usuario | `config/perfil.yaml` |
