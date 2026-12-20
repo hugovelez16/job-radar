@@ -35,4 +35,30 @@ describe("CabeceraApp", () => {
     expect(html).not.toContain("/api/logout");
     expect(html).not.toContain("Cerrar sesion");
   });
+
+  it("pinta el logo como svg con role=img y nombre accesible en espanol", () => {
+    const html = renderToStaticMarkup(<CabeceraApp />);
+
+    expect(html).toMatch(/<svg[^>]*role="img"[^>]*aria-label="Logotipo de job-radar"/);
+  });
+
+  it("el enlace de la marca contiene el logo y el texto job-radar y apunta a /ofertas", () => {
+    const html = renderToStaticMarkup(<CabeceraApp />);
+
+    const enlacesMarca = [...html.matchAll(/<a\b[^>]*href="\/ofertas"[^>]*>((?:(?!<\/a>)[\s\S])*)<\/a>/g)]
+      .map((coincidencia) => coincidencia[0])
+      .filter((enlace) => enlace.includes("<svg") && enlace.includes(">job-radar<"));
+
+    expect(enlacesMarca).toHaveLength(1);
+  });
+
+  it("el svg del logo no usa text ni font-family", () => {
+    const html = renderToStaticMarkup(<CabeceraApp />);
+
+    const logo = html.match(/<svg[^>]*role="img"[\s\S]*?<\/svg>/)?.[0];
+
+    expect(logo).toBeDefined();
+    expect(logo).not.toMatch(/<text\b/);
+    expect(logo).not.toContain("font-family");
+  });
 });
