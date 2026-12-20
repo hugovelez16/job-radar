@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parsearChangelog, trocearReferencias, urlReferencia } from "./changelog";
+import {
+  derivarTitular,
+  parsearChangelog,
+  trocearReferencias,
+  trocearTexto,
+  urlReferencia,
+} from "./changelog";
 
 function lineas(...filas: string[]): string {
   return filas.join("\n");
@@ -306,5 +312,162 @@ describe("trocearReferencias", () => {
 
     expect(trozos.map((trozo) => trozo.texto).join("")).toBe("");
     expect(trozos.some((trozo) => trozo.referencia !== undefined)).toBe(false);
+  });
+});
+
+describe("derivarTitular", () => {
+  it("usa los dos puntos como separador: titular antes y detalle despues", () => {
+    expect(derivarTitular("Pagina de novedades: muestra el changelog (#204)")).toEqual({
+      titular: "Pagina de novedades",
+      detalle: "muestra el changelog (#204)",
+    });
+  });
+
+  it("usa un punto seguido de espacio como separador", () => {
+    expect(derivarTitular("Ajusta el parser. Anade pruebas (#10)")).toEqual({
+      titular: "Ajusta el parser",
+      detalle: "Anade pruebas (#10)",
+    });
+  });
+
+  it("usa un punto al final del texto como separador y deja el detalle vacio", () => {
+    expect(derivarTitular("Ajusta el parser.")).toEqual({
+      titular: "Ajusta el parser",
+      detalle: "",
+    });
+  });
+
+  it("recorta los espacios del titular y del detalle", () => {
+    expect(derivarTitular("Titulo   :   detalle con espacios   ")).toEqual({
+      titular: "Titulo",
+      detalle: "detalle con espacios",
+    });
+  });
+
+  it("ignora los dos puntos que estan dentro de backticks", () => {
+    const texto = "Corrige `a: b` en el filtro";
+
+    expect(derivarTitular(texto)).toEqual({ titular: texto, detalle: "" });
+  });
+
+  it("usa el separador que queda fuera de backticks aunque haya otro dentro", () => {
+    expect(derivarTitular("Corrige `a: b` en el filtro: detalle")).toEqual({
+      titular: "Corrige `a: b` en el filtro",
+      detalle: "detalle",
+    });
+  });
+
+  it("ignora el punto de una ruta dentro de backticks", () => {
+    const texto = "Cambia `apps/web/foo.ts` sin tocar nada mas";
+
+    expect(derivarTitular(texto)).toEqual({ titular: texto, detalle: "" });
+  });
+
+  it("no toma como separador el punto de un nombre de fichero sin espacio detras", () => {
+    const texto = "Toca ruta/fichero.ts en el arranque";
+
+    expect(derivarTitular(texto)).toEqual({ titular: texto, detalle: "" });
+  });
+
+  it("deja el texto completo como titular y el detalle vacio cuando es corto y no tiene separador", () => {
+    expect(derivarTitular("Pagina de novedades")).toEqual({
+      titular: "Pagina de novedades",
+      detalle: "",
+    });
+  });
+
+  it("corta un texto largo sin separador: titular terminado en puntos y sin cortar palabras", () => {
+    const texto = Array.from({ length: 40 }, (_, indice) => `termino${indice}`).join(" ");
+
+    const { titular, detalle } = derivarTitular(texto);
+    const base = titular.slice(0, -3);
+
+    expect(titular.endsWith("...")).toBe(true);
+    expect(titular.length).toBeLessThanOrEqual(113);
+    expect(texto.startsWith(base)).toBe(true);
+    expect(texto[base.length]).toBe(" ");
+    expect(detalle).toBe(texto.slice(base.length).trim());
+    expect(detalle).toContain("termino39");
+  });
+
+  it("no corta un span de backticks al recortar un texto largo", () => {
+    const codigo = "`" + "ruta_larga_".repeat(12) + "fichero`";
+    const texto = `Cambio inicial ${codigo} termina aqui`;
+
+    const { titular, detalle } = derivarTitular(texto);
+
+    expect(titular.endsWith("...")).toBe(true);
+    expect(titular.length).toBeLessThanOrEqual(113);
+    const base = titular.slice(0, -3);
+    expect((base.match(/`/g) ?? []).length % 2).toBe(0);
+    expect(detalle.length).toBeGreaterThan(0);
+  });
+
+  it("recorta a partir de un separador que cae mas alla de 110 caracteres", () => {
+    const inicio = "palabra ".repeat(20).trim();
+    const texto = `${inicio}: final`;
+
+    const { titular, detalle } = derivarTitular(texto);
+
+    expect(titular.endsWith("...")).toBe(true);
+    expect(titular.length).toBeLessThanOrEqual(113);
+    expect(detalle.endsWith(": final")).toBe(true);
+  });
+});
+
+describe("trocearTexto", () => {
+  it("separa los tramos entre backticks como codigo sin los backticks", () => {
+    expect(trocearTexto("Usa `Novedades` y `a.b`")).toEqual([
+      { texto: "Usa " },
+      { texto: "Novedades", codigo: true },
+      { texto: " y " },
+      { texto: "a.b", codigo: true },
+    ]);
+  });
+
+  it("enlaza los #n fuera de codigo y no enlaza los que estan dentro", () => {
+    const trozos = trocearTexto("Pagina (#204) con `#999` en codigo");
+
+    expect(trozos.find((trozo) => trozo.referencia === 204)?.texto).toBe("#204");
+    expect(trozos.some((trozo) => trozo.referencia === 999)).toBe(false);
+
+    const trozoCodigo = trozos.find((trozo) => trozo.texto === "#999");
+    expect(trozoCodigo?.codigo).toBe(true);
+    expect(trozoCodigo?.referencia).toBeUndefined();
+  });
+
+  it("enlaza un #n que sigue a un tramo de codigo", () => {
+    const trozos = trocearTexto("`ajuste` (#3)");
+
+    expect(trozos.find((trozo) => trozo.referencia === 3)?.texto).toBe("#3");
+    expect(trozos.find((trozo) => trozo.texto === "ajuste")?.codigo).toBe(true);
+  });
+
+  it("trata un backtick sin cerrar como texto literal", () => {
+    const texto = "Usa `codigo sin cerrar (#7)";
+    const trozos = trocearTexto(texto);
+
+    expect(trozos.map((trozo) => trozo.texto).join("")).toBe(texto);
+    expect(trozos.some((trozo) => trozo.codigo === true)).toBe(false);
+    expect(trozos.find((trozo) => trozo.referencia === 7)?.texto).toBe("#7");
+  });
+
+  it("devuelve el texto intacto como un unico trozo cuando no hay backticks ni referencias", () => {
+    expect(trocearTexto("Texto plano sin nada")).toEqual([{ texto: "Texto plano sin nada" }]);
+  });
+
+  it("deja el markup como texto literal y no lo interpreta", () => {
+    const entrada = "<script>alert(1)</script>";
+    const trozos = trocearTexto(entrada);
+
+    expect(trozos).toHaveLength(1);
+    expect(trozos[0]?.texto).toBe(entrada);
+    expect(trozos[0]?.codigo).toBeUndefined();
+  });
+
+  it("deja el markup dentro de backticks como texto de codigo literal", () => {
+    expect(trocearTexto("`<script>alert(1)</script>`")).toEqual([
+      { texto: "<script>alert(1)</script>", codigo: true },
+    ]);
   });
 });
