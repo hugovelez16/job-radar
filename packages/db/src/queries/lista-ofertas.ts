@@ -76,10 +76,14 @@ function normalizarDesplazamiento(desplazamiento: number | undefined): number {
 }
 
 function construirCondiciones(
-  filtro: Pick<FiltroListaOfertas, "estado" | "incluirDescartadas" | "busqueda">,
+  filtro: Pick<FiltroListaOfertas, "estado" | "incluirDescartadas" | "busqueda"> & {
+    soloOcultas?: boolean;
+  },
 ): SQL | undefined {
   const condiciones: SQL[] = [eq(ofertas.desaparecida, false)];
-  if (filtro.estado) {
+  if (filtro.soloOcultas) {
+    condiciones.push(sql`${estadoEfectivo} in ('descartada', 'rechazada_por_agente')`);
+  } else if (filtro.estado) {
     condiciones.push(sql`${estadoEfectivo} = ${filtro.estado}`);
   } else if (!filtro.incluirDescartadas) {
     condiciones.push(sql`${estadoEfectivo} not in ('descartada', 'rechazada_por_agente')`);
@@ -172,6 +176,36 @@ export async function contarOfertas(
     .innerJoin(empresas, eq(empresas.id, ofertas.empresaId))
     .leftJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
     .where(construirCondiciones(filtro));
+
+  return Number(fila?.total ?? 0);
+}
+
+// Total de ofertas no desaparecidas ocultadas por defecto (descartadas o rechazadas por el agente).
+export async function contarOfertasOcultas(
+  db: Db,
+  filtro: Pick<FiltroListaOfertas, "busqueda" | "modalidad"> = {},
+): Promise<number> {
+  const condiciones = construirCondiciones({
+    busqueda: filtro.busqueda,
+    soloOcultas: true,
+  });
+
+  if (filtro.modalidad) {
+    const filas = await db
+      .select({ titulo: ofertas.titulo, ubicacion: ofertas.ubicacion, texto: ofertas.texto })
+      .from(ofertas)
+      .innerJoin(empresas, eq(empresas.id, ofertas.empresaId))
+      .leftJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
+      .where(condiciones);
+    return filas.filter((fila) => detectarModalidad(fila) === filtro.modalidad).length;
+  }
+
+  const [fila] = await db
+    .select({ total: count() })
+    .from(ofertas)
+    .innerJoin(empresas, eq(empresas.id, ofertas.empresaId))
+    .leftJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
+    .where(condiciones);
 
   return Number(fila?.total ?? 0);
 }
