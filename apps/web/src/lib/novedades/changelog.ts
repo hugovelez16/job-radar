@@ -15,6 +15,12 @@ export interface SeccionNovedades {
 export interface TrozoNovedad {
   texto: string;
   referencia?: number;
+  codigo?: boolean;
+}
+
+export interface TitularNovedad {
+  titular: string;
+  detalle: string;
 }
 
 const TIPOS_CONOCIDOS: readonly string[] = [
@@ -30,6 +36,12 @@ const REPOSITORIO_URL = "https://github.com/hugovelez16/job-radar";
 // Patron de referencia a PR/issue: "#" seguido de digitos y sin caracteres de palabra detras.
 // Se usa siempre con matchAll o replace, que clonan la expresion y no arrastran lastIndex.
 const PATRON_REFERENCIA = /#(\d+)(?!\w)/g;
+
+// Tramo de codigo delimitado por backticks pareados. Un backtick sin cerrar es texto literal.
+// Se usa siempre con matchAll, que clona la expresion y no arrastra lastIndex.
+const PATRON_CODIGO = /`([^`]+)`/g;
+
+const LONGITUD_MAXIMA_TITULAR = 110;
 
 const REGEX_ENCABEZADO_UNRELEASED = /^## \[Unreleased\]\s*$/;
 const REGEX_ENCABEZADO_TIPO = /^###\s+(.+?)\s*$/;
@@ -120,6 +132,100 @@ export function trocearReferencias(texto: string): TrozoNovedad[] {
 
   if (posicion < texto.length) {
     trozos.push({ texto: texto.slice(posicion) });
+  }
+
+  return trozos;
+}
+
+interface TramoCodigo {
+  inicio: number;
+  fin: number;
+}
+
+function tramosDeCodigo(texto: string): TramoCodigo[] {
+  return Array.from(texto.matchAll(PATRON_CODIGO), (coincidencia) => {
+    const inicio = coincidencia.index ?? 0;
+    return { inicio, fin: inicio + coincidencia[0].length };
+  });
+}
+
+function dentroDeCodigo(indice: number, tramos: TramoCodigo[]): boolean {
+  return tramos.some((tramo) => indice >= tramo.inicio && indice < tramo.fin);
+}
+
+function separadorEn(texto: string, tramos: TramoCodigo[]): number {
+  for (let indice = 0; indice < texto.length; indice++) {
+    if (dentroDeCodigo(indice, tramos)) {
+      continue;
+    }
+    const caracter = texto.charAt(indice);
+    if (caracter === ":") {
+      return indice;
+    }
+    if (caracter === "." && (indice + 1 === texto.length || /\s/.test(texto.charAt(indice + 1)))) {
+      return indice;
+    }
+  }
+  return -1;
+}
+
+// Busca el espacio mas lejano dentro del limite de titular que no parta una palabra ni un tramo de codigo.
+function ultimoEspacioValido(texto: string, tramos: TramoCodigo[]): number {
+  const maximo = Math.min(LONGITUD_MAXIMA_TITULAR, texto.length - 1);
+  for (let indice = maximo; indice > 0; indice--) {
+    if (
+      /\s/.test(texto.charAt(indice)) &&
+      !dentroDeCodigo(indice, tramos) &&
+      texto.slice(0, indice).trim() !== ""
+    ) {
+      return indice;
+    }
+  }
+  return -1;
+}
+
+export function derivarTitular(texto: string): TitularNovedad {
+  const limpio = texto.trim();
+  const tramos = tramosDeCodigo(limpio);
+  const separador = separadorEn(limpio, tramos);
+
+  if (separador > 0 && separador <= LONGITUD_MAXIMA_TITULAR) {
+    return {
+      titular: limpio.slice(0, separador).trim(),
+      detalle: limpio.slice(separador + 1).trim(),
+    };
+  }
+
+  if (limpio.length <= LONGITUD_MAXIMA_TITULAR) {
+    return { titular: limpio, detalle: "" };
+  }
+
+  const corte = ultimoEspacioValido(limpio, tramos);
+  if (corte === -1) {
+    return { titular: limpio, detalle: "" };
+  }
+
+  return {
+    titular: `${limpio.slice(0, corte).trimEnd()}...`,
+    detalle: limpio.slice(corte).trim(),
+  };
+}
+
+export function trocearTexto(texto: string): TrozoNovedad[] {
+  const trozos: TrozoNovedad[] = [];
+  let posicion = 0;
+
+  for (const coincidencia of texto.matchAll(PATRON_CODIGO)) {
+    const inicio = coincidencia.index ?? 0;
+    if (inicio > posicion) {
+      trozos.push(...trocearReferencias(texto.slice(posicion, inicio)));
+    }
+    trozos.push({ texto: coincidencia[1] ?? "", codigo: true });
+    posicion = inicio + coincidencia[0].length;
+  }
+
+  if (posicion < texto.length) {
+    trozos.push(...trocearReferencias(texto.slice(posicion)));
   }
 
   return trozos;
