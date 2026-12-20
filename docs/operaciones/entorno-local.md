@@ -53,7 +53,7 @@ Si anades una dependencia nueva en `package.json`, reconstruye la imagen con `do
 
 `npm run db:seed` (ejecutado automaticamente por el servicio `seed` en desarrollo) inserta empresas y ofertas ficticias (dominios `.example`) que cubren:
 
-- Todos los estados (`nueva`, `interesa`, `aplicada`, `entrevista`, `descartada`).
+- Todos los estados (`nueva`, `interesa`, `aplicada`, `entrevista`, `descartada`, `rechazada_por_agente`).
 - Ofertas con puntuacion, una oferta sin puntuar, una sin sueldo y una marcada como `desaparecida`.
 - Candidaturas en estado `aplicada` y `entrevista` con fecha `CV enviado: AAAA-MM-DD` para probar el detalle y `GET /api/exportar`.
 

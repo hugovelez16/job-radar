@@ -15,13 +15,15 @@ export async function prepararPuntuacion(
   db: Db,
   ahora: () => Date = () => new Date(),
 ): Promise<DependenciasPuntuacion | null> {
+  // Fuera del try: cualquier fallo al cargar el perfil (invalido o no legible) aborta el arranque.
+  const perfil = cargarPerfil(env.JOB_RADAR_PERFIL ?? "config/perfil.yaml");
+
   if (!env.CLAUDE_CODE_OAUTH_TOKEN) {
     console.warn("[WARNING] Puntuacion desactivada (sin CLAUDE_CODE_OAUTH_TOKEN)");
     return null;
   }
 
   try {
-    const perfil = cargarPerfil(env.JOB_RADAR_PERFIL ?? "config/perfil.yaml");
     const config = leerConfigClaude(env);
     // Tope partido de las puntuaciones ya persistidas hoy (dia UTC).
     const tope = await crearTopeDiario({ db, maximo: config.maxLlamadasDia, ahora });

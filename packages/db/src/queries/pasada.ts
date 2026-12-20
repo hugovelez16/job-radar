@@ -7,6 +7,7 @@ import {
   ofertas,
   puntuaciones,
   resultadoEjecucionEnum,
+  type DesglosePuntuacion,
   type ErrorEjecucion,
 } from "../schema.js";
 import { upsertOferta, type EntradaOferta } from "./ofertas.js";
@@ -35,6 +36,11 @@ export interface PuntuacionPasada {
   puntuacion: number;
   motivo: string;
   modelo: string;
+  desglose?: DesglosePuntuacion | null;
+  // Resumen de la oferta redactado por el agente; sin valor se guarda null.
+  resumen?: string | null;
+  // true si el agente descarta la oferta: pasa su estado a 'rechazada_por_agente' (ver guardarPuntuacion).
+  rechazada?: boolean;
 }
 
 // Oferta activa sin puntuacion, con los campos que necesita el worker para puntuarla.

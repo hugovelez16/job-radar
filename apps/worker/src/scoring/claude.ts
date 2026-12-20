@@ -1,12 +1,17 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
+import type { DesglosePuntuacion } from "@job-radar/db";
 import type { OfertaNormalizada } from "../connectors/types.js";
+import { calcularPuntuacion, type ResultadoBaremo } from "./baremo.js";
 import type { Perfil } from "./perfil.js";
 import {
   ESQUEMA_SALIDA_JSON,
   construirPromptOferta,
   construirPromptSistema,
+  extraerResumen,
+  extraerVeredicto,
   salidaPuntuacionSchema,
+  type Veredicto,
 } from "./prompt.js";
 
 export type RazonSinPuntuar =
@@ -17,7 +22,21 @@ export type RazonSinPuntuar =
   | "timeout";
 
 export type ResultadoPuntuacion =
-  | { estado: "puntuada"; puntuacion: number; motivos: string[]; modelo: string }
+  | {
+      estado: "puntuada";
+      puntuacion: number;
+      desglose: DesglosePuntuacion;
+      motivos: string[];
+      modelo: string;
+      veredicto: Veredicto;
+      motivoVeredicto: string | null;
+      // Solo presente si el veredicto no era valido y se trato como aceptar.
+      avisoVeredicto?: string;
+      // Resumen de la oferta en espanol, o null si el modelo no dio uno valido.
+      resumen: string | null;
+      // Solo presente si el resumen no era valido; la oferta se guarda sin resumen.
+      avisoResumen?: string;
+    }
   | { estado: "sin_puntuar"; razon: RazonSinPuntuar; detalle: string };
 
 export interface ConfigClaude {
@@ -262,6 +281,18 @@ function sinPuntuar(razon: RazonSinPuntuar, detalle: string): ResultadoPuntuacio
   return { estado: "sin_puntuar", razon, detalle: limitarDetalle(detalle) };
 }
 
+// Quita el veredicto y el resumen del objeto estructurado: el esquema de baremo no los conoce.
+const CLAVES_AUXILIARES = ["veredicto", "motivo_veredicto", "resumen"];
+
+function sinCamposAuxiliares(salida: unknown): unknown {
+  if (typeof salida !== "object" || salida === null || Array.isArray(salida)) {
+    return salida;
+  }
+  return Object.fromEntries(
+    Object.entries(salida).filter(([clave]) => !CLAVES_AUXILIARES.includes(clave)),
+  );
+}
+
 // Nunca lanza. Todo fallo se devuelve como sin_puntuar.
 export async function puntuarOferta(
   oferta: OfertaNormalizada,
@@ -316,16 +347,35 @@ export async function puntuarOferta(
     return sinPuntuar("error_api", redactar(motivo));
   }
 
-  const validado = salidaPuntuacionSchema.safeParse(campos.structured_output);
+  const validado = salidaPuntuacionSchema.safeParse(sinCamposAuxiliares(campos.structured_output));
   if (!validado.success) {
     return sinPuntuar("salida_invalida", "La salida estructurada no cumple el esquema");
   }
 
+  // Un veredicto ausente o invalido no invalida la salida: se trata como aceptar.
+  const veredicto = extraerVeredicto(campos.structured_output);
+  // Un resumen ausente o invalido tampoco invalida la salida: se guarda sin resumen.
+  const resumen = extraerResumen(campos.structured_output);
+
+  const { motivos, ...juicio } = validado.data;
+  let calculo: ResultadoBaremo;
+  try {
+    calculo = calcularPuntuacion(oferta, perfil, juicio);
+  } catch (error) {
+    return sinPuntuar("salida_invalida", redactar(`No se pudo calcular el baremo: ${mensajeError(error)}`));
+  }
+
   return {
     estado: "puntuada",
-    puntuacion: validado.data.puntuacion,
-    motivos: validado.data.motivos,
+    puntuacion: calculo.puntuacion,
+    desglose: calculo.desglose,
+    motivos,
     modelo: config.modelo,
+    veredicto: veredicto.veredicto,
+    motivoVeredicto: veredicto.motivo,
+    ...(veredicto.aviso !== undefined ? { avisoVeredicto: veredicto.aviso } : {}),
+    resumen: resumen.resumen,
+    ...(resumen.aviso !== undefined ? { avisoResumen: resumen.aviso } : {}),
   };
 }
 

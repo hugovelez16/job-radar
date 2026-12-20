@@ -9,7 +9,7 @@ Herramienta personal de un solo usuario que vigila ofertas de empleo, las puntua
 ## Decision
 
 - **Monorepo TypeScript** con npm workspaces: `apps/web`, `apps/worker`, `packages/db`. Un solo lenguaje para que los agentes trabajen con las mismas convenciones.
-- **PostgreSQL 16** con Drizzle ORM. Tablas previstas: `empresas` (estado: candidata, aprobada, descartada; ATS detectado y slug), `ofertas` (identificador estable por ATS y empresa, texto, ubicacion, sueldo si hay, fechas de primera y ultima vez vista), `puntuaciones`, `estados_oferta` (nueva, interesa, aplicada, entrevista, descartada), `ejecuciones`.
+- **PostgreSQL 16** con Drizzle ORM. Tablas previstas: `empresas` (estado: candidata, aprobada, descartada; ATS detectado y slug), `ofertas` (identificador estable por ATS y empresa, texto, ubicacion, sueldo si hay, fechas de primera y ultima vez vista), `puntuaciones`, `estados_oferta` (nueva, interesa, aplicada, entrevista, descartada, rechazada_por_agente), `ejecuciones`.
 - **Worker** (un contenedor): cron interno con dos pasadas diarias, conectores, deduplicacion contra la base de datos, puntuacion y bot de Telegram.
 - **Web** (un contenedor): lista y detalle de ofertas, cambio de estado, gestion de empresas candidatas. Solo para el propietario.
 - **Despliegue**: GitHub Actions construye imagenes en GHCR y dispara el webhook de Komodo en cada merge a `main`. Un solo entorno. El stack se declara en el repositorio GitOps `homelab-stacks` y apunta a este repositorio; las variables se rellenan con variables secretas de Komodo (`docs/operaciones/configuracion-github.md`).

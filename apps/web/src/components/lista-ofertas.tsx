@@ -1,12 +1,15 @@
-import type { FilaListaOfertas } from "@job-radar/db";
+import type { FilaListaOfertas, ModalidadFiltrable } from "@job-radar/db";
 import {
+  acortarResumen,
   clasificarPuntuacion,
   construirUrlOfertas,
   ESTADO_FILTRO_TODAS,
   ESTADOS_OFERTA,
   etiquetaEstado,
   etiquetaFiltroEstado,
+  etiquetaModalidad,
   MAX_BUSQUEDA,
+  MODALIDADES_OFERTA,
   type FiltroEstadoOfertas,
 } from "../lib/ofertas/listado";
 import { EnlaceFila } from "./enlace-fila";
@@ -19,6 +22,7 @@ export interface PropsListaOfertas {
   porPagina: number;
   estado?: FiltroEstadoOfertas;
   q: string;
+  modalidad?: ModalidadFiltrable;
   descartadasOcultas?: number;
 }
 
@@ -37,9 +41,10 @@ export function ListaOfertas({
   porPagina,
   estado,
   q,
+  modalidad,
   descartadasOcultas = 0,
 }: PropsListaOfertas) {
-  const hayFiltros = Boolean(estado) || q !== "";
+  const hayFiltros = Boolean(estado) || q !== "" || Boolean(modalidad);
   const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
   const tieneAnterior = pagina > 1;
   const tieneSiguiente = pagina < totalPaginas;
@@ -90,6 +95,25 @@ export function ListaOfertas({
           </select>
         </div>
 
+        <div className={styles.campoModalidad}>
+          <label className={styles.etiqueta} htmlFor="modalidad">
+            Modalidad
+          </label>
+          <select
+            id="modalidad"
+            name="modalidad"
+            defaultValue={modalidad ?? ""}
+            className={styles.selector}
+          >
+            <option value="">Todas</option>
+            {MODALIDADES_OFERTA.map((valor) => (
+              <option key={valor} value={valor}>
+                {etiquetaModalidad(valor)}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className={styles.accionesFiltro}>
           <button type="submit" className={styles.botonPrimario}>
             Filtrar
@@ -135,7 +159,7 @@ export function ListaOfertas({
               </p>
               <div className={styles.vacioAccion}>
                 <a
-                  href={construirUrlOfertas({ estado: "descartada", q })}
+                  href={construirUrlOfertas({ estado: "descartada", q, modalidad })}
                   className={styles.botonPrimario}
                 >
                   Ver descartadas
@@ -151,6 +175,7 @@ export function ListaOfertas({
               <p className={styles.vacioTexto}>
                 No se han encontrado ofertas para los criterios seleccionados
                 {estado ? ` (estado: ${etiquetaFiltroEstado(estado)})` : ""}
+                {modalidad ? ` (modalidad: ${etiquetaModalidad(modalidad)})` : ""}
                 {q ? ` con la busqueda "${q}"` : ""}. Prueba a ajustar los filtros o vuelve al
                 listado principal.
               </p>
@@ -188,12 +213,15 @@ export function ListaOfertas({
               <tbody>
                 {filas.map((fila) => {
                   const puntuacion = clasificarPuntuacion(fila.puntuacion);
+                  const textoModalidad = etiquetaModalidad(fila.modalidad);
+                  const resumen = acortarResumen(fila.resumen);
                   return (
                     <tr key={fila.id}>
                       <td className={styles.celdaTitulo} data-label="Puesto">
                         <EnlaceFila className={styles.enlaceOferta} href={`/ofertas/${fila.id}`}>
                           {fila.titulo}
                         </EnlaceFila>
+                        {resumen ? <p className={styles.resumen}>{resumen}</p> : null}
                       </td>
                       <td data-label="Empresa">
                         <span className={styles.valorTexto}>{fila.empresa}</span>
@@ -208,6 +236,11 @@ export function ListaOfertas({
                         >
                           {fila.ubicacion ?? "Sin indicar"}
                         </span>
+                        {textoModalidad ? (
+                          <span className={styles.modalidad} data-modalidad={fila.modalidad}>
+                            {textoModalidad}
+                          </span>
+                        ) : null}
                       </td>
                       <td data-label="Sueldo">
                         <span
@@ -245,7 +278,7 @@ export function ListaOfertas({
               {tieneAnterior ? (
                 <a
                   className={styles.botonSecundario}
-                  href={construirUrlOfertas({ estado, q, pagina: pagina - 1 })}
+                  href={construirUrlOfertas({ estado, q, modalidad, pagina: pagina - 1 })}
                   rel="prev"
                 >
                   Anterior
@@ -259,7 +292,7 @@ export function ListaOfertas({
               {tieneSiguiente ? (
                 <a
                   className={styles.botonSecundario}
-                  href={construirUrlOfertas({ estado, q, pagina: pagina + 1 })}
+                  href={construirUrlOfertas({ estado, q, modalidad, pagina: pagina + 1 })}
                   rel="next"
                 >
                   Siguiente

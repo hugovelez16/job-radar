@@ -1,11 +1,13 @@
 import { desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../client.js";
+import { detectarModalidad, type ModalidadOferta } from "../modalidad.js";
 import {
   empresas,
   estadoOfertaEnum,
   estadosOferta,
   ofertas,
   puntuaciones,
+  type DesglosePuntuacion,
 } from "../schema.js";
 
 export type EstadoDetalleOferta = (typeof estadoOfertaEnum.enumValues)[number];
@@ -15,6 +17,7 @@ export interface DetalleOferta {
   titulo: string;
   empresa: string;
   ubicacion: string | null;
+  modalidad: ModalidadOferta;
   sueldo: string | null;
   url: string;
   texto: string;
@@ -26,6 +29,10 @@ export interface DetalleOferta {
   puntuacion: number | null;
   motivo: string | null;
   modelo: string | null;
+  // Desglose de la puntuacion mas reciente; null si no hay puntuacion o es anterior al baremo.
+  desglose: DesglosePuntuacion | null;
+  // Resumen de la puntuacion mas reciente; null si no hay puntuacion o no tiene resumen.
+  resumen: string | null;
 }
 
 export interface EstadoYNotas {
@@ -70,6 +77,8 @@ export async function obtenerDetalleOferta(db: Db, id: number): Promise<DetalleO
       puntuacion: puntuaciones.puntuacion,
       motivo: puntuaciones.motivo,
       modelo: puntuaciones.modelo,
+      desglose: puntuaciones.desglose,
+      resumen: puntuaciones.resumen,
     })
     .from(puntuaciones)
     .where(eq(puntuaciones.ofertaId, id))
@@ -78,9 +87,16 @@ export async function obtenerDetalleOferta(db: Db, id: number): Promise<DetalleO
 
   return {
     ...fila,
+    modalidad: detectarModalidad({
+      ubicacion: fila.ubicacion,
+      titulo: fila.titulo,
+      texto: fila.texto,
+    }),
     puntuacion: puntuacion?.puntuacion ?? null,
     motivo: puntuacion?.motivo ?? null,
     modelo: puntuacion?.modelo ?? null,
+    desglose: puntuacion?.desglose ?? null,
+    resumen: puntuacion?.resumen ?? null,
   };
 }
 

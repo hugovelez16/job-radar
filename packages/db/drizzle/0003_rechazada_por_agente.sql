@@ -1,0 +1,1 @@
+ALTER TYPE "public"."estado_oferta" ADD VALUE 'rechazada_por_agente';

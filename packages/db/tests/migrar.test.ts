@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +24,11 @@ const TABLAS_ESPERADAS = [
   "puntuaciones",
 ];
 
-const ETIQUETAS = ["0000_esquema_inicial", "0001_envios"];
+// Etiquetas de todas las migraciones en orden, leidas de la carpeta para no fijar la lista.
+const ETIQUETAS = readdirSync(CARPETA_MIGRACIONES)
+  .filter((nombre) => nombre.endsWith(".sql"))
+  .map((nombre) => nombre.slice(0, -".sql".length))
+  .sort();
 
 interface Salida {
   log: (mensaje: string) => void;
@@ -127,7 +132,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("migrador de produccion", () => 
     await vaciarBase();
   });
 
-  it("aplica 0000 y 0001 en orden sobre una base vacia", async () => {
+  it("aplica todas las migraciones en orden sobre una base vacia", async () => {
     const resultado = await aplicarMigraciones(url);
 
     expect(resultado.aplicadas).toEqual(ETIQUETAS);
@@ -139,6 +144,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("migrador de produccion", () => 
     expect(filas.map((fila) => Number(fila.created_at))).toEqual(
       esperadas.map((m) => m.folderMillis),
     );
+  });
+
+  it("el enum estado_oferta de la base migrada termina en rechazada_por_agente", async () => {
+    await aplicarMigraciones(url);
+
+    const { rows } = await base.db.execute<{ valor: string }>(sql`
+      SELECT unnest(enum_range(NULL::estado_oferta))::text AS valor
+    `);
+
+    expect(rows.map((fila) => fila.valor)).toEqual([
+      "nueva",
+      "interesa",
+      "aplicada",
+      "entrevista",
+      "descartada",
+      "rechazada_por_agente",
+    ]);
   });
 
   it("es idempotente: la segunda ejecucion no aplica nada ni cambia el registro", async () => {
@@ -156,7 +178,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("migrador de produccion", () => 
     const [a, b] = await Promise.all([aplicarMigraciones(url), aplicarMigraciones(url)]);
 
     expect([...a.aplicadas, ...b.aplicadas]).toEqual(ETIQUETAS);
-    expect(await registro()).toHaveLength(2);
+    expect(await registro()).toHaveLength(ETIQUETAS.length);
   });
 
   it("la CLI informa y termina con 0 en ambas ejecuciones", async () => {
@@ -187,7 +209,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("migrador de produccion", () => 
     expect(salida.errores.join("\n")).toContain("[ERROR]");
   });
 
-  it("registrarComoAplicadas alinea la base hecha a mano y despues solo se aplica 0001", async () => {
+  it("registrarComoAplicadas alinea la base hecha a mano y despues solo se aplican las siguientes", async () => {
     await aplicarAMano("0000_esquema_inicial");
 
     const registradas = await registrarComoAplicadas(url, "0000_esquema_inicial");
@@ -198,7 +220,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("migrador de produccion", () => 
     expect(await registro()).toHaveLength(1);
 
     const resultado = await aplicarMigraciones(url);
-    expect(resultado.aplicadas).toEqual(["0001_envios"]);
+    expect(resultado.aplicadas).toEqual(ETIQUETAS.slice(1));
     expect(await tablasPublicas()).toEqual(TABLAS_ESPERADAS);
 
     const esperadas = readMigrationFiles({ migrationsFolder: CARPETA_MIGRACIONES });

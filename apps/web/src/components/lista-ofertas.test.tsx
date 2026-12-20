@@ -12,6 +12,8 @@ function filaDePrueba(sobrescribe: Partial<FilaListaOfertas> = {}): FilaListaOfe
     sueldo: "45.000 - 52.000 EUR",
     puntuacion: 86,
     estado: "nueva",
+    modalidad: "desconocida",
+    resumen: null,
     ...sobrescribe,
   };
 }
@@ -264,6 +266,110 @@ describe("ListaOfertas", () => {
       expect(enlaces[0]?.[1]).toBe(String(fila.id));
       expect(enlaces[0]?.[2]).toBe(fila.titulo);
     });
+  });
+
+  it("muestra la etiqueta de modalidad como texto junto a la ubicacion y nada si es desconocida", () => {
+    const filas: FilaListaOfertas[] = [
+      filaDePrueba({ id: 1, ubicacion: "Granada", modalidad: "remoto" }),
+      filaDePrueba({ id: 2, ubicacion: "Sevilla", modalidad: "hibrido" }),
+      filaDePrueba({ id: 3, ubicacion: "Madrid", modalidad: "presencial" }),
+      filaDePrueba({ id: 4, ubicacion: "Bilbao", modalidad: "desconocida" }),
+    ];
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={filas} total={4} pagina={1} porPagina={50} q="" />,
+    );
+    const cuerpo = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? "";
+    const filasHtml = cuerpo.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g) ?? [];
+    expect(filasHtml[0]).toContain("Remoto");
+    expect(filasHtml[1]).toContain("Hibrido");
+    expect(filasHtml[2]).toContain("Presencial");
+    expect(filasHtml[3]).not.toMatch(/Remoto|Hibrido|Presencial/);
+    expect(filasHtml[3]).not.toContain("desconocida");
+  });
+
+  it("muestra el resumen acortado bajo el titulo, fuera del enlace", () => {
+    const filas: FilaListaOfertas[] = [
+      filaDePrueba({
+        id: 21,
+        titulo: "Ingeniero DevOps",
+        resumen: "Puesto DevOps en remoto para una fintech.",
+      }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={filas} total={1} pagina={1} porPagina={50} q="" />,
+    );
+
+    const cuerpo = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? "";
+    const trHtml = cuerpo.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)?.[0] ?? "";
+    expect(trHtml).toContain("Puesto DevOps en remoto para una fintech.");
+    const enlace = trHtml.match(/<a\b[^>]*href="\/ofertas\/21"[^>]*>([\s\S]*?)<\/a>/);
+    expect(enlace?.[1]).toBe("Ingeniero DevOps");
+  });
+
+  it("acorta un resumen largo con '...' y no pinta el texto completo", () => {
+    const resumenLargo = "palabra ".repeat(60).trim();
+    const filas: FilaListaOfertas[] = [filaDePrueba({ id: 22, resumen: resumenLargo })];
+
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={filas} total={1} pagina={1} porPagina={50} q="" />,
+    );
+
+    expect(html).not.toContain(resumenLargo);
+    expect(html).toMatch(/palabra\.\.\./);
+  });
+
+  it("sin resumen la celda del puesto contiene solo el titulo", () => {
+    const filas: FilaListaOfertas[] = [filaDePrueba({ id: 23, titulo: "SRE Junior", resumen: null })];
+
+    const html = renderToStaticMarkup(
+      <ListaOfertas filas={filas} total={1} pagina={1} porPagina={50} q="" />,
+    );
+
+    const celda = html.match(/<td[^>]*data-label="Puesto"[^>]*>([\s\S]*?)<\/td>/)?.[1] ?? "";
+    expect(celda.replace(/<[^>]+>/g, "").trim()).toBe("SRE Junior");
+  });
+
+  it("ofrece el filtro Modalidad y lo conserva en paginacion y enlaces de descartadas", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[filaDePrueba()]}
+        total={125}
+        pagina={2}
+        porPagina={50}
+        estado="interesa"
+        q="cloud"
+        modalidad="remoto"
+      />,
+    );
+    expect(html).toMatch(/<select\b[^>]*name="modalidad"/);
+    expect(html).toContain('<option value="">Todas</option>');
+    expect(html).toContain('<option value="remoto" selected="">Remoto</option>');
+    expect(html).toContain('<option value="hibrido">Hibrido</option>');
+    expect(html).toContain('<option value="presencial">Presencial</option>');
+    expect(html).toContain('href="/ofertas?estado=interesa&amp;q=cloud&amp;modalidad=remoto"');
+    expect(html).toContain(
+      'href="/ofertas?estado=interesa&amp;q=cloud&amp;modalidad=remoto&amp;pagina=3"',
+    );
+    expect(html).toContain("Limpiar");
+
+    const vacio = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[]}
+        total={0}
+        pagina={1}
+        porPagina={50}
+        q="devops"
+        modalidad="hibrido"
+        descartadasOcultas={2}
+      />,
+    );
+    expect(vacio).toContain('href="/ofertas?estado=descartada&amp;q=devops&amp;modalidad=hibrido"');
+
+    const soloDescartadas = renderToStaticMarkup(
+      <ListaOfertas filas={[]} total={0} pagina={1} porPagina={50} q="" descartadasOcultas={3} />,
+    );
+    expect(soloDescartadas).toContain('href="/ofertas?estado=descartada"');
   });
 
   it("muestra estado vacio para filtros o busqueda activos ofreciendo quitarlos", () => {

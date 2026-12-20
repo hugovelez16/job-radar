@@ -1,5 +1,7 @@
 import type { OfertaNormalizada } from "../connectors/types.js";
-import type { Perfil } from "./perfil.js";
+import type { NivelUbicacion, Perfil } from "./perfil.js";
+import { normalizarTexto } from "./texto.js";
+import { clasificarUbicacion } from "./ubicacion.js";
 
 export type Decision = "pasar" | "descartar";
 
@@ -19,9 +21,12 @@ const PALABRAS_CLAVE_DESCARTE: ReadonlyMap<string, readonly string[]> = new Map(
 
 const VENTANA_EXPERIENCIA = 40;
 
-function normalizarTexto(texto: string): string {
-  return texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-}
+// Niveles en los que un sueldo anual maximo por debajo del minimo descarta la oferta.
+const NIVELES_QUE_DESCARTAN_POR_SUELDO: readonly NivelUbicacion[] = [
+  "andalucia",
+  "espana",
+  "europa",
+];
 
 function palabrasClaveDe(entrada: string): readonly string[] {
   return PALABRAS_CLAVE_DESCARTE.get(entrada) ?? [normalizarTexto(entrada)];
@@ -35,63 +40,105 @@ function evaluarDescartes(oferta: OfertaNormalizada, perfil: Perfil): string[] {
 }
 
 function evaluarUbicacion(oferta: OfertaNormalizada, perfil: Perfil): string[] {
-  const partes = oferta.ubicacion
-    .split(/[;|\r\n]/)
-    .map((parte) => normalizarTexto(parte).trim())
-    .filter((parte) => parte.length > 0);
-  if (partes.length === 0) {
+  const clasificacion = clasificarUbicacion(oferta.ubicacion, perfil);
+  const { nivel, parte } = clasificacion;
+
+  if (nivel === "desconocida" && parte === "") {
     return [];
   }
-
-  const aceptaRemoto = perfil.ubicacion.aceptadas.some((u) => u.startsWith("remoto_"));
-  const aceptaGranada = perfil.ubicacion.aceptadas.includes("granada_presencial_o_hibrido");
-  const alguna = partes.some((parte) => {
-    if (/\b(remoto|remote|teletrabajo|anywhere|worldwide)\b/.test(parte)) {
-      return aceptaRemoto;
-    }
-    if (/\bgranada\b/.test(parte)) {
-      return aceptaGranada;
-    }
-    return false;
-  });
-
-  return alguna ? [] : [`ubicacion: no aceptada (${oferta.ubicacion})`];
-}
-
-const PATRON_SUELDO = /^\s*(\d+)\s*-\s*(\d+)\s*([A-Za-z]{3})(?:\/(.+?))?\s*$/;
-
-function evaluarSueldo(oferta: OfertaNormalizada, perfil: Perfil): string[] {
-  if (oferta.sueldo === undefined) {
-    return [];
+  if (nivel === "fuera_de_europa") {
+    return [`ubicacion: presencial o hibrido fuera de Europa (${parte})`];
   }
-  const coincidencia = PATRON_SUELDO.exec(oferta.sueldo);
-  if (!coincidencia) {
-    return [];
+  if (nivel === "remoto_fuera_de_europa") {
+    return [`ubicacion: remoto limitado a una region fuera de Europa (${parte})`];
   }
-  const [, minTexto, maxTexto, monedaTexto, periodoTexto] = coincidencia;
-  if (minTexto === undefined || maxTexto === undefined || monedaTexto === undefined) {
-    return [];
+  if (nivel === "desconocida") {
+    return [`${PREFIJO_SENAL_DEBIL} ubicacion no reconocida (${oferta.ubicacion})`];
   }
-
-  const periodo = periodoTexto === undefined ? "ano" : normalizarTexto(periodoTexto).trim();
-  const moneda = monedaTexto.toUpperCase();
-  if (moneda !== perfil.sueldo.moneda.toUpperCase() || periodo !== "ano") {
-    return [];
-  }
-
-  const maximo = Number(maxTexto);
-  if (maximo < perfil.sueldo.minimo_orientativo) {
-    return [
-      `sueldo: maximo anual ${maximo} ${moneda} por debajo del minimo orientativo ${perfil.sueldo.minimo_orientativo}`,
-    ];
+  if (!perfil.ubicacion.aceptadas.includes(nivel)) {
+    return [`ubicacion: nivel ${nivel} no aceptado (${parte})`];
   }
   return [];
 }
 
-const PATRON_ANOS = /(\d+)\s*(?:\+\s*)?(?:anos|ano|years|year|yrs|yr)\b/g;
+export interface SueldoAnualEur {
+  minimo: number;
+  maximo: number;
+}
+
+// Cotas en los cuantificadores: el texto de la oferta no es confiable (ReDoS).
+const PATRON_SUELDO =
+  /^\s*(\d{1,9}(?:\.\d{1,2})?)\s*-\s*(\d{1,9}(?:\.\d{1,2})?)\s*([A-Za-z]{3})(?:\/([A-Za-z]{1,10}))?\s*$/;
+
+// Convierte un rango de sueldo a EUR anuales. Null si no es un rango reconocible,
+// si el periodo no es ano ni mes, o si la moneda no es la del perfil ni esta en su tabla de cambios.
+export function parsearSueldoAnualEur(
+  sueldo: string | undefined | null,
+  perfil: Perfil,
+): SueldoAnualEur | null {
+  if (sueldo === undefined || sueldo === null) {
+    return null;
+  }
+  const coincidencia = PATRON_SUELDO.exec(sueldo);
+  if (!coincidencia) {
+    return null;
+  }
+  const [, minTexto, maxTexto, monedaTexto, periodoTexto] = coincidencia;
+  if (minTexto === undefined || maxTexto === undefined || monedaTexto === undefined) {
+    return null;
+  }
+
+  const periodo = periodoTexto === undefined ? "ano" : normalizarTexto(periodoTexto).trim();
+  let multiplicador: number;
+  if (periodo === "ano") {
+    multiplicador = 1;
+  } else if (periodo === "mes") {
+    multiplicador = 12;
+  } else {
+    return null;
+  }
+
+  const moneda = monedaTexto.toUpperCase();
+  let cambio: number;
+  if (moneda === perfil.sueldo.moneda.toUpperCase()) {
+    cambio = 1;
+  } else {
+    const tipo = perfil.baremo.sueldo.tipos_de_cambio[moneda];
+    if (tipo === undefined) {
+      return null;
+    }
+    cambio = tipo;
+  }
+
+  const factor = multiplicador * cambio;
+  return { minimo: Number(minTexto) * factor, maximo: Number(maxTexto) * factor };
+}
+
+function evaluarSueldo(oferta: OfertaNormalizada, perfil: Perfil): string[] {
+  const sueldo = parsearSueldoAnualEur(oferta.sueldo, perfil);
+  if (sueldo === null) {
+    return [];
+  }
+
+  const minimo = perfil.sueldo.minimo_orientativo;
+  if (sueldo.maximo >= minimo) {
+    return [];
+  }
+  const { nivel } = clasificarUbicacion(oferta.ubicacion, perfil);
+  if (!NIVELES_QUE_DESCARTAN_POR_SUELDO.includes(nivel)) {
+    return [];
+  }
+  return [
+    `sueldo: maximo anual ${Math.round(sueldo.maximo)} ${perfil.sueldo.moneda} por debajo del minimo orientativo ${minimo}`,
+  ];
+}
+
+// Empieza en \b para no arrancar dentro de una cadena de digitos (ReDoS).
+const PATRON_ANOS = /\b(\d{1,2})\s*(?:\+\s*)?(?:anos|ano|years|year|yrs|yr)\b/g;
 const PATRON_EXPERIENCIA = /experiencia|experience/;
 
-function evaluarExperiencia(oferta: OfertaNormalizada, perfil: Perfil): string[] {
+// Maximo de anos de experiencia pedidos en la oferta (titulo y texto). 0 si no hay ninguno.
+export function anosExperienciaPedidos(oferta: OfertaNormalizada): number {
   const texto = normalizarTexto(`${oferta.titulo} ${oferta.texto}`);
   let maximo = 0;
 
@@ -107,7 +154,11 @@ function evaluarExperiencia(oferta: OfertaNormalizada, perfil: Perfil): string[]
       maximo = Math.max(maximo, Number(numeroTexto));
     }
   }
+  return maximo;
+}
 
+function evaluarExperiencia(oferta: OfertaNormalizada, perfil: Perfil): string[] {
+  const maximo = anosExperienciaPedidos(oferta);
   const aviso = perfil.experiencia_pedida.aviso_sobre_anos;
   if (maximo > aviso) {
     return [

@@ -7,7 +7,12 @@ import {
   type Db,
   type TestDb,
 } from "../../tests/helpers";
-import { estadosOferta, puntuaciones, type EstadoOferta } from "../schema";
+import {
+  estadosOferta,
+  puntuaciones,
+  type DesglosePuntuacion,
+  type EstadoOferta,
+} from "../schema";
 import {
   contarOfertas,
   LIMITE_OFERTAS_POR_DEFECTO,
@@ -39,10 +44,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
     ofertaId: number,
     valor: number,
     creadaEn = new Date("2026-01-10T09:00:00Z"),
+    resumen: string | null = null,
   ): Promise<void> {
     await db
       .insert(puntuaciones)
-      .values({ ofertaId, puntuacion: valor, motivo: "Motivo de prueba", creadaEn });
+      .values({ ofertaId, puntuacion: valor, motivo: "Motivo de prueba", creadaEn, resumen });
   }
 
   async function fijarEstado(ofertaId: number, estado: Estado): Promise<void> {
@@ -66,8 +72,47 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
         sueldo: "45.000 EUR",
         puntuacion: null,
         estado: "nueva",
+        modalidad: "desconocida",
+        resumen: null,
       },
     ]);
+  });
+
+  it("devuelve el resumen de la puntuacion mas reciente y null si no hay resumen", async () => {
+    const conResumen = await insertarOferta(db, { empresaId, idExterno: "con" });
+    const sinResumen = await insertarOferta(db, { empresaId, idExterno: "sin" });
+    const sinPuntuar = await insertarOferta(db, { empresaId, idExterno: "ninguna" });
+    await puntuar(conResumen, 30, new Date("2026-01-10T09:00:00Z"), "Resumen antiguo.");
+    await puntuar(conResumen, 80, new Date("2026-02-10T09:00:00Z"), "Resumen reciente.");
+    await puntuar(sinResumen, 50);
+
+    const filas = await listarOfertas(db);
+    const resumenDe = (id: number) => filas.find((fila) => fila.id === id)?.resumen;
+
+    expect(resumenDe(conResumen)).toBe("Resumen reciente.");
+    expect(resumenDe(sinResumen)).toBeNull();
+    expect(resumenDe(sinPuntuar)).toBeNull();
+  });
+
+  it("filtra por modalidad con paginacion y conteo coherentes", async () => {
+    const r1 = await insertarOferta(db, { empresaId, idExterno: "r1", ubicacion: "Remoto" });
+    const r2 = await insertarOferta(db, { empresaId, idExterno: "r2", titulo: "Remote Engineer" });
+    const h1 = await insertarOferta(db, { empresaId, idExterno: "h1", ubicacion: "Madrid (hibrido)" });
+    const p1 = await insertarOferta(db, { empresaId, idExterno: "p1", ubicacion: "Madrid (presencial)" });
+    await insertarOferta(db, { empresaId, idExterno: "d1", ubicacion: "Madrid" });
+
+    expect((await listarOfertas(db, { modalidad: "remoto" })).map((f) => f.id)).toEqual([r2, r1]);
+    expect((await listarOfertas(db, { modalidad: "hibrido" })).map((f) => f.id)).toEqual([h1]);
+    expect((await listarOfertas(db, { modalidad: "presencial" })).map((f) => f.id)).toEqual([p1]);
+    expect((await listarOfertas(db, { modalidad: "remoto" }))[0]).not.toHaveProperty("texto");
+
+    expect(await contarOfertas(db, { modalidad: "remoto" })).toBe(2);
+    expect(await contarOfertas(db, { modalidad: "hibrido" })).toBe(1);
+    expect(await contarOfertas(db, { modalidad: "presencial" })).toBe(1);
+
+    const pagina = await listarOfertas(db, { modalidad: "remoto", limite: 1, desplazamiento: 1 });
+    expect(pagina.map((f) => f.id)).toEqual([r1]);
+    expect(pagina[0]?.modalidad).toBe("remoto");
   });
 
   it("devuelve ubicacion y sueldo nulos cuando la oferta no los tiene", async () => {
@@ -105,6 +150,35 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
 
     // c (90), luego d y a (50, desempate por id descendente), y b sin puntuacion.
     expect(ids).toEqual([c, d, a, b]);
+  });
+
+  it("ordena por puntuacion descendente tambien cuando hay filas antiguas sin desglose y filas con desglose", async () => {
+    const desglose: DesglosePuntuacion = {
+      version: 1,
+      prioridad: "aprender",
+      variables: [{ variable: "puesto", peso: 30, factor: 1, puntos: 30, detalle: "prioritario" }],
+      penalizaciones: [],
+      total: 70,
+    };
+    const antigua = await insertarOferta(db, { empresaId, idExterno: "antigua" });
+    const conDesglose = await insertarOferta(db, { empresaId, idExterno: "con-desglose" });
+    await db.insert(puntuaciones).values({
+      ofertaId: antigua,
+      puntuacion: 40,
+      motivo: "Fila antigua",
+      creadaEn: new Date("2026-01-10T09:00:00Z"),
+    });
+    await db.insert(puntuaciones).values({
+      ofertaId: conDesglose,
+      puntuacion: 70,
+      motivo: "Con desglose",
+      desglose,
+      creadaEn: new Date("2026-01-10T09:00:00Z"),
+    });
+
+    const ids = (await listarOfertas(db)).map((fila) => fila.id);
+
+    expect(ids).toEqual([conDesglose, antigua]);
   });
 
   it("excluye las ofertas desaparecidas", async () => {
@@ -212,6 +286,59 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
 
     expect(filas.map((fila) => [fila.id, fila.estado])).toEqual([[interesa, "interesa"]]);
     expect(await contarOfertas(db, { estado: "interesa", incluirDescartadas: true })).toBe(1);
+  });
+
+  it("sin filtro oculta las rechazadas por el agente y el total coincide", async () => {
+    const nuevaSinFila = await insertarOferta(db, { empresaId, idExterno: "a" });
+    const interesa = await insertarOferta(db, { empresaId, idExterno: "b" });
+    const rechazada = await insertarOferta(db, { empresaId, idExterno: "c" });
+    await fijarEstado(interesa, "interesa");
+    await fijarEstado(rechazada, "rechazada_por_agente");
+    await puntuar(interesa, 90);
+    await puntuar(rechazada, 95);
+    await puntuar(nuevaSinFila, 50);
+
+    const filas = await listarOfertas(db);
+
+    expect(filas.map((fila) => fila.id).sort((a, b) => a - b)).toEqual(
+      [nuevaSinFila, interesa].sort((a, b) => a - b),
+    );
+    expect(await contarOfertas(db)).toBe(2);
+  });
+
+  it("con estado 'rechazada_por_agente' muestra solo esas, sin desaparecidas, y su total coincide", async () => {
+    await insertarOferta(db, { empresaId, idExterno: "a" });
+    const rechazada = await insertarOferta(db, { empresaId, idExterno: "b" });
+    const rechazadaDesaparecida = await insertarOferta(db, {
+      empresaId,
+      idExterno: "c",
+      desaparecida: true,
+    });
+    await fijarEstado(rechazada, "rechazada_por_agente");
+    await fijarEstado(rechazadaDesaparecida, "rechazada_por_agente");
+
+    const filas = await listarOfertas(db, { estado: "rechazada_por_agente" });
+
+    expect(filas.map((fila) => [fila.id, fila.estado])).toEqual([
+      [rechazada, "rechazada_por_agente"],
+    ]);
+    expect(await contarOfertas(db, { estado: "rechazada_por_agente" })).toBe(1);
+  });
+
+  it("con incluirDescartadas incluye las rechazadas por el agente y su total coincide", async () => {
+    const nueva = await insertarOferta(db, { empresaId, idExterno: "a" });
+    const rechazada = await insertarOferta(db, { empresaId, idExterno: "b" });
+    await fijarEstado(rechazada, "rechazada_por_agente");
+
+    const filas = await listarOfertas(db, { incluirDescartadas: true });
+
+    expect(filas.map((fila) => [fila.id, fila.estado]).sort((a, b) => Number(a[0]) - Number(b[0]))).toEqual(
+      [
+        [nueva, "nueva"],
+        [rechazada, "rechazada_por_agente"],
+      ].sort((a, b) => Number(a[0]) - Number(b[0])),
+    );
+    expect(await contarOfertas(db, { incluirDescartadas: true })).toBe(2);
   });
 
   it("filtra por estado", async () => {

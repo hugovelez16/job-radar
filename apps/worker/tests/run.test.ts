@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeAll, describe, it, expect, vi } from "vitest";
 import { ejecutarPasada } from "../src/run.js";
 import type {
   Conector,
@@ -10,7 +10,9 @@ import type {
 } from "../src/run.js";
 import type { OfertaNormalizada } from "../src/connectors/types.js";
 import { TopeDiario, type ResultadoPuntuacion } from "../src/scoring/claude.js";
-import type { Perfil } from "../src/scoring/perfil.js";
+import { cargarPerfil, type Perfil } from "../src/scoring/perfil.js";
+import type { DesglosePuntuacion } from "@job-radar/db";
+import { fileURLToPath } from "node:url";
 
 const INICIO = new Date("2026-06-01T10:00:00Z");
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -592,13 +594,13 @@ describe("ejecutarPasada", () => {
   });
 
   describe("puntuacion de ofertas nuevas", () => {
-    const PERFIL: Perfil = {
-      version: 1,
-      ubicacion: { aceptadas: ["remoto_espana", "granada_presencial_o_hibrido"] },
-      sueldo: { moneda: "EUR", minimo_orientativo: 30000 },
-      descartes: ["Desarrollo frontend a mano"],
-      experiencia_pedida: { aviso_sobre_anos: 5 },
-    };
+    // Perfil real, cargado antes de las pruebas del grupo y no al importar el fichero.
+    let PERFIL: Perfil;
+    beforeAll(() => {
+      PERFIL = cargarPerfil(
+        fileURLToPath(new URL("../../../config/perfil.yaml", import.meta.url)),
+      );
+    });
 
     // Opciones nuevas en cada llamada; el modelo no se ejecuta porque puntuarLote va simulado.
     function opcionesPrueba() {
@@ -623,8 +625,32 @@ describe("ejecutarPasada", () => {
       });
     }
 
+    // Desglose minimo cuyo total coincide con la puntuacion simulada.
+    function desgloseDe(total: number): DesglosePuntuacion {
+      return {
+        version: 1,
+        prioridad: "aprender",
+        variables: [{ variable: "puesto", peso: 25, factor: 1, puntos: 25, detalle: "prioritario" }],
+        penalizaciones: [],
+        total,
+      };
+    }
+
     function puntuada(puntuacion: number, motivos: string[] = ["encaje con backend"]): ResultadoPuntuacion {
-      return { estado: "puntuada", puntuacion, motivos, modelo: "sonnet" };
+      return {
+        estado: "puntuada",
+        puntuacion,
+        motivos,
+        modelo: "sonnet",
+        desglose: desgloseDe(puntuacion),
+        veredicto: "aceptar",
+        motivoVeredicto: null,
+      };
+    }
+
+    // Puntuada con veredicto rechazar; motivo null simula un veredicto sin motivo.
+    function rechazada(motivoVeredicto: string | null, motivos: string[] = ["encaje con backend"]): ResultadoPuntuacion {
+      return { ...puntuada(70, motivos), veredicto: "rechazar", motivoVeredicto };
     }
 
     function sinPuntuar(razon: "error_api" | "tope_diario", detalle: string): ResultadoPuntuacion {
@@ -706,7 +732,7 @@ describe("ejecutarPasada", () => {
       const conector = vi.fn<Conector>(async () => [
         ofertaPuntuable("1"),
         ofertaPuntuable("2", { titulo: "Desarrollador frontend" }),
-        ofertaPuntuable("3", { ubicacion: "Madrid" }),
+        ofertaPuntuable("3", { ubicacion: "New York, NY" }),
       ]);
       const { ejecutar, repo } = montar({
         empresas: [empresa(1)],
@@ -773,11 +799,16 @@ describe("ejecutarPasada", () => {
 
       const resumen = await ejecutar();
 
-      expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(101, {
-        puntuacion: 82,
-        motivo: "encaje con backend; remoto",
-        modelo: "sonnet",
-      });
+      expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+        101,
+        expect.objectContaining({
+          puntuacion: 82,
+          motivo: "encaje con backend; remoto",
+          modelo: "sonnet",
+          desglose: desgloseDe(82),
+        }),
+      );
+      expect(vi.mocked(repoMontado.guardarPuntuacion).mock.calls[0]?.[1].rechazada).not.toBe(true);
       expect(resumen.ofertasPuntuadas).toBe(1);
       expect(resumen.ofertasSinPuntuar).toBe(0);
     });
@@ -931,6 +962,225 @@ describe("ejecutarPasada", () => {
         ofertasNuevas: 0,
         ofertasPuntuadas: 0,
         ofertasSinPuntuar: 0,
+      });
+    });
+
+    describe("veredicto del modelo", () => {
+      function repoConId101(): Partial<RepositorioPasada> {
+        return { guardarOferta: vi.fn(async () => ({ id: 101, creada: true })) };
+      }
+
+      it("con veredicto rechazar guarda rechazada true y el motivo con el prefijo del agente", async () => {
+        const puntuarLote = loteSimulado(() => rechazada("Exige ingles nativo"));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(101, {
+          puntuacion: 70,
+          motivo: "Rechazada por el agente: Exige ingles nativo; encaje con backend",
+          modelo: "sonnet",
+          desglose: desgloseDe(70),
+          rechazada: true,
+        });
+      });
+
+      it("con veredicto rechazar sin motivo usa 'sin motivo indicado'", async () => {
+        const puntuarLote = loteSimulado(() => rechazada(null));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({
+            motivo: "Rechazada por el agente: sin motivo indicado; encaje con backend",
+            rechazada: true,
+          }),
+        );
+      });
+
+      it("la oferta rechazada cuenta en ofertasPuntuadas y tambien en ofertasRechazadas", async () => {
+        const puntuarLote = loteSimulado(() => rechazada("Exige ingles nativo"));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(resumen).toMatchObject({
+          ofertasPuntuadas: 1,
+          ofertasRechazadas: 1,
+          ofertasSinPuntuar: 0,
+        });
+      });
+
+      it("con veredicto aceptar el motivo es el habitual, no se marca rechazada y ofertasRechazadas es 0", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({ motivo: "encaje con backend" }),
+        );
+        expect(vi.mocked(repoMontado.guardarPuntuacion).mock.calls[0]?.[1].rechazada).not.toBe(true);
+        expect(resumen.ofertasRechazadas).toBe(0);
+      });
+
+      it("sin dependencias de puntuacion ofertasRechazadas vale 0", async () => {
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("1")]);
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+        });
+
+        const resumen = await ejecutar();
+
+        expect(resumen.ofertasRechazadas).toBe(0);
+      });
+
+      it("con avisoVeredicto registra un [WARNING] con el id y el aviso, y guarda la oferta como aceptada", async () => {
+        const aviso = "La salida no trae un veredicto valido";
+        const puntuarLote = loteSimulado(() => ({
+          ...puntuada(70),
+          avisoVeredicto: aviso,
+        }));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado, log } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(log.warn).toHaveBeenCalledWith(
+          expect.stringMatching(new RegExp(`^\\[WARNING\\] Oferta 101 .*${aviso}`)),
+        );
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({ motivo: "encaje con backend" }),
+        );
+        expect(vi.mocked(repoMontado.guardarPuntuacion).mock.calls[0]?.[1].rechazada).not.toBe(true);
+        expect(resumen).toMatchObject({ ofertasPuntuadas: 1, ofertasRechazadas: 0 });
+      });
+    });
+
+    describe("resumen de la oferta", () => {
+      function repoConId101(): Partial<RepositorioPasada> {
+        return { guardarOferta: vi.fn(async () => ({ id: 101, creada: true })) };
+      }
+
+      it("pasa el resumen del resultado a guardarPuntuacion", async () => {
+        const resumen = "Backend en Node.js para una fintech. Remoto desde Espana.";
+        const puntuarLote = loteSimulado(() => ({ ...puntuada(70), resumen }));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({ resumen, puntuacion: 70 }),
+        );
+      });
+
+      it("con resumen null guarda resumen null sin marcar la oferta como rechazada", async () => {
+        const puntuarLote = loteSimulado(() => ({ ...puntuada(70), resumen: null }));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({ resumen: null, motivo: "encaje con backend" }),
+        );
+      });
+
+      it("con avisoResumen registra un [WARNING] que empieza por el id, guarda la oferta y no falla la pasada", async () => {
+        const aviso = "resumen ausente o invalido";
+        const puntuarLote = loteSimulado(() => ({
+          ...puntuada(70),
+          resumen: null,
+          avisoResumen: aviso,
+        }));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, repo: repoMontado, log } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(log.warn).toHaveBeenCalledWith(
+          expect.stringMatching(/^\[WARNING\] Oferta 101 sin resumen valido/),
+        );
+        expect(repoMontado.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({ resumen: null, motivo: "encaje con backend" }),
+        );
+        expect(resumen).toMatchObject({
+          resultado: "ok",
+          ofertasPuntuadas: 1,
+          ofertasSinPuntuar: 0,
+        });
+        expect(resumen.errores).toEqual([]);
+      });
+
+      it("sin avisoResumen no registra el aviso de resumen", async () => {
+        const puntuarLote = loteSimulado(() => ({ ...puntuada(70), resumen: "Resumen valido." }));
+        const conector = vi.fn<Conector>(async () => [ofertaPuntuable("9001")]);
+        const { ejecutar, log } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: conector },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        const avisos = vi.mocked(log.warn).mock.calls.filter(([mensaje]) =>
+          mensaje.includes("sin resumen valido"),
+        );
+        expect(avisos).toEqual([]);
       });
     });
 
@@ -1190,6 +1440,7 @@ describe("ejecutarPasada", () => {
           puntuacion: 70,
           motivo: "encaje con backend",
           modelo: "sonnet",
+          desglose: desgloseDe(70),
         });
 
         const segunda = await ejecutar();

@@ -1,7 +1,13 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { contarPuntuacionesDesde, type Db } from "@job-radar/db";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parse, stringify } from "yaml";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepararPuntuacion } from "../src/preparar-puntuacion";
+import { PerfilInvalidoError } from "../src/scoring/perfil";
 
 vi.mock("@job-radar/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@job-radar/db")>()),
@@ -22,6 +28,27 @@ function entorno(extra: Record<string, string | undefined> = {}): NodeJS.Process
     CLAUDE_MAX_LLAMADAS_DIA: "3",
     ...extra,
   };
+}
+
+let dirTemporal = "";
+
+beforeAll(() => {
+  dirTemporal = mkdtempSync(join(tmpdir(), "preparar-puntuacion-"));
+});
+
+afterAll(() => {
+  rmSync(dirTemporal, { recursive: true, force: true });
+});
+
+// Copia del perfil real con los pesos de la prioridad aprender sin sumar 100 (95).
+function rutaPerfilInvalido(): string {
+  const crudo = structuredClone(
+    parse(readFileSync(PERFIL, "utf8")) as { baremo: { pesos: { aprender: { puesto: number } } } },
+  );
+  crudo.baremo.pesos.aprender.puesto = 20;
+  const ruta = join(dirTemporal, `perfil-${randomUUID()}.yaml`);
+  writeFileSync(ruta, stringify(crudo), "utf8");
+  return ruta;
 }
 
 beforeEach(() => {
@@ -83,5 +110,29 @@ describe("prepararPuntuacion", () => {
     const env = entorno({ CLAUDE_MAX_LLAMADAS_DIA: "abc" });
 
     await expect(prepararPuntuacion(env, db, () => AHORA)).resolves.toBeNull();
+  });
+
+  describe("con un perfil invalido", () => {
+    it("rechaza con PerfilInvalidoError aunque haya token, sin consultar la base de datos", async () => {
+      const env = entorno({ JOB_RADAR_PERFIL: rutaPerfilInvalido() });
+
+      await expect(prepararPuntuacion(env, db, () => AHORA)).rejects.toThrow(PerfilInvalidoError);
+      expect(contarPuntuacionesDesde).not.toHaveBeenCalled();
+    });
+
+    it("rechaza con PerfilInvalidoError tambien sin token", async () => {
+      const env = entorno({
+        CLAUDE_CODE_OAUTH_TOKEN: undefined,
+        JOB_RADAR_PERFIL: rutaPerfilInvalido(),
+      });
+
+      await expect(prepararPuntuacion(env, db, () => AHORA)).rejects.toThrow(PerfilInvalidoError);
+    });
+
+    it("el mensaje del error indica que los pesos no suman 100", async () => {
+      const env = entorno({ JOB_RADAR_PERFIL: rutaPerfilInvalido() });
+
+      await expect(prepararPuntuacion(env, db, () => AHORA)).rejects.toThrow(/suman/);
+    });
   });
 });

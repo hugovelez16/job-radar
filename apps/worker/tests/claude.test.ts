@@ -142,6 +142,22 @@ describe("construirArgumentos", () => {
     expect(JSON.parse(valor ?? "null")).toEqual(ESQUEMA_SALIDA_JSON);
   });
 
+  it("el JSON Schema exige veredicto y motivo_veredicto", () => {
+    const esquema = JSON.parse(valorTras(args, "--json-schema") ?? "null") as {
+      required: string[];
+    };
+
+    expect(esquema.required).toEqual(expect.arrayContaining(["veredicto", "motivo_veredicto"]));
+  });
+
+  it("el JSON Schema exige resumen", () => {
+    const esquema = JSON.parse(valorTras(args, "--json-schema") ?? "null") as {
+      required: string[];
+    };
+
+    expect(esquema.required).toEqual(expect.arrayContaining(["resumen"]));
+  });
+
   it("desactiva todas las herramientas integradas con --tools vacio", () => {
     expect(valorTras(args, "--tools")).toBe("");
   });
@@ -317,7 +333,7 @@ describe("TopeDiario", () => {
 });
 
 describe("puntuarOferta con el ejecutable falso", () => {
-  it("modo ok devuelve la puntuacion y los motivos del modelo", async () => {
+  it("modo ok devuelve la puntuacion calculada por el codigo y los motivos del modelo", async () => {
     const { entorno } = entornoFalso("ok");
 
     const resultado = await puntuarOferta(
@@ -326,12 +342,44 @@ describe("puntuarOferta con el ejecutable falso", () => {
       opciones(entorno),
     );
 
+    // Oferta remota en Espana sin ambitos, anos ni sueldo, con el juicio del modo ok:
+    // puesto 25 + aprendizaje 20 + ubicacion 20 + ambitos 0 + sueldo sin dato 5
+    // + tipo 5 + contrato 5 + experiencia sin anos 5 = 85. Sin penalizaciones.
     expect(resultado).toEqual({
       estado: "puntuada",
-      puntuacion: 82,
+      puntuacion: 85,
+      desglose: expect.objectContaining({ version: 1, prioridad: "aprender", total: 85 }),
       motivos: ["Puesto DevOps", "Remoto en Espana"],
       modelo: "sonnet",
+      veredicto: "aceptar",
+      motivoVeredicto: "Encaja con el perfil",
+      resumen: "Puesto de plataforma en remoto desde Espana, con Kubernetes y Terraform.",
     });
+    expect(resultado).not.toHaveProperty("avisoVeredicto");
+    expect(resultado).not.toHaveProperty("avisoResumen");
+  });
+
+  it("modo ok devuelve un desglose con las ocho variables del baremo y la puntuacion en 0..100", async () => {
+    const { entorno } = entornoFalso("ok");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado.estado).toBe("puntuada");
+    if (resultado.estado !== "puntuada") {
+      return;
+    }
+    expect(resultado.puntuacion).toBeGreaterThanOrEqual(0);
+    expect(resultado.puntuacion).toBeLessThanOrEqual(100);
+    expect(resultado.desglose.variables.map((v) => v.variable)).toEqual([
+      "puesto",
+      "aprendizaje",
+      "ubicacion",
+      "ambitos",
+      "sueldo",
+      "tipo_empresa",
+      "contrato",
+      "experiencia",
+    ]);
   });
 
   it("envia la oferta por stdin y no en argv", async () => {
@@ -505,8 +553,8 @@ describe("puntuarLote", () => {
     );
 
     expect(resultados).toHaveLength(3);
-    expect(resultados[0]).toMatchObject({ estado: "puntuada", puntuacion: 82 });
-    expect(resultados[1]).toMatchObject({ estado: "puntuada", puntuacion: 82 });
+    expect(resultados[0]).toMatchObject({ estado: "puntuada", puntuacion: 85 });
+    expect(resultados[1]).toMatchObject({ estado: "puntuada", puntuacion: 85 });
     expect(resultados[2]).toMatchObject({
       estado: "sin_puntuar",
       razon: "tope_diario",
@@ -543,5 +591,121 @@ describe("puntuarLote", () => {
     );
 
     expect(resultados).toEqual([]);
+  });
+});
+
+describe("puntuarOferta, veredicto del modelo", () => {
+  it("modo rechaza devuelve puntuada con veredicto rechazar y su motivo, sin fallar la validacion", async () => {
+    const { entorno } = entornoFalso("rechaza");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado).toMatchObject({
+      estado: "puntuada",
+      puntuacion: 85,
+      motivos: ["Puesto DevOps", "Remoto en Espana"],
+      veredicto: "rechazar",
+      motivoVeredicto: "Exige ingles nativo",
+    });
+    expect(resultado).not.toHaveProperty("avisoVeredicto");
+  });
+
+  it("modo sin_veredicto sigue siendo puntuada, con veredicto aceptar, motivo null y aviso", async () => {
+    const { entorno } = entornoFalso("sin_veredicto");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado).toMatchObject({
+      estado: "puntuada",
+      puntuacion: 85,
+      veredicto: "aceptar",
+      motivoVeredicto: null,
+    });
+    expect(resultado).toHaveProperty("avisoVeredicto", expect.any(String));
+  });
+
+  it("modo veredicto_invalido sigue siendo puntuada, con veredicto aceptar y aviso", async () => {
+    const { entorno } = entornoFalso("veredicto_invalido");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado).toMatchObject({
+      estado: "puntuada",
+      veredicto: "aceptar",
+      motivoVeredicto: null,
+    });
+    expect(resultado).toHaveProperty("avisoVeredicto", expect.any(String));
+  });
+
+  it("un veredicto ausente no convierte la salida en sin_puntuar", async () => {
+    const { entorno } = entornoFalso("sin_veredicto");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado.estado).toBe("puntuada");
+  });
+});
+
+describe("puntuarOferta, resumen del modelo", () => {
+  it("con un resumen valido devuelve puntuada con resumen string y sin avisoResumen", async () => {
+    const { entorno } = entornoFalso("ok");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado).toMatchObject({ estado: "puntuada", puntuacion: 85 });
+    expect(resultado).toHaveProperty("resumen", expect.any(String));
+    expect(resultado).not.toHaveProperty("avisoResumen");
+  });
+
+  it("sin el campo resumen sigue siendo puntuada, con resumen null y avisoResumen", async () => {
+    const { entorno } = entornoFalso("sin_resumen");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado).toMatchObject({
+      estado: "puntuada",
+      puntuacion: 85,
+      veredicto: "aceptar",
+      resumen: null,
+    });
+    expect(resultado).toHaveProperty("avisoResumen", expect.any(String));
+  });
+
+  it.each([
+    ["vacio o solo espacios", "resumen_vacio"],
+    ["que no es texto", "resumen_tipo"],
+    ["de mas de 600 caracteres", "resumen_largo"],
+  ])("con resumen %s sigue siendo puntuada, con resumen null y avisoResumen", async (_nombre, modo) => {
+    const { entorno } = entornoFalso(modo);
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado).toMatchObject({ estado: "puntuada", puntuacion: 85, resumen: null });
+    expect(resultado).toHaveProperty("avisoResumen", expect.any(String));
+  });
+
+  it("un resumen invalido no cambia la puntuacion ni el desglose del baremo", async () => {
+    const referencia = await puntuarOferta(oferta(), perfilReal, opciones(entornoFalso("ok").entorno));
+    const { entorno } = entornoFalso("resumen_tipo");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    if (referencia.estado !== "puntuada") {
+      throw new Error("[ERROR] la referencia con resumen valido debia puntuarse");
+    }
+    expect(resultado).toMatchObject({
+      estado: "puntuada",
+      puntuacion: referencia.puntuacion,
+      desglose: referencia.desglose,
+    });
+  });
+
+  it("el prompt de sistema enviado al CLI pide el resumen", async () => {
+    const { entorno, registro } = entornoFalso("ok");
+
+    await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    const argv = leerRegistro(registro).argv;
+    expect(valorTras(argv, "--system-prompt")).toMatch(/resumen/);
   });
 });

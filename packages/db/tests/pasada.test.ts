@@ -1,7 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { crearRepositorioPasada } from "../src/queries/pasada";
-import { ejecuciones, estadosOferta, ofertas, puntuaciones } from "../src/schema";
+import {
+  ejecuciones,
+  estadosOferta,
+  ofertas,
+  puntuaciones,
+  type DesglosePuntuacion,
+} from "../src/schema";
 import {
   insertarEmpresa,
   openTestDb,
@@ -158,6 +164,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
   });
 
   describe("guardarPuntuacion", () => {
+    it("con rechazada true deja la oferta en estado rechazada_por_agente", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      const resultado = await repo.guardarPuntuacion(id, {
+        puntuacion: 25,
+        motivo: "Rechazada por el agente: Exige ingles nativo",
+        modelo: "sonnet",
+        rechazada: true,
+      });
+
+      expect(resultado).toEqual({ creada: true });
+      const estados = await leerEstados(id);
+      expect(estados.map((fila) => fila.estado)).toEqual(["rechazada_por_agente"]);
+    });
+
     it("inserta la puntuacion de la oferta y devuelve creada=true", async () => {
       const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
 
@@ -171,6 +192,53 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
       expect(filas).toHaveLength(1);
       expect(filas[0]).toMatchObject({ puntuacion: 65, motivo: "Buen encaje", modelo: "sonnet" });
+    });
+
+    it("guarda el desglose recibido en la puntuacion de la oferta", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      const desglose: DesglosePuntuacion = {
+        version: 1,
+        prioridad: "flexibilidad",
+        variables: [
+          { variable: "ubicacion", peso: 20, factor: 0.8, puntos: 16, detalle: "remoto_espana" },
+        ],
+        penalizaciones: [],
+        total: 16,
+      };
+
+      await repo.guardarPuntuacion(id, {
+        puntuacion: 16,
+        motivo: "Con desglose",
+        modelo: "sonnet",
+        desglose,
+      });
+
+      const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+      expect(filas[0]?.desglose).toEqual(desglose);
+    });
+
+    it("guarda el resumen recibido en la puntuacion de la oferta", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      const resumen = "Backend en Node.js para plataforma de pagos. Remoto desde Espana.";
+
+      await repo.guardarPuntuacion(id, {
+        puntuacion: 65,
+        motivo: "Con resumen",
+        modelo: "sonnet",
+        resumen,
+      });
+
+      const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+      expect(filas[0]?.resumen).toBe(resumen);
+    });
+
+    it("sin resumen deja la columna resumen a null", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await repo.guardarPuntuacion(id, { puntuacion: 65, motivo: "Sin resumen", modelo: "sonnet" });
+
+      const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+      expect(filas[0]?.resumen).toBeNull();
     });
 
     it("una segunda puntuacion para la misma oferta devuelve creada=false y no duplica la fila", async () => {
