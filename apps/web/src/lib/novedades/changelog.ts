@@ -48,7 +48,12 @@ const REGEX_ENCABEZADO_TIPO = /^###\s+(.+?)\s*$/;
 const REGEX_ENTRADA = /^-\s?(.*)$/;
 const REGEX_CONTINUACION = /^\s+\S/;
 
-function referenciasDe(texto: string): number[] {
+// Tipos de seccion de Keep a Changelog que se consideran conocidos.
+export function esTipoConocido(tipo: string): boolean {
+  return TIPOS_CONOCIDOS.includes(tipo);
+}
+
+export function referenciasDe(texto: string): number[] {
   const numeros: number[] = [];
   for (const coincidencia of texto.matchAll(PATRON_REFERENCIA)) {
     const numero = Number(coincidencia[1]);
@@ -82,7 +87,7 @@ export function parsearChangelog(contenido: string): SeccionNovedades[] {
       const tipo = encabezadoTipo[1] ?? "";
       const nueva: SeccionNovedades = {
         tipo,
-        tipoConocido: TIPOS_CONOCIDOS.includes(tipo),
+        tipoConocido: esTipoConocido(tipo),
         entradas: [],
       };
       secciones.push(nueva);
