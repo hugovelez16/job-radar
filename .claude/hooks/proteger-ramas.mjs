@@ -4,9 +4,12 @@
 // - Edit/Write: se evalua la rama del directorio del fichero, no la de la
 //   sesion, de modo que se puede editar un worktree desde el checkout principal.
 // - Bash: bloquea sed -i, redirecciones > y >>, tee, cp/mv/touch hacia el repo
-//   y git commit/cherry-pick/revert/am/apply/merge (salvo --ff-only) en
-//   main/develop. git fetch/pull/status/log/worktree, ./bin/*, tests y la
-//   escritura fuera del repo (scratchpad, /tmp) no se bloquean.
+//   y git commit/cherry-pick/revert/am/apply/merge (salvo --ff-only),
+//   checkout/switch/reset/rebase/pull/update-ref/restore/clean/mv/rm/stash y
+//   branch -f/-D/-M en main/develop. Tambien rm, mkdir, chmod, patch, ln, dd of=,
+//   curl -o/-O, tar x, rsync e interpretes con -c/-e/-i hacia el repo.
+//   git fetch/status/log/diff/worktree, ./bin/*, tests y la escritura fuera
+//   del repo (scratchpad, /tmp) no se bloquean.
 // Fail-closed: si la entrada no se puede evaluar, bloquea.
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';

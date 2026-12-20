@@ -2,6 +2,18 @@
 // escribe ficheros de un repositorio cuya rama activa es main o develop.
 // Consulta inyectada para poder probar: ramaDe(dir) -> rama o null si `dir`
 // no esta en un repositorio git.
+//
+// Decision (issue #88, M5 y M6): se AMPLIA la lista de escrituras conocidas
+// (GIT_ESCRITURA, ficherosDe) en vez de pasar a una allowlist en rama protegida.
+// Una allowlist rompe el flujo del orquestador del checkout principal (en main:
+// git fetch/status/log/worktree, gh, npm test, ls, cat, node --test...) ante
+// cualquier orden nueva; ampliar la denylist solo bloquea lo que escribe. Las
+// ordenes de fichero (rm, mkdir, chmod, patch, ln, dd, curl -o, tar x, rsync)
+// bloquean solo si el destino resuelve a una rama protegida. python/node/perl/
+// ruby con -c/-e/-i/-p no declaran destino: se bloquean si el cwd esta en rama
+// protegida (destino '.'). Limites conocidos: `python3 - <<EOF`, scripts
+// ejecutados por ruta y `>"f"` frente a `">f"` (el parser comun marca ambos como
+// token citado) no se distinguen; en el segundo caso se bloquea por prudencia.
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -9,7 +21,18 @@ import { SHELLS, analizarShell, nombreComando, quitarPrefijos, segmentar, unirDi
 
 export const RAMAS_PROTEGIDAS = new Set(['main', 'develop']);
 const GIT_OPCIONES_CON_VALOR = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path']);
-const GIT_ESCRITURA = new Set(['commit', 'cherry-pick', 'revert', 'am', 'apply']);
+const GIT_ESCRITURA = new Set([
+  'commit', 'cherry-pick', 'revert', 'am', 'apply',
+  'checkout', 'switch', 'reset', 'rebase', 'pull', 'update-ref', 'restore', 'clean', 'mv', 'rm',
+]);
+// `git branch` solo escribe con estas opciones (--show-current y --list no).
+const BRANCH_ESCRIBE = /^(--force|--delete|--move|--copy|-[a-zA-Z]*[fdDmMcC][a-zA-Z]*)$/;
+const INTERPRETES = /^(python[\d.]*|node|nodejs|perl|ruby)$/;
+// Opcion de codigo en linea o de edicion en sitio, por interprete.
+function interpreteEscribe(cmd, args) {
+  const cluster = cmd.startsWith('python') ? /^-[a-zA-Z]*c/ : /^-[a-zA-Z]*[eipn]/;
+  return args.some((a) => cluster.test(a) || a === '--eval' || a === '--print');
+}
 
 function directorioExistente(ruta) {
   let d = ruta;
@@ -46,7 +69,8 @@ function ramaProtegidaDeRuta(ruta, cwd, ramaDe, vars = {}) {
     return rama && !RAMAS_PROTEGIDAS.has(rama) ? null : { rama: rama ?? 'desconocida', sinResolver: true };
   }
   const abs = resolve(base, expandida);
-  const dir = directorioExistente(existsSync(abs) ? dirname(abs) : abs);
+  // '.' es el propio directorio actual (no su padre).
+  const dir = directorioExistente(existsSync(abs) && ruta !== '.' ? dirname(abs) : abs);
   const rama = ramaDe(dir);
   return rama && RAMAS_PROTEGIDAS.has(rama) ? { rama, sinResolver: false } : null;
 }
@@ -79,15 +103,21 @@ function registrarAsignaciones(tokens, vars, vistas) {
 }
 
 // Destinos de redirecciones (> y >>) sin comillas; ignora duplicados de fd (>&2).
-function destinosRedireccion(tokens) {
+// `destinoPipe`: primer token del segmento siguiente cuando el actual acaba en
+// `>`/`>>` sin destino (`>|` lo parte el parser en `>` y una tuberia).
+function destinosRedireccion(tokens, destinoPipe = '') {
   const destinos = [];
   for (let i = 0; i < tokens.length; i++) {
-    if (tokens.citado?.[i]) continue;
     const t = tokens[i];
+    if (tokens.citado?.[i]) {
+      // Un token citado es argumento (`">"`, `"a > b"`), salvo que sea un
+      // operador con el destino citado pegado (`>"f"` llega como `>f`).
+      if (!/^\d*>>?[^\s&>|]+$/.test(t)) continue;
+    }
     const idx = t.indexOf('>');
     if (idx < 0) continue;
     let destino = t.slice(idx).replace(/^>>?\|?/, '');
-    if (destino === '') destino = tokens[i + 1] ?? '';
+    if (destino === '') destino = tokens[i + 1] ?? (i === tokens.length - 1 ? destinoPipe : '');
     if (destino === '' || destino.startsWith('&')) continue;
     destinos.push(destino);
   }
@@ -105,7 +135,43 @@ function ficherosDe(cmd, args) {
   if (cmd === 'tee') return posicionales;
   if (cmd === 'cp' || cmd === 'mv' || cmd === 'install') return posicionales.slice(-1);
   if (cmd === 'touch' || cmd === 'truncate') return posicionales;
+  if (cmd === 'rm' || cmd === 'rmdir' || cmd === 'mkdir') return posicionales;
+  if (cmd === 'chmod' || cmd === 'chown' || cmd === 'chgrp') return posicionales.slice(1);
+  if (cmd === 'patch') return ['.', ...posicionales];
+  if (cmd === 'ln') return posicionales.length >= 2 ? posicionales.slice(-1) : ['.'];
+  if (cmd === 'rsync') return posicionales.slice(-1);
+  if (cmd === 'dd') return args.filter((a) => a.startsWith('of=')).map((a) => a.slice(3));
+  if (cmd === 'curl') return destinosCurl(args);
+  if (cmd === 'tar') return destinosTar(args);
+  if (INTERPRETES.test(cmd) && interpreteEscribe(cmd, args)) return ['.'];
   return [];
+}
+
+function destinosCurl(args) {
+  const destinos = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-o' || a === '--output' || a === '--output-dir') destinos.push(args[++i] ?? '.');
+    else if (a.startsWith('--output=')) destinos.push(a.slice(9));
+    else if (a.startsWith('--output-dir=')) destinos.push(a.slice(13));
+    else if (a === '--remote-name' || a === '--remote-name-all' || a === '--remote-header-name') destinos.push('.');
+    else if (/^-[a-zA-Z]*[OJ]/.test(a)) destinos.push('.');
+    else if (/^-o./.test(a)) destinos.push(a.slice(2));
+  }
+  return destinos;
+}
+
+// `tar x`: extrae en `-C dir` o `--directory dir`, o en el cwd.
+function destinosTar(args) {
+  const extrae = args.some((a, i) => a === '--extract' || a === '--get' || /^-[a-zA-Z]*x/.test(a) || (i === 0 && /^[a-zA-Z]*x[a-zA-Z]*$/.test(a)));
+  if (!extrae) return [];
+  const destinos = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '-C' || args[i] === '--directory') destinos.push(args[++i] ?? '.');
+    else if (args[i].startsWith('--directory=')) destinos.push(args[i].slice(12));
+    else if (/^-C./.test(args[i])) destinos.push(args[i].slice(2));
+  }
+  return destinos.length ? destinos : ['.'];
 }
 
 // Rutas que solo edita el usuario (CLAUDE.md, Subagentes): `.claude/` y `.githooks/`
@@ -122,15 +188,30 @@ function esRutaReservada(ruta, cwd, vars) {
   return rel !== null && /^\.(claude|githooks)(\/|$)/.test(rel);
 }
 
-function evaluarGit(args, dir, ramaDe) {
+function evaluarGit(args, dir, ramaDe, vars = {}) {
   let i = 0;
   while (i < args.length && args[i].startsWith('-')) {
     if (args[i] === '-C') dir = unirDir(dir, args[i + 1] ?? '');
     if (GIT_OPCIONES_CON_VALOR.has(args[i])) i++;
     i++;
   }
-  const sub = args[i];
-  const escribe = GIT_ESCRITURA.has(sub) || (sub === 'merge' && !args.includes('--ff-only') && !args.includes('--abort'));
+  let sub = args[i];
+  if (sub !== undefined && /[$`]/.test(sub)) {
+    // Subcomando con expansion (`git $C -m x`): se resuelve con las variables
+    // conocidas; si no, no se sabe si escribe y se bloquea en rama protegida.
+    const valor = expandirRuta(sub, vars);
+    if (valor === null) {
+      const rama = ramaDe(dir ?? process.cwd());
+      return rama && RAMAS_PROTEGIDAS.has(rama) ? `git con subcomando no verificable '${sub}' en la rama protegida ${rama}` : null;
+    }
+    sub = valor.split(/\s+/).filter(Boolean)[0];
+  }
+  const resto = args.slice(i + 1);
+  const escribe =
+    GIT_ESCRITURA.has(sub) ||
+    (sub === 'merge' && !args.includes('--ff-only') && !args.includes('--abort')) ||
+    (sub === 'branch' && resto.some((a) => BRANCH_ESCRIBE.test(a))) ||
+    (sub === 'stash' && !['list', 'show'].includes(resto[0]));
   if (!escribe) return null;
   const rama = ramaDe(dir ?? process.cwd());
   return rama && RAMAS_PROTEGIDAS.has(rama) ? `git ${sub} en la rama protegida ${rama}` : null;
@@ -146,17 +227,34 @@ export function evaluarBash(comando, cwdInicial, ramaDe, profundidad = 0, vistas
   const vistas = new Set(vistasExternas);
   const fiable = !ASIGNACION_OPACA.test(comando);
   let cwdDesconocido = false;
-  for (const crudo of segmentar(comando)) {
+  const segmentos = segmentar(comando);
+  for (const [n, crudo] of segmentos.entries()) {
     if (fiable) registrarAsignaciones(crudo, vars, vistas);
-    const tokens = quitarPrefijos(crudo);
-    for (const destino of destinosRedireccion(crudo)) {
+    let tokens = quitarPrefijos(crudo);
+    const siguiente = segmentos[n + 1];
+    const destinoPipe = siguiente?.operador === '|' ? (siguiente[0] ?? '') : '';
+    for (const destino of destinosRedireccion(crudo, destinoPipe)) {
       if (cwdDesconocido && !/^[/~$]/.test(destino)) return `redireccion a '${destino}' tras un cd sin resolver. Escribe la ruta literal`;
       if (esRutaReservada(destino, cwd, vars)) return `redireccion a '${destino}' en ruta reservada (.claude/.githooks): la edita el usuario`;
       const r = ramaProtegidaDeRuta(destino, cwd, ramaDe, vars);
       if (r) return motivoRuta('redireccion a', destino, r);
     }
     if (tokens.length === 0) continue;
-    const cmd = nombreComando(tokens[0]);
+    if (/[$`]/.test(tokens[0])) {
+      // Comando con expansion (`$G commit`): se resuelve con las variables
+      // conocidas; si no, solo se permite en una rama de trabajo.
+      const valor = expandirRuta(tokens[0], vars);
+      if (valor === null) {
+        const r = ramaProtegidaDeRuta(tokens[0], cwd, ramaDe, vars);
+        if (r) return motivoRuta('comando', tokens[0], r);
+      } else {
+        const t = [...valor.split(/\s+/).filter(Boolean), ...tokens.slice(1)];
+        t.citado = [...valor.split(/\s+/).filter(Boolean).map(() => false), ...(tokens.citado?.slice(1) ?? [])];
+        t.heredocs = tokens.heredocs;
+        tokens = t;
+      }
+    }
+    const cmd = nombreComando(tokens[0] ?? '');
     const args = tokens.slice(1).filter((a, i) => !/>/.test(a) || tokens.citado?.[i + 1]);
     if (cmd === 'cd') {
       const destino = expandirRuta(args[0] ?? '', vars);
@@ -178,7 +276,7 @@ export function evaluarBash(comando, cwdInicial, ramaDe, profundidad = 0, vistas
       continue;
     }
     if (cmd === 'git') {
-      const motivo = evaluarGit(args, cwd, ramaDe);
+      const motivo = evaluarGit(args, cwd, ramaDe, vars);
       if (motivo) return motivo;
       continue;
     }
