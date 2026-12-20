@@ -1,5 +1,5 @@
 import { count, gte, sql } from "drizzle-orm";
-import type { Db } from "../client.js";
+import type { Db, Ejecutor } from "../client.js";
 import { estadosOferta, puntuaciones, type DesglosePuntuacion } from "../schema.js";
 
 export interface NuevaPuntuacionOferta {
@@ -30,7 +30,7 @@ export async function contarPuntuacionesDesde(db: Db, desde: Date): Promise<numb
 // para que dos escrituras simultaneas no dupliquen la fila. creada=false si ya existia.
 // Con rechazada=true y solo si la puntuacion se inserta, marca el estado en la misma transaccion.
 export async function guardarPuntuacion(
-  db: Db,
+  db: Ejecutor,
   entrada: NuevaPuntuacionOferta,
 ): Promise<{ creada: boolean }> {
   const desglose =

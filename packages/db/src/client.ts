@@ -9,3 +9,6 @@ export function createDb(url: string) {
 }
 
 export type Db = ReturnType<typeof createDb>["db"];
+
+// Conexion o transaccion en curso: las consultas que lo aceptan sirven en ambos casos.
+export type Ejecutor = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
