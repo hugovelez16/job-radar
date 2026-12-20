@@ -8,6 +8,9 @@ import {
   etiquetaEstado,
   etiquetaFiltroEstado,
   etiquetaModalidad,
+  etiquetaOrden,
+  etiquetaZona,
+  formatearSueldoEstructurado,
   parsearFiltrosOfertas,
 } from "./listado";
 
@@ -79,6 +82,7 @@ describe("parsearFiltrosOfertas", () => {
     expect(parsearFiltrosOfertas({})).toEqual({
       estado: undefined,
       q: "",
+      orden: "puntuacion",
       pagina: 1,
     });
   });
@@ -93,18 +97,21 @@ describe("parsearFiltrosOfertas", () => {
     ).toEqual({
       estado: "interesa",
       q: "DevOps",
+      orden: "puntuacion",
       pagina: 3,
     });
 
     expect(parsearFiltrosOfertas({ estado: ESTADO_FILTRO_TODAS })).toEqual({
       estado: "todas",
       q: "",
+      orden: "puntuacion",
       pagina: 1,
     });
 
     expect(parsearFiltrosOfertas({ estado: "descartada" })).toEqual({
       estado: "descartada",
       q: "",
+      orden: "puntuacion",
       pagina: 1,
     });
   });
@@ -119,6 +126,7 @@ describe("parsearFiltrosOfertas", () => {
     ).toEqual({
       estado: undefined,
       q: "",
+      orden: "puntuacion",
       pagina: 1,
     });
 
@@ -168,18 +176,22 @@ describe("construirFiltroConsultaOfertas", () => {
     expect(construirFiltroConsultaOfertas({ estado: undefined, q: "" })).toEqual({
       estado: undefined,
       busqueda: undefined,
+      orden: "puntuacion",
     });
     expect(construirFiltroConsultaOfertas({ estado: "descartada", q: "devops" })).toEqual({
       estado: "descartada",
       busqueda: "devops",
+      orden: "puntuacion",
     });
     expect(construirFiltroConsultaOfertas({ estado: "todas", q: "cloud" })).toEqual({
       incluirDescartadas: true,
       busqueda: "cloud",
+      orden: "puntuacion",
     });
     expect(construirFiltroConsultaOfertas({ estado: "todas", q: "" })).toEqual({
       incluirDescartadas: true,
       busqueda: undefined,
+      orden: "puntuacion",
     });
   });
 });
@@ -189,6 +201,7 @@ describe("estado rechazada_por_agente en el listado", () => {
     expect(parsearFiltrosOfertas({ estado: "rechazada_por_agente" })).toEqual({
       estado: "rechazada_por_agente",
       q: "",
+      orden: "puntuacion",
       pagina: 1,
     });
   });
@@ -197,6 +210,7 @@ describe("estado rechazada_por_agente en el listado", () => {
     expect(construirFiltroConsultaOfertas({ estado: "rechazada_por_agente", q: "" })).toEqual({
       estado: "rechazada_por_agente",
       busqueda: undefined,
+      orden: "puntuacion",
     });
   });
 
@@ -272,5 +286,233 @@ describe("etiquetaEstado y etiquetaFiltroEstado", () => {
     expect(etiquetaFiltroEstado("todas")).toBe("Todas incluidas descartadas y rechazadas");
     expect(etiquetaEstado("rechazada_por_agente")).toBe("Rechazada por el agente");
     expect(etiquetaFiltroEstado("rechazada_por_agente")).toBe("Rechazada por el agente");
+  });
+});
+
+const ZONAS_ESPERADAS = [
+  "granada",
+  "andalucia",
+  "espana",
+  "europa",
+  "remoto_espana",
+  "remoto_europa",
+  "remoto_global",
+  "fuera_de_europa",
+  "remoto_fuera_de_europa",
+] as const;
+
+describe("zona, sueldo minimo y orden en el listado", () => {
+  it("parsea todas las zonas validas y trata desconocidas, vacias, arrays y ausencia como sin filtro", () => {
+    for (const zona of ZONAS_ESPERADAS) {
+      expect(parsearFiltrosOfertas({ zona }).zona).toBe(zona);
+    }
+    expect(parsearFiltrosOfertas({ zona: "madrid" }).zona).toBeUndefined();
+    expect(parsearFiltrosOfertas({ zona: "" }).zona).toBeUndefined();
+    expect(parsearFiltrosOfertas({ zona: ["granada"] }).zona).toBeUndefined();
+    expect(parsearFiltrosOfertas({}).zona).toBeUndefined();
+  });
+
+  it("parsea sueldo minimo como entero entre 1 y 10000000 en los bordes", () => {
+    expect(parsearFiltrosOfertas({ sueldo: "1" })).toMatchObject({ sueldoMinimo: 1 });
+    expect(parsearFiltrosOfertas({ sueldo: "40000" })).toMatchObject({ sueldoMinimo: 40000 });
+    expect(parsearFiltrosOfertas({ sueldo: "10000000" })).toMatchObject({
+      sueldoMinimo: 10000000,
+    });
+  });
+
+  it("descarta sueldo minimo no numerico, negativo, cero, decimal, fuera de rango, exponencial o array", () => {
+    const invalidos = ["abc", "-5", "0", "1.5", "10000001", "1e4", "", "  "];
+    for (const sueldo of invalidos) {
+      expect(parsearFiltrosOfertas({ sueldo }).sueldoMinimo, `sueldo=${sueldo}`).toBeUndefined();
+    }
+    expect(parsearFiltrosOfertas({ sueldo: ["40000"] }).sueldoMinimo).toBeUndefined();
+    expect(parsearFiltrosOfertas({}).sueldoMinimo).toBeUndefined();
+  });
+
+  it("parsea los ordenes validos y usa 'puntuacion' cuando falta, es desconocido o es array", () => {
+    expect(parsearFiltrosOfertas({ orden: "sueldo" })).toMatchObject({ orden: "sueldo" });
+    expect(parsearFiltrosOfertas({ orden: "zona" })).toMatchObject({ orden: "zona" });
+    expect(parsearFiltrosOfertas({ orden: "modalidad" })).toMatchObject({ orden: "modalidad" });
+    expect(parsearFiltrosOfertas({ orden: "puntuacion" })).toMatchObject({ orden: "puntuacion" });
+    expect(parsearFiltrosOfertas({ orden: "inventado" })).toMatchObject({ orden: "puntuacion" });
+    expect(parsearFiltrosOfertas({ orden: ["sueldo"] })).toMatchObject({ orden: "puntuacion" });
+    expect(parsearFiltrosOfertas({})).toMatchObject({ orden: "puntuacion" });
+  });
+
+  it("construirFiltroConsultaOfertas pasa zona, sueldo minimo y orden, con o sin 'todas'", () => {
+    expect(
+      construirFiltroConsultaOfertas({
+        estado: undefined,
+        q: "",
+        zona: "granada",
+        sueldoMinimo: 40000,
+        orden: "sueldo",
+      }),
+    ).toMatchObject({ zona: "granada", sueldoMinimo: 40000, orden: "sueldo" });
+    expect(
+      construirFiltroConsultaOfertas({
+        estado: "todas",
+        q: "",
+        zona: "europa",
+        sueldoMinimo: 30000,
+        orden: "zona",
+      }),
+    ).toMatchObject({
+      incluirDescartadas: true,
+      zona: "europa",
+      sueldoMinimo: 30000,
+      orden: "zona",
+    });
+  });
+
+  it("emite zona y sueldo en la URL y omite orden cuando es puntuacion", () => {
+    expect(construirUrlOfertas({ zona: "granada" })).toBe("/ofertas?zona=granada");
+    expect(construirUrlOfertas({ sueldoMinimo: 40000 })).toBe("/ofertas?sueldo=40000");
+    expect(construirUrlOfertas({ orden: "sueldo" })).toBe("/ofertas?orden=sueldo");
+    expect(construirUrlOfertas({ orden: "puntuacion" })).toBe("/ofertas");
+    expect(construirUrlOfertas({ orden: "puntuacion", sueldoMinimo: 1 })).toBe(
+      "/ofertas?sueldo=1",
+    );
+  });
+
+  it("ordena las claves de la URL como estado, q, modalidad, zona, sueldo, orden, pagina", () => {
+    expect(
+      construirUrlOfertas({
+        pagina: 2,
+        orden: "modalidad",
+        sueldoMinimo: 40000,
+        zona: "granada",
+        modalidad: "remoto",
+        q: "sre",
+        estado: "interesa",
+      }),
+    ).toBe("/ofertas?estado=interesa&q=sre&modalidad=remoto&zona=granada&sueldo=40000&orden=modalidad&pagina=2");
+  });
+});
+
+describe("etiquetaZona, etiquetaOrden y formatearSueldoEstructurado", () => {
+  it.each([
+    ["granada", "Granada"],
+    ["andalucia", "Andalucia"],
+    ["espana", "Espana"],
+    ["europa", "Europa"],
+    ["remoto_espana", "Remoto desde Espana"],
+    ["remoto_europa", "Remoto desde Europa"],
+    ["remoto_global", "Remoto global"],
+    ["fuera_de_europa", "Fuera de Europa"],
+    ["remoto_fuera_de_europa", "Remoto fuera de Europa"],
+  ])("etiquetaZona(%s) devuelve %s", (zona, etiqueta) => {
+    expect(etiquetaZona(zona)).toBe(etiqueta);
+  });
+
+  it("etiquetaZona devuelve null para null y para valores desconocidos", () => {
+    expect(etiquetaZona(null)).toBeNull();
+    expect(etiquetaZona("madrid")).toBeNull();
+    expect(etiquetaZona("")).toBeNull();
+  });
+
+  it("etiquetaOrden devuelve la etiqueta de cada orden", () => {
+    expect(etiquetaOrden("puntuacion")).toBe("Puntuacion");
+    expect(etiquetaOrden("sueldo")).toBe("Sueldo");
+    expect(etiquetaOrden("zona")).toBe("Zona");
+    expect(etiquetaOrden("modalidad")).toBe("Modalidad");
+  });
+
+  it("formatea un rango anual con separador de millar y moneda y periodo", () => {
+    expect(
+      formatearSueldoEstructurado({
+        sueldoMin: 40000,
+        sueldoMax: 50000,
+        sueldoMoneda: "EUR",
+        sueldoPeriodo: "ano",
+      }),
+    ).toBe("40.000-50.000 EUR/ano");
+  });
+
+  it("con minimo igual al maximo muestra una sola cifra", () => {
+    expect(
+      formatearSueldoEstructurado({
+        sueldoMin: 45000,
+        sueldoMax: 45000,
+        sueldoMoneda: "EUR",
+        sueldoPeriodo: "ano",
+      }),
+    ).toBe("45.000 EUR/ano");
+  });
+
+  it("con solo minimo o solo maximo muestra esa cifra", () => {
+    expect(
+      formatearSueldoEstructurado({
+        sueldoMin: 40000,
+        sueldoMax: null,
+        sueldoMoneda: "EUR",
+        sueldoPeriodo: "ano",
+      }),
+    ).toBe("40.000 EUR/ano");
+    expect(
+      formatearSueldoEstructurado({
+        sueldoMin: null,
+        sueldoMax: 50000,
+        sueldoMoneda: "EUR",
+        sueldoPeriodo: "ano",
+      }),
+    ).toBe("50.000 EUR/ano");
+  });
+
+  it("formatea cifras de siete digitos con separadores de millar", () => {
+    expect(
+      formatearSueldoEstructurado({
+        sueldoMin: 1200000,
+        sueldoMax: null,
+        sueldoMoneda: "EUR",
+        sueldoPeriodo: "ano",
+      }),
+    ).toBe("1.200.000 EUR/ano");
+  });
+
+  it("devuelve null cuando el minimo y el maximo son null, aunque haya moneda y periodo", () => {
+    expect(
+      formatearSueldoEstructurado({
+        sueldoMin: null,
+        sueldoMax: null,
+        sueldoMoneda: "EUR",
+        sueldoPeriodo: "ano",
+      }),
+    ).toBeNull();
+  });
+
+  it("sin moneda no muestra moneda y sin periodo no muestra el sufijo de periodo", () => {
+    expect(
+      formatearSueldoEstructurado({
+        sueldoMin: 40000,
+        sueldoMax: 50000,
+        sueldoMoneda: null,
+        sueldoPeriodo: "ano",
+      }),
+    ).toBe("40.000-50.000/ano");
+    expect(
+      formatearSueldoEstructurado({
+        sueldoMin: 40000,
+        sueldoMax: 50000,
+        sueldoMoneda: "EUR",
+        sueldoPeriodo: null,
+      }),
+    ).toBe("40.000-50.000 EUR");
+  });
+
+  it.each([
+    ["ano", "EUR/ano"],
+    ["mes", "EUR/mes"],
+    ["dia", "EUR/dia"],
+    ["hora", "EUR/hora"],
+  ])("etiqueta el periodo '%s' como %s", (periodo, esperado) => {
+    expect(
+      formatearSueldoEstructurado({
+        sueldoMin: 20,
+        sueldoMax: 30,
+        sueldoMoneda: "EUR",
+        sueldoPeriodo: periodo,
+      }),
+    ).toBe(`20-30 ${esperado}`);
   });
 });

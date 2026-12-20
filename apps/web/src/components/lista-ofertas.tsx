@@ -1,4 +1,9 @@
-import type { FilaListaOfertas, ModalidadFiltrable } from "@job-radar/db";
+import type {
+  FilaListaOfertas,
+  ModalidadFiltrable,
+  OrdenOfertas,
+  ZonaUbicacion,
+} from "@job-radar/db";
 import {
   acortarResumen,
   clasificarPuntuacion,
@@ -9,8 +14,16 @@ import {
   etiquetaEstado,
   etiquetaFiltroEstado,
   etiquetaModalidad,
+  etiquetaOrden,
+  etiquetaZona,
+  formatearCifra,
+  formatearSueldoEstructurado,
   MAX_BUSQUEDA,
+  MAX_SUELDO_MINIMO,
   MODALIDADES_OFERTA,
+  ORDEN_POR_DEFECTO,
+  ORDENES_LISTA,
+  ZONAS_LISTA,
   type FiltroEstadoOfertas,
 } from "../lib/ofertas/listado";
 import { EnlaceFila } from "./enlace-fila";
@@ -24,6 +37,9 @@ export interface PropsListaOfertas {
   estado?: FiltroEstadoOfertas;
   q: string;
   modalidad?: ModalidadFiltrable;
+  zona?: ZonaUbicacion;
+  sueldoMinimo?: number;
+  orden?: OrdenOfertas;
   ofertasOcultas?: number;
 }
 
@@ -40,6 +56,8 @@ function textoOcultas(cantidad: number): string {
 function descripcionFiltrosActivos(opciones: {
   estado?: FiltroEstadoOfertas;
   modalidad?: ModalidadFiltrable;
+  zona?: ZonaUbicacion;
+  sueldoMinimo?: number;
   q: string;
 }): string {
   const partes: string[] = [];
@@ -51,6 +69,15 @@ function descripcionFiltrosActivos(opciones: {
     if (etiqueta) {
       partes.push(`(modalidad: ${etiqueta})`);
     }
+  }
+  if (opciones.zona) {
+    const etiqueta = etiquetaZona(opciones.zona);
+    if (etiqueta) {
+      partes.push(`(zona: ${etiqueta})`);
+    }
+  }
+  if (opciones.sueldoMinimo) {
+    partes.push(`(sueldo minimo: ${formatearCifra(opciones.sueldoMinimo)} EUR)`);
   }
   if (opciones.q !== "") {
     partes.push(`con la busqueda "${opciones.q}"`);
@@ -66,9 +93,13 @@ export function ListaOfertas({
   estado,
   q,
   modalidad,
+  zona,
+  sueldoMinimo,
+  orden = ORDEN_POR_DEFECTO,
   ofertasOcultas = 0,
 }: PropsListaOfertas) {
-  const hayFiltros = Boolean(estado) || q !== "" || Boolean(modalidad);
+  const hayFiltros =
+    Boolean(estado) || q !== "" || Boolean(modalidad) || Boolean(zona) || Boolean(sueldoMinimo);
   const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
   const tieneAnterior = pagina > 1;
   const tieneSiguiente = pagina < totalPaginas;
@@ -140,6 +171,51 @@ export function ListaOfertas({
           </select>
         </div>
 
+        <div className={styles.campoZona}>
+          <label className={styles.etiqueta} htmlFor="zona">
+            Zona
+          </label>
+          <select id="zona" name="zona" defaultValue={zona ?? ""} className={styles.selector}>
+            <option value="">Todas</option>
+            {ZONAS_LISTA.map((valor) => (
+              <option key={valor} value={valor}>
+                {etiquetaZona(valor)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className={styles.campoSueldo}>
+          <label className={styles.etiqueta} htmlFor="sueldo">
+            Sueldo anual minimo (EUR)
+          </label>
+          <input
+            id="sueldo"
+            name="sueldo"
+            type="number"
+            min={1}
+            max={MAX_SUELDO_MINIMO}
+            step={1}
+            {...{ inputmode: "numeric" }}
+            defaultValue={sueldoMinimo ?? ""}
+            placeholder="Ej. 40000"
+            className={styles.entrada}
+          />
+        </div>
+
+        <div className={styles.campoOrden}>
+          <label className={styles.etiqueta} htmlFor="orden">
+            Ordenar por
+          </label>
+          <select id="orden" name="orden" defaultValue={orden} className={styles.selector}>
+            {ORDENES_LISTA.map((valor) => (
+              <option key={valor} value={valor}>
+                {etiquetaOrden(valor)}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className={styles.accionesFiltro}>
           <button type="submit" className={styles.botonPrimario}>
             Filtrar
@@ -176,7 +252,8 @@ export function ListaOfertas({
             <>
               <h2 className={styles.vacioTitulo}>No hay ofertas que coincidan</h2>
               <p className={styles.vacioTexto}>
-                No se han encontrado ofertas activas{descripcionFiltrosActivos({ modalidad, q })},
+                No se han encontrado ofertas activas
+                {descripcionFiltrosActivos({ modalidad, zona, sueldoMinimo, q })},
                 pero hay {textoOcultas(ofertasOcultas)} que{" "}
                 {ofertasOcultas === 1
                   ? "coincide y se oculta"
@@ -185,7 +262,14 @@ export function ListaOfertas({
               </p>
               <div className={styles.vacioAccion}>
                 <a
-                  href={construirUrlOfertas({ estado: ESTADO_FILTRO_TODAS, q, modalidad })}
+                  href={construirUrlOfertas({
+                    estado: ESTADO_FILTRO_TODAS,
+                    q,
+                    modalidad,
+                    zona,
+                    sueldoMinimo,
+                    orden,
+                  })}
                   className={styles.botonPrimario}
                 >
                   Ver descartadas y rechazadas
@@ -200,7 +284,7 @@ export function ListaOfertas({
               <h2 className={styles.vacioTitulo}>No hay ofertas que coincidan</h2>
               <p className={styles.vacioTexto}>
                 No se han encontrado ofertas para los criterios seleccionados
-                {descripcionFiltrosActivos({ estado, modalidad, q })}. Prueba a ajustar los filtros
+                {descripcionFiltrosActivos({ estado, modalidad, zona, sueldoMinimo, q })}. Prueba a ajustar los filtros
                 o vuelve al listado principal.
               </p>
               <div className={styles.vacioAccion}>
@@ -239,6 +323,9 @@ export function ListaOfertas({
                   const puntuacion = clasificarPuntuacion(fila.puntuacion);
                   const textoModalidad = etiquetaModalidad(fila.modalidad);
                   const resumen = acortarResumen(fila.resumen);
+                  const textoZona = etiquetaZona(fila.zonaUbicacion);
+                  const sueldoEstructurado = formatearSueldoEstructurado(fila);
+                  const textoSueldo = sueldoEstructurado ?? fila.sueldo;
                   return (
                     <tr key={fila.id}>
                       <td className={styles.celdaTitulo} data-label="Puesto">
@@ -265,16 +352,21 @@ export function ListaOfertas({
                             {textoModalidad}
                           </span>
                         ) : null}
+                        {textoZona ? (
+                          <span className={styles.zona} data-zona={fila.zonaUbicacion}>
+                            {textoZona}
+                          </span>
+                        ) : null}
                       </td>
                       <td data-label="Sueldo">
                         <span
                           className={
-                            fila.sueldo
+                            textoSueldo
                               ? styles.valorTexto
                               : `${styles.valorTexto} ${styles.valorSecundario}`
                           }
                         >
-                          {fila.sueldo ?? "Sin indicar"}
+                          {textoSueldo ?? "Sin indicar"}
                         </span>
                       </td>
                       <td data-label="Puntuacion">
@@ -302,7 +394,15 @@ export function ListaOfertas({
               {tieneAnterior ? (
                 <a
                   className={styles.botonSecundario}
-                  href={construirUrlOfertas({ estado, q, modalidad, pagina: pagina - 1 })}
+                  href={construirUrlOfertas({
+                    estado,
+                    q,
+                    modalidad,
+                    zona,
+                    sueldoMinimo,
+                    orden,
+                    pagina: pagina - 1,
+                  })}
                   rel="prev"
                 >
                   Anterior
@@ -316,7 +416,15 @@ export function ListaOfertas({
               {tieneSiguiente ? (
                 <a
                   className={styles.botonSecundario}
-                  href={construirUrlOfertas({ estado, q, modalidad, pagina: pagina + 1 })}
+                  href={construirUrlOfertas({
+                    estado,
+                    q,
+                    modalidad,
+                    zona,
+                    sueldoMinimo,
+                    orden,
+                    pagina: pagina + 1,
+                  })}
                   rel="next"
                 >
                   Siguiente
