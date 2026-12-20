@@ -1,0 +1,69 @@
+# Servidor interno del asistente (ADR-0006)
+
+Guia operativa del servidor interno del worker y de las herramientas de lectura del asistente. El diseno y el modelo de amenazas estan en `docs/decisiones/ADR-0006-agente-asistente.md`; este documento recoge lo que hay que saber para activarlo y comprobarlo.
+
+Alcance de esta version: servidor interno, ejecucion aislada de `claude -p` y cinco herramientas de lectura. Las herramientas `proponer_*`, la confirmacion de acciones y la interfaz web llegan en las issues 144, 145 y 146.
+
+## Activacion
+
+El asistente esta apagado por defecto. Para activarlo:
+
+1. Genera un secreto de al menos 32 bytes (`openssl rand -hex 32`) y guardalo en los secretos de Komodo como `ASISTENTE_SECRETO_INTERNO`, el mismo valor en `web` y `worker`. No se imprime ni se guarda en el repositorio.
+2. Pon `ASISTENTE_ACTIVO=1` en el worker (y en la web).
+3. Reinicia el worker y comprueba en el registro `[INFO] Asistente activo en el puerto <n>`.
+
+Sin secreto valido, sin `CLAUDE_CODE_OAUTH_TOKEN` o con una variable numerica no valida, el worker sigue funcionando y el asistente no se activa; el arranque lo dice con `[ERROR]`. Un valor por encima del limite codificado se recorta con `[WARNING]`.
+
+## Variables
+
+| Variable | Defecto | Limite codificado |
+|---|---|---|
+| `ASISTENTE_ACTIVO` | `0` | `1` activa |
+| `ASISTENTE_SECRETO_INTERNO` | vacio | al menos 32 bytes (secreto) |
+| `ASISTENTE_PUERTO` | `8081` | 1 a 65535 |
+| `ASISTENTE_MAX_MENSAJES_SESION` | `15` | 30 |
+| `ASISTENTE_MAX_MENSAJES_DIA` (dia UTC) | `20` | 60 |
+| `ASISTENTE_RESERVA_PUNTUACION` | `10` | minimo 5 |
+| `ASISTENTE_MAX_TURNOS` | `8` | 12 |
+| `ASISTENTE_TIMEOUT_MS` | `120000` | 300000 |
+| `ASISTENTE_MODELO` | `sonnet` | sin limite |
+
+El puerto no se publica en el host: solo lo alcanzan los servicios de la red de Compose. El worker usa `CLAUDE_EJECUTABLE` y `CLAUDE_CODE_OAUTH_TOKEN` igual que la puntuacion.
+
+## Rutas internas
+
+Todas bajo `/interno/asistente/`, con las cabeceras `X-Asistente-Marca`, `X-Asistente-Nonce` y `X-Asistente-Firma` (HMAC-SHA256 del secreto sobre metodo, ruta con consulta, marca, nonce y SHA-256 del cuerpo). Firma invalida, marca fuera de 60 segundos y nonce repetido responden `401` sin detalle.
+
+| Ruta | Efecto |
+|---|---|
+| `GET estado` (`?sesion=<uuid>` opcional) | Mensajes restantes de la sesion y del dia |
+| `POST mensajes` | Cuerpo `{ sesionId \| null, texto }`. Lanza el agente o responde `429` con `tope_sesion`, `tope_dia`, `tope_global` u `ocupado` sin lanzarlo |
+| `GET sesiones/:id` | Mensajes de la sesion y propuestas pendientes |
+
+## Contador del tope diario
+
+`CLAUDE_MAX_LLAMADAS_DIA` cuenta las puntuaciones del dia UTC y tambien las llamadas del asistente (filas de `asistente_mensajes` con rol `asistente`, de cualquier resultado). La fila se registra antes de lanzar el CLI, de modo que un bucle de fallos no supera el tope. El asistente deja de responder con `tope_global` cuando quedan `ASISTENTE_RESERVA_PUNTUACION` llamadas o menos. Los recalculos desde el asistente se sumaran en la issue 146.
+
+## Aislamiento
+
+- `claude -p` corre como hijo sin shell, con `HOME` y directorio de trabajo temporales y vacios (modo 0700, se borran al terminar el mensaje) y entorno en lista blanca: `PATH`, `LANG`, `CLAUDE_CODE_OAUTH_TOKEN`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` y `HOME`. Sin `TELEGRAM_*`, `DATABASE_URL`, `POSTGRES_*`, `JOB_RADAR_*` ni `ASISTENTE_SECRETO_INTERNO`.
+- El servidor de herramientas (hijo del CLI, por stdio) recibe solo `ASISTENTE_SOCKET` y `ASISTENTE_TOKEN_TURNO`, no importa nada de la base de datos y reenvia cada llamada al worker por un socket Unix temporal (0600, dentro del directorio 0700 del mensaje) con un token de turno que solo vale para ese mensaje. Valida y ejecuta el worker, con consultas fijas.
+- Argumentos fijos del CLI: `--tools ""`, `--mcp-config` con el unico servidor `asistente`, `--strict-mcp-config`, `--allowedTools` con los nombres exactos de las herramientas (sin comodin), `--disallowedTools` con las herramientas propias del CLI, `--no-session-persistence`, `--max-turns`, `--model`, `--output-format json` y `--system-prompt`. Nunca `--dangerously-skip-permissions` ni `--bare`.
+- Al arrancar el worker lanza el servidor de herramientas de verdad, le pide `tools/list` y comprueba que el conjunto es exactamente la lista cerrada. Si no coincide, el asistente no se activa.
+
+## Version del CLI con la que se probo
+
+`claude` 2.1.353 (Claude Code). Es la constante `VERSION_CLI_PROBADA` de `apps/worker/src/asistente/tipos.ts`. Si la version instalada es otra, el arranque registra `[WARNING]` y el asistente se activa igualmente: tras actualizar el CLI de la imagen hay que repetir la comprobacion de abajo y actualizar la constante y este apartado.
+
+La imagen del worker fija hoy `@anthropic-ai/claude-code@2.1.351` (`apps/worker/Dockerfile`): mientras no se suba a 2.1.353 o se repita la comprobacion con ella, el arranque del asistente registra ese `[WARNING]`.
+
+Comprobacion de las opciones fijas contra esa version:
+
+- Aparecen en `claude --help`: `--tools`, `--mcp-config`, `--strict-mcp-config`, `--allowedTools`, `--disallowedTools`, `--no-session-persistence`, `--model`, `--output-format` y `--system-prompt`.
+- `--max-turns` no aparece en la ayuda de esa version; la puntuacion ya lo usa en produccion (`apps/worker/src/scoring/claude.ts`).
+
+Pendiente antes de activarlo en produccion: una prueba de humo con el CLI real y el token de suscripcion (un mensaje que llame a `contar_ofertas`). No se hizo al implementar porque el entorno de desarrollo no tiene `CLAUDE_CODE_OAUTH_TOKEN`; los tests usan un CLI falso que conecta de verdad con el servidor MCP y el socket. Si el CLI rechazase alguna opcion fija o no cargase el servidor MCP, el mensaje falla con `502` y el registro del worker lo indica; el asistente no escribe nada en la base de datos en ningun caso.
+
+## Retencion
+
+Al arrancar y una vez al dia el worker borra los mensajes del asistente de mas de 30 dias. Las acciones no se borran.

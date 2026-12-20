@@ -45,6 +45,10 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-radar}
       TOTP_SECRET: ${TOTP_SECRET:?define TOTP_SECRET}
       COOKIE_SECRET: ${COOKIE_SECRET:?define COOKIE_SECRET}
+      # Asistente (ADR-0006). Mismo secreto que el worker; sin el el asistente no se activa.
+      ASISTENTE_ACTIVO: ${ASISTENTE_ACTIVO:-0}
+      ASISTENTE_SECRETO_INTERNO: ${ASISTENTE_SECRETO_INTERNO:-}
+      ASISTENTE_PUERTO: ${ASISTENTE_PUERTO:-8081}
     ports:
       - "${WEB_PORT:-3000}:3000"
 
@@ -78,6 +82,19 @@ services:
       CLAUDE_MAX_LLAMADAS_DIA: ${CLAUDE_MAX_LLAMADAS_DIA:-60}
       CLAUDE_TIMEOUT_MS: ${CLAUDE_TIMEOUT_MS:-120000}
       JOB_RADAR_HORAS: "${JOB_RADAR_HORAS:-08:00,20:00}"
+      # Asistente (ADR-0006, docs/operaciones/asistente-interno.md). Apagado por defecto. El servidor
+      # interno escucha en ASISTENTE_PUERTO solo dentro de la red de Compose: no se publica en el host.
+      # ASISTENTE_SECRETO_INTERNO es un secreto (al menos 32 bytes aleatorios, por ejemplo
+      # `openssl rand -hex 32`) y va en los secretos de Komodo, igual en web y worker.
+      ASISTENTE_ACTIVO: ${ASISTENTE_ACTIVO:-0}
+      ASISTENTE_SECRETO_INTERNO: ${ASISTENTE_SECRETO_INTERNO:-}
+      ASISTENTE_PUERTO: ${ASISTENTE_PUERTO:-8081}
+      ASISTENTE_MAX_MENSAJES_SESION: ${ASISTENTE_MAX_MENSAJES_SESION:-15}
+      ASISTENTE_MAX_MENSAJES_DIA: ${ASISTENTE_MAX_MENSAJES_DIA:-20}
+      ASISTENTE_RESERVA_PUNTUACION: ${ASISTENTE_RESERVA_PUNTUACION:-10}
+      ASISTENTE_MAX_TURNOS: ${ASISTENTE_MAX_TURNOS:-8}
+      ASISTENTE_TIMEOUT_MS: ${ASISTENTE_TIMEOUT_MS:-120000}
+      ASISTENTE_MODELO: ${ASISTENTE_MODELO:-sonnet}
       TZ: Europe/Madrid
 
 volumes:

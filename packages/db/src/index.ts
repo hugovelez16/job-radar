@@ -16,3 +16,4 @@ export * from "./queries/resumen.js";
 export * from "./queries/candidaturas.js";
 export * from "./queries/envios.js";
 export * from "./queries/asistente.js";
+export * from "./queries/asistente-lectura.js";

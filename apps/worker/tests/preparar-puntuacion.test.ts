@@ -12,6 +12,8 @@ import { PerfilInvalidoError } from "../src/scoring/perfil";
 vi.mock("@job-radar/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@job-radar/db")>()),
   contarPuntuacionesDesde: vi.fn(),
+  // El tope diario tambien suma las llamadas del asistente (ADR-0006); aqui no hay ninguna.
+  contarLlamadasAsistenteDesde: vi.fn(async () => 0),
 }));
 
 const PERFIL = fileURLToPath(new URL("../../../config/perfil.yaml", import.meta.url));
