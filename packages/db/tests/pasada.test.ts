@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { crearRepositorioPasada } from "../src/queries/pasada";
 import {
@@ -389,6 +389,140 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
       expect(filas).toHaveLength(1);
       expect(filas[0]?.motivo).toBe("Primera");
+    });
+  });
+
+  describe("guardarExtraccionYDescartar", () => {
+    it("deja estado_extraccion 'extraida' y estados_oferta 'descartada' si la oferta estaba 'nueva'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await repo.guardarExtraccionYDescartar(id, { zonaUbicacion: "espana" }, METADATOS);
+
+      const fila = await leerOferta("4455");
+      expect(fila).toMatchObject({ estadoExtraccion: "extraida", zonaUbicacion: "espana" });
+      const estados = await leerEstados(id);
+      expect(estados.map((estado) => estado.estado)).toEqual(["descartada"]);
+    });
+
+    it("respeta un estado distinto de 'nueva', como 'interesa', y guarda igualmente la extraccion", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await db.update(estadosOferta).set({ estado: "interesa" }).where(eq(estadosOferta.ofertaId, id));
+
+      await repo.guardarExtraccionYDescartar(id, { zonaUbicacion: "espana" }, METADATOS);
+
+      expect((await leerOferta("4455")).estadoExtraccion).toBe("extraida");
+      const estados = await leerEstados(id);
+      expect(estados.map((estado) => estado.estado)).toEqual(["interesa"]);
+    });
+
+    it("si falla el descarte no guarda la extraccion: la oferta sigue 'pendiente' y 'nueva'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      // Fallo forzado solo en esta prueba: el trigger aborta el insert en estados_oferta,
+      // es decir, el paso de descarte, que va despues de la extraccion dentro de la transaccion.
+      await db.execute(
+        sql`CREATE OR REPLACE FUNCTION falla_estados_oferta() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'fallo forzado en la prueba'; END; $$ LANGUAGE plpgsql`,
+      );
+      await db.execute(
+        sql`CREATE TRIGGER falla_estados_oferta BEFORE INSERT ON estados_oferta FOR EACH ROW EXECUTE FUNCTION falla_estados_oferta()`,
+      );
+      try {
+        await expect(
+          repo.guardarExtraccionYDescartar(id, { zonaUbicacion: "espana" }, METADATOS),
+        ).rejects.toThrow();
+      } finally {
+        await db.execute(sql`DROP TRIGGER IF EXISTS falla_estados_oferta ON estados_oferta`);
+        await db.execute(sql`DROP FUNCTION IF EXISTS falla_estados_oferta()`);
+      }
+
+      const fila = await leerOferta("4455");
+      expect(fila.estadoExtraccion).toBe("pendiente");
+      expect(fila.zonaUbicacion).toBeNull();
+      const estados = await leerEstados(id);
+      expect(estados.map((estado) => estado.estado)).toEqual(["nueva"]);
+    });
+  });
+
+  describe("guardarExtraccionYPuntuar", () => {
+    it("deja estado_extraccion 'extraida', inserta la puntuacion y devuelve creada=true", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      const resultado = await repo.guardarExtraccionYPuntuar(id, { zonaUbicacion: "espana" }, METADATOS, {
+        puntuacion: 65,
+        motivo: "Buen encaje",
+        modelo: "sonnet",
+        resumen: "Backend en Node.js.",
+      });
+
+      expect(resultado).toEqual({ creada: true });
+      expect(await leerOferta("4455")).toMatchObject({
+        estadoExtraccion: "extraida",
+        zonaUbicacion: "espana",
+      });
+      const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+      expect(filas).toHaveLength(1);
+      expect(filas[0]).toMatchObject({
+        puntuacion: 65,
+        motivo: "Buen encaje",
+        modelo: "sonnet",
+        resumen: "Backend en Node.js.",
+      });
+      const estados = await leerEstados(id);
+      expect(estados.map((estado) => estado.estado)).toEqual(["nueva"]);
+    });
+
+    it("con rechazada true deja la oferta en estado rechazada_por_agente", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      const resultado = await repo.guardarExtraccionYPuntuar(id, { zonaUbicacion: "espana" }, METADATOS, {
+        puntuacion: 25,
+        motivo: "Rechazada por el agente: Exige ingles nativo",
+        modelo: "sonnet",
+        rechazada: true,
+      });
+
+      expect(resultado).toEqual({ creada: true });
+      const estados = await leerEstados(id);
+      expect(estados.map((estado) => estado.estado)).toEqual(["rechazada_por_agente"]);
+    });
+
+    it("una segunda puntuacion para la misma oferta devuelve creada=false y no duplica la fila", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.guardarExtraccionYPuntuar(id, { zonaUbicacion: "espana" }, METADATOS, {
+        puntuacion: 65,
+        motivo: "Primera",
+        modelo: "sonnet",
+      });
+
+      const resultado = await repo.guardarExtraccionYPuntuar(id, { zonaUbicacion: "europa" }, METADATOS, {
+        puntuacion: 20,
+        motivo: "Segunda",
+        modelo: "sonnet",
+      });
+
+      expect(resultado).toEqual({ creada: false });
+      const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+      expect(filas).toHaveLength(1);
+      expect(filas[0]?.motivo).toBe("Primera");
+    });
+
+    it("si la puntuacion viola el CHECK de rango revierte la extraccion: la oferta sigue 'pendiente'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      // 150 esta fuera del rango 0-100 de puntuaciones_puntuacion_rango, asi que el insert falla.
+      await expect(
+        repo.guardarExtraccionYPuntuar(id, { zonaUbicacion: "espana" }, METADATOS, {
+          puntuacion: 150,
+          motivo: "Fuera de rango",
+          modelo: "sonnet",
+        }),
+      ).rejects.toThrow();
+
+      const fila = await leerOferta("4455");
+      expect(fila.estadoExtraccion).toBe("pendiente");
+      expect(fila.zonaUbicacion).toBeNull();
+      const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
+      expect(filas).toHaveLength(0);
+      await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toHaveLength(1);
     });
   });
 

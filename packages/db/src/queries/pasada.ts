@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
-import type { Db } from "../client.js";
+import type { Db, Ejecutor } from "../client.js";
 import {
   empresas,
   estadosOferta,
@@ -75,7 +75,7 @@ export async function contarEjecucionesDesde(db: Db, desde: Date): Promise<numbe
 
 // Pasa el estado de la oferta a 'descartada' solo si estaba 'nueva' o sin fila.
 // Un estado asignado por el usuario se respeta.
-async function descartarEstadoNueva(db: Db, ofertaId: number): Promise<void> {
+async function descartarEstadoNueva(db: Ejecutor, ofertaId: number): Promise<void> {
   await db
     .insert(estadosOferta)
     .values({ ofertaId, estado: "descartada", actualizadoEn: new Date() })
@@ -136,6 +136,32 @@ export function crearRepositorioPasada(db: Db) {
       metadatos: MetadatosExtraccion,
     ): Promise<void> {
       return guardarExtraccionOferta(db, ofertaId, datos, metadatos);
+    },
+
+    // Guarda la extraccion y descarta la oferta en una sola transaccion.
+    async guardarExtraccionYDescartar(
+      ofertaId: number,
+      datos: DatosExtraccion,
+      metadatos: MetadatosExtraccion,
+    ): Promise<void> {
+      await db.transaction(async (tx) => {
+        await guardarExtraccionOferta(tx, ofertaId, datos, metadatos);
+        await descartarEstadoNueva(tx, ofertaId);
+      });
+    },
+
+    // Guarda la extraccion y la puntuacion en una sola transaccion: una caida no deja
+    // la oferta 'extraida' sin puntuacion.
+    async guardarExtraccionYPuntuar(
+      ofertaId: number,
+      datos: DatosExtraccion,
+      metadatos: MetadatosExtraccion,
+      puntuacion: PuntuacionPasada,
+    ): Promise<{ creada: boolean }> {
+      return db.transaction(async (tx) => {
+        await guardarExtraccionOferta(tx, ofertaId, datos, metadatos);
+        return insertarPuntuacionSiFalta(tx, { ofertaId, ...puntuacion });
+      });
     },
 
     // Suma un fallo de extraccion. Tras MAX_INTENTOS_EXTRACCION pasa a 'fallida'.

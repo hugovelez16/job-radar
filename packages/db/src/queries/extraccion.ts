@@ -1,5 +1,5 @@
 import { and, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
-import type { Db } from "../client.js";
+import type { Db, Ejecutor } from "../client.js";
 import {
   estadoExtraccionOfertaEnum,
   ofertas,
@@ -93,7 +93,7 @@ const columnasExtraccion = {
 // Guarda una extraccion correcta. No toca titulo, texto, ubicacion ni sueldo, ni
 // el contador de intentos.
 export async function guardarExtraccion(
-  db: Db,
+  db: Ejecutor,
   ofertaId: number,
   datos: DatosExtraccion,
   metadatos: MetadatosExtraccion,
