@@ -33,6 +33,8 @@ export interface OpcionesMigracion {
   esperaBloqueoMs?: number;
   // Pausa entre intentos de obtener el bloqueo. Defecto 1 s.
   intervaloBloqueoMs?: number;
+  // Aviso que se envia si la migracion falla (no se usa con --registrar-hasta).
+  avisar?: () => Promise<void>;
 }
 
 const ESPERA_BLOQUEO_MS = 60_000;
@@ -323,6 +325,14 @@ export async function ejecutarCli(
     return 0;
   } catch (error) {
     salida.error(`[ERROR] ${ocultarSecretos(describirError(error), url)}`);
+    if (!registrar) {
+      // El aviso no debe cambiar el codigo de salida ni propagar errores.
+      try {
+        await opciones.avisar?.();
+      } catch {
+        // Ignorado a proposito: el fallo de la migracion ya esta registrado.
+      }
+    }
     return 1;
   }
 }

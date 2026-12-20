@@ -18,7 +18,18 @@ Se eligio un servicio separado en lugar de llamar a `migrate()` al arrancar cada
 
 Ademas, el migrador toma un bloqueo consultivo de PostgreSQL (`pg_try_advisory_lock`), asi que dos ejecuciones simultaneas tampoco repiten una migracion. La espera por el bloqueo es acotada: reintenta cada segundo durante 60 segundos como maximo y, si no lo obtiene, termina con `[ERROR] no se pudo obtener el bloqueo de migraciones ...` y codigo 1 (hay otra ejecucion del migrador activa o una sesion colgada que lo retiene; `SELECT pid, state FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE l.locktype = 'advisory';` la localiza).
 
-El servicio `migrate` corre sin capacidades de Linux (`cap_drop: [ALL]`) y con `no-new-privileges`: solo abre una conexion TCP a `postgres` y la imagen ya usa el usuario `node`.
+El servicio `migrate` corre sin capacidades de Linux (`cap_drop: [ALL]`) y con `no-new-privileges`: abre una conexion TCP a `postgres` y, solo si falla una migracion, una peticion HTTPS a `api.telegram.org` para avisar; la imagen ya usa el usuario `node`.
+
+## Aviso por Telegram de una migracion fallida
+
+Como `worker` depende de que `migrate` termine bien, un fallo de migracion impide que el worker arranque y avise. Por eso `migrate` avisa por si mismo (`packages/db/src/avisar-migracion.ts`, llamado desde `ejecutarCli` tras escribir el `[ERROR]`):
+
+- Envia un unico mensaje de texto fijo: `[ERROR] Fallo en las migraciones de la base de datos` y una linea que remite a los logs de `migrate`. No incluye el detalle del error, SQL, la URL de la base ni ningun secreto; el detalle solo esta en los logs.
+- Solo avisa cuando falla la aplicacion de migraciones, no en `--registrar-hasta`, ni con `DATABASE_URL` ausente ni con argumentos invalidos.
+- Nunca cambia el resultado: si Telegram falla o tarda mas de 10 s, escribe un `[WARNING]` generico (sin el mensaje del error, que puede llevar el token en la URL) y el proceso termina igualmente con codigo 1.
+- Sin `TELEGRAM_BOT_TOKEN` o `TELEGRAM_CHAT_ID` no avisa y el comportamiento es el de siempre.
+
+Decision sobre la credencial (CLAUDE.md regla 8): `migrate` recibe `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` por variables de entorno, las mismas que ya tiene `worker`, tomadas de los secretos de Komodo del stack; no se usa fichero ni secreto aparte. Se acepta ampliar los secretos de este servicio porque es de un solo uso, no escucha en ningun puerto, no ejecuta codigo de ofertas ni de modelos, solo envia un texto fijo y el token solo permite escribir a ese chat. Mitigaciones: el token nunca se escribe en logs ni en el mensaje, y `cap_drop: [ALL]` y `no-new-privileges` siguen activos. La alternativa de que otro servicio observe `migrate` (por ejemplo un contenedor extra con el token) anade una pieza permanente y mas superficie.
 
 ## Que hace el migrador
 

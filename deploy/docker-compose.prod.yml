@@ -31,9 +31,12 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-radar}
+      # Solo se usan para avisar por Telegram de un fallo de migracion; si estan vacios no avisa.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
     command: ["node", "packages/db/dist/migrar-cli.js"]
-    # Endurecimiento: el migrador solo abre una conexion TCP a postgres, no necesita capacidades
-    # de Linux ni escalar privilegios.
+    # Endurecimiento: el migrador solo abre una conexion TCP a postgres (y, si falla, una peticion
+    # HTTPS a api.telegram.org para avisar), no necesita capacidades de Linux ni escalar privilegios.
     cap_drop:
       - ALL
     security_opt:
