@@ -10,6 +10,7 @@ import {
 } from "../src/schema";
 import {
   insertarEmpresa,
+  insertarOferta,
   openTestDb,
   truncateTables,
   type Db,
@@ -20,6 +21,8 @@ import {
 const PRIMERA_PASADA = new Date("2026-01-10T09:00:00Z");
 const SEGUNDA_PASADA = new Date("2026-02-15T09:00:00Z");
 const TERCERA_PASADA = new Date("2026-03-15T09:00:00Z");
+
+const METADATOS = { modelo: "modelo-prueba", version: 1 };
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
   let base: TestDb;
@@ -160,6 +163,137 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       const fila = await leerOferta("4455");
       expect(fila.desaparecida).toBe(false);
       expect(fila.ultimaVez.getTime()).toBe(TERCERA_PASADA.getTime());
+    });
+
+    it("oferta nueva: deja estado_extraccion 'pendiente'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      const fila = await leerOferta("4455");
+      expect(fila.id).toBe(id);
+      expect(fila.estadoExtraccion).toBe("pendiente");
+    });
+
+    it("oferta repetida: no cambia un estado_extraccion ya existente", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.guardarExtraccion(id, { zonaUbicacion: "espana" }, METADATOS);
+
+      await repo.guardarOferta(empresaId, oferta(), SEGUNDA_PASADA);
+
+      expect((await leerOferta("4455")).estadoExtraccion).toBe("extraida");
+    });
+  });
+
+  describe("guardarExtraccion", () => {
+    it("deja estado_extraccion 'extraida' con los datos y sin tocar titulo ni sueldo", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await repo.guardarExtraccion(
+        id,
+        { zonaUbicacion: "espana", modalidad: "remoto", requisitosObligatorios: ["Node.js"] },
+        METADATOS,
+      );
+
+      const fila = await leerOferta("4455");
+      expect(fila).toMatchObject({
+        estadoExtraccion: "extraida",
+        modeloExtraccion: "modelo-prueba",
+        versionExtraccion: 1,
+        zonaUbicacion: "espana",
+        modalidad: "remoto",
+        requisitosObligatorios: ["Node.js"],
+        titulo: "Ingeniero backend",
+        sueldo: null,
+      });
+      expect(fila.extraidaEn).toBeInstanceOf(Date);
+    });
+
+    it("no modifica estados_oferta", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await repo.guardarExtraccion(id, { zonaUbicacion: "espana" }, METADATOS);
+
+      const estados = await leerEstados(id);
+      expect(estados.map((fila) => fila.estado)).toEqual(["nueva"]);
+    });
+  });
+
+  describe("descartarPrevio", () => {
+    it("pone estado_extraccion 'descartada_previo' y estados_oferta 'descartada' si la oferta estaba 'nueva'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await repo.descartarPrevio(id);
+
+      expect((await leerOferta("4455")).estadoExtraccion).toBe("descartada_previo");
+      const estados = await leerEstados(id);
+      expect(estados.map((fila) => fila.estado)).toEqual(["descartada"]);
+    });
+
+    it("sin fila en estados_oferta crea una con estado 'descartada'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await db.delete(estadosOferta).where(eq(estadosOferta.ofertaId, id));
+
+      await repo.descartarPrevio(id);
+
+      const estados = await leerEstados(id);
+      expect(estados.map((fila) => fila.estado)).toEqual(["descartada"]);
+    });
+
+    it("respeta un estado distinto de 'nueva', como 'interesa'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await db.update(estadosOferta).set({ estado: "interesa" }).where(eq(estadosOferta.ofertaId, id));
+
+      await repo.descartarPrevio(id);
+
+      expect((await leerOferta("4455")).estadoExtraccion).toBe("descartada_previo");
+      const estados = await leerEstados(id);
+      expect(estados.map((fila) => fila.estado)).toEqual(["interesa"]);
+    });
+  });
+
+  describe("descartarPostExtraccion", () => {
+    it("pasa estados_oferta a 'descartada' sin tocar estado_extraccion", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.guardarExtraccion(id, { zonaUbicacion: "espana" }, METADATOS);
+
+      await repo.descartarPostExtraccion(id);
+
+      expect((await leerOferta("4455")).estadoExtraccion).toBe("extraida");
+      const estados = await leerEstados(id);
+      expect(estados.map((fila) => fila.estado)).toEqual(["descartada"]);
+    });
+
+    it("respeta un estado distinto de 'nueva', como 'interesa'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.guardarExtraccion(id, { zonaUbicacion: "espana" }, METADATOS);
+      await db.update(estadosOferta).set({ estado: "interesa" }).where(eq(estadosOferta.ofertaId, id));
+
+      await repo.descartarPostExtraccion(id);
+
+      const estados = await leerEstados(id);
+      expect(estados.map((fila) => fila.estado)).toEqual(["interesa"]);
+    });
+  });
+
+  describe("registrarFalloExtraccion",() => {
+    it("el primer fallo devuelve intentos 1 y estado 'pendiente'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await expect(repo.registrarFalloExtraccion(id)).resolves.toEqual({
+        intentos: 1,
+        estado: "pendiente",
+      });
+    });
+
+    it("el tercer fallo devuelve estado 'fallida' y la oferta deja de listarse para puntuar", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.registrarFalloExtraccion(id);
+      await repo.registrarFalloExtraccion(id);
+
+      await expect(repo.registrarFalloExtraccion(id)).resolves.toEqual({
+        intentos: 3,
+        estado: "fallida",
+      });
+      await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toEqual([]);
     });
   });
 
@@ -340,9 +474,45 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       ]);
     });
 
-    it("no devuelve la oferta que ya tiene puntuacion", async () => {
+    it("devuelve una oferta con puntuacion previa mientras su estado_extraccion siga 'pendiente'", async () => {
       const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
       await repo.guardarPuntuacion(id, { puntuacion: 65, motivo: "Buen encaje", modelo: "sonnet" });
+
+      const pendientes = await repo.listarPendientesPuntuar(PRIMERA_PASADA);
+
+      expect(pendientes.map((p) => p.id)).toEqual([id]);
+    });
+
+    it("no devuelve una oferta extraida aunque no tenga puntuacion", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.guardarExtraccion(id, { zonaUbicacion: "espana" }, METADATOS);
+
+      await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toEqual([]);
+    });
+
+    it("no devuelve una oferta con extraccion fallida", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.registrarFalloExtraccion(id);
+      await repo.registrarFalloExtraccion(id);
+      await repo.registrarFalloExtraccion(id);
+
+      await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toEqual([]);
+    });
+
+    it("no devuelve una oferta descartada como previa", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.descartarPrevio(id);
+
+      await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toEqual([]);
+    });
+
+    it("no devuelve una oferta sin estado_extraccion (null)", async () => {
+      await insertarOferta(db, {
+        empresaId,
+        idExterno: "5005",
+        primeraVez: PRIMERA_PASADA,
+        ultimaVez: PRIMERA_PASADA,
+      });
 
       await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toEqual([]);
     });
@@ -380,7 +550,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       expect(pendientes.map((p) => p.id)).toEqual([idTercera, idSegundaB, idSegundaA, idPrimera]);
     });
 
-    it("repetir guardarPuntuacion tras listar no duplica filas y la oferta deja de listarse", async () => {
+    it("repetir guardarPuntuacion tras listar no duplica filas y la oferta sigue listada hasta guardar la extraccion", async () => {
       const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
       await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toHaveLength(1);
 
@@ -389,6 +559,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
 
       const filas = await db.select().from(puntuaciones).where(eq(puntuaciones.ofertaId, id));
       expect(filas).toHaveLength(1);
+      await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toHaveLength(1);
+
+      await repo.guardarExtraccion(id, { zonaUbicacion: "espana" }, METADATOS);
       await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toEqual([]);
     });
   });

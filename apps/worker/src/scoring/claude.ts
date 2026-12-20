@@ -148,8 +148,8 @@ function diaUtc(fecha: Date): string {
 
 // Tope de llamadas por dia UTC. Se reinicia al cambiar de dia.
 // LIMITACION (issue 49): tras un reinicio, el contador inicial se toma de las
-// puntuaciones persistidas (ver scoring/tope.ts). Las llamadas fallidas
-// (sin_puntuar) no dejan fila y no cuentan, por lo que un crash-loop con
+// extracciones persistidas (ver scoring/tope.ts). Las llamadas fallidas
+// (sin_puntuar) no dejan rastro y no cuentan, por lo que un crash-loop con
 // fallos puede superar el tope diario.
 export class TopeDiario {
   private readonly maximo: number;

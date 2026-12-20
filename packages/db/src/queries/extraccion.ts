@@ -1,6 +1,11 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import type { Db } from "../client.js";
-import { estadoExtraccionOfertaEnum, ofertas, type NuevaOferta } from "../schema.js";
+import {
+  estadoExtraccionOfertaEnum,
+  ofertas,
+  puntuaciones,
+  type NuevaOferta,
+} from "../schema.js";
 
 // Numero de fallos tras el que una oferta pasa a 'fallida' y deja de reintentarse.
 export const MAX_INTENTOS_EXTRACCION = 3;
@@ -186,6 +191,26 @@ export async function listarOfertasPendientesExtraccion(
     )
     .orderBy(desc(ofertas.primeraVez), desc(ofertas.id))
     .limit(limite);
+}
+
+// Llamadas a claude -p por extraccion desde el instante indicado (incluido). Cuenta una
+// llamada por oferta extraida desde `desde` y una por puntuacion legacy (oferta sin
+// extraccion, extraida_en NULL). Una oferta con extraccion y puntuacion cuenta una sola vez:
+// la puntuacion de una oferta extraida no entra en la segunda consulta.
+export async function contarLlamadasExtraccionDesde(db: Db, desde: Date): Promise<number> {
+  const [extraidas, legacy] = await Promise.all([
+    db
+      .select({ total: count() })
+      .from(ofertas)
+      .where(gte(ofertas.extraidaEn, desde)),
+    db
+      .select({ total: count() })
+      .from(puntuaciones)
+      .innerJoin(ofertas, eq(puntuaciones.ofertaId, ofertas.id))
+      .where(and(gte(puntuaciones.creadaEn, desde), isNull(ofertas.extraidaEn))),
+  ]);
+
+  return (extraidas[0]?.total ?? 0) + (legacy[0]?.total ?? 0);
 }
 
 // Columnas de extraccion de una oferta, o null si no existe.
