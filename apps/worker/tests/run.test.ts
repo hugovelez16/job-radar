@@ -1318,8 +1318,10 @@ describe("ejecutarPasada", () => {
 
         await ejecutar();
 
-        expect(repo.guardarPuntuacion).toHaveBeenCalledWith(
+        expect(repo.guardarExtraccionYPuntuar).toHaveBeenCalledWith(
           101,
+          expect.anything(),
+          expect.anything(),
           expect.objectContaining({
             rechazada: true,
             motivo: expect.stringMatching(
@@ -1354,9 +1356,10 @@ describe("ejecutarPasada", () => {
 
         await ejecutar();
 
-        expect(repo.guardarExtraccion).toHaveBeenCalledWith(
+        expect(repo.guardarExtraccionYPuntuar).toHaveBeenCalledWith(
           101,
           expect.objectContaining({ experienciaAnosMin: 6, nivelPuesto: "senior" }),
+          expect.anything(),
           expect.anything(),
         );
       });
