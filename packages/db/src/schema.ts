@@ -30,6 +30,13 @@ export const estadoOfertaEnum = pgEnum("estado_oferta", [
   "rechazada_por_agente",
 ]);
 
+export const estadoExtraccionOfertaEnum = pgEnum("estado_extraccion_oferta", [
+  "pendiente",
+  "extraida",
+  "descartada_previo",
+  "fallida",
+]);
+
 export const resultadoEjecucionEnum = pgEnum("resultado_ejecucion", ["ok", "parcial", "error"]);
 
 export const estadoEnvioEnum = pgEnum("estado_envio", ["pendiente", "enviado", "fallido"]);
@@ -123,10 +130,62 @@ export const ofertas = pgTable(
     primeraVez: timestamp("primera_vez", { withTimezone: true }).notNull().defaultNow(),
     ultimaVez: timestamp("ultima_vez", { withTimezone: true }).notNull().defaultNow(),
     desaparecida: boolean("desaparecida").notNull().default(false),
+    // Datos extraidos por el agente de extraccion (ADR-0008). Todos nullable salvo
+    // extraccionIntentos. Los CHECK admiten null: una columna sin extraer no falla.
+    estadoExtraccion: estadoExtraccionOfertaEnum("estado_extraccion"),
+    extraidaEn: timestamp("extraida_en", { withTimezone: true }),
+    modeloExtraccion: text("modelo_extraccion"),
+    versionExtraccion: integer("version_extraccion"),
+    extraccionIntentos: integer("extraccion_intentos").notNull().default(0),
+    zonaUbicacion: text("zona_ubicacion"),
+    ubicacionNormalizada: text("ubicacion_normalizada"),
+    modalidad: text("modalidad"),
+    sueldoMin: integer("sueldo_min"),
+    sueldoMax: integer("sueldo_max"),
+    sueldoMoneda: text("sueldo_moneda"),
+    sueldoPeriodo: text("sueldo_periodo"),
+    experienciaAnosMin: integer("experiencia_anos_min"),
+    experienciaAnosMax: integer("experiencia_anos_max"),
+    contrato: text("contrato"),
+    idiomasExigidos: jsonb("idiomas_exigidos"),
+    requisitosObligatorios: jsonb("requisitos_obligatorios"),
+    requisitosDeseables: jsonb("requisitos_deseables"),
+    evidenciasExtraccion: jsonb("evidencias_extraccion"),
   },
   (t) => [
     unique("ofertas_ats_ats_slug_id_externo_unico").on(t.ats, t.atsSlug, t.idExterno),
     index("ofertas_empresa_id_idx").on(t.empresaId),
+    check(
+      "ofertas_zona_ubicacion_valida",
+      sql`${t.zonaUbicacion} IN ('granada', 'andalucia', 'espana', 'europa', 'remoto_espana', 'remoto_europa', 'remoto_global', 'fuera_de_europa', 'remoto_fuera_de_europa')`,
+    ),
+    check(
+      "ofertas_modalidad_valida",
+      sql`${t.modalidad} IN ('presencial', 'hibrido', 'remoto')`,
+    ),
+    check("ofertas_sueldo_min_positivo", sql`${t.sueldoMin} > 0`),
+    check("ofertas_sueldo_max_coherente", sql`${t.sueldoMax} >= ${t.sueldoMin}`),
+    check("ofertas_sueldo_moneda_valida", sql`${t.sueldoMoneda} ~ '^[A-Z]{3}$'`),
+    check(
+      "ofertas_sueldo_periodo_valido",
+      sql`${t.sueldoPeriodo} IN ('ano', 'mes', 'dia', 'hora')`,
+    ),
+    check(
+      "ofertas_experiencia_min_rango",
+      sql`${t.experienciaAnosMin} BETWEEN 0 AND 30`,
+    ),
+    check(
+      "ofertas_experiencia_max_coherente",
+      sql`${t.experienciaAnosMax} BETWEEN 0 AND 30 AND ${t.experienciaAnosMax} >= ${t.experienciaAnosMin}`,
+    ),
+    check(
+      "ofertas_contrato_valido",
+      sql`${t.contrato} IN ('indefinido', 'temporal_con_opcion_a_indefinido', 'temporal', 'freelance')`,
+    ),
+    index("ofertas_estado_extraccion_idx").on(t.estadoExtraccion),
+    index("ofertas_zona_ubicacion_idx").on(t.zonaUbicacion),
+    index("ofertas_modalidad_idx").on(t.modalidad),
+    index("ofertas_sueldo_max_idx").on(t.sueldoMax),
   ],
 );
 
