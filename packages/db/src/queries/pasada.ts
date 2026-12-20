@@ -1,15 +1,22 @@
-import { and, asc, desc, eq, gte, lt, notExists, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import type { Db } from "../client.js";
 import {
   empresas,
   estadosOferta,
   ejecuciones,
   ofertas,
-  puntuaciones,
   resultadoEjecucionEnum,
   type DesglosePuntuacion,
   type ErrorEjecucion,
 } from "../schema.js";
+import {
+  guardarExtraccion as guardarExtraccionOferta,
+  marcarDescartadaPrevio,
+  registrarFalloExtraccion as registrarFalloExtraccionOferta,
+  type DatosExtraccion,
+  type MetadatosExtraccion,
+  type ResultadoFalloExtraccion,
+} from "./extraccion.js";
 import { upsertOferta, type EntradaOferta } from "./ofertas.js";
 import { guardarPuntuacion as insertarPuntuacionSiFalta } from "./puntuaciones.js";
 
@@ -66,6 +73,19 @@ export async function contarEjecucionesDesde(db: Db, desde: Date): Promise<numbe
   return fila?.total ?? 0;
 }
 
+// Pasa el estado de la oferta a 'descartada' solo si estaba 'nueva' o sin fila.
+// Un estado asignado por el usuario se respeta.
+async function descartarEstadoNueva(db: Db, ofertaId: number): Promise<void> {
+  await db
+    .insert(estadosOferta)
+    .values({ ofertaId, estado: "descartada", actualizadoEn: new Date() })
+    .onConflictDoUpdate({
+      target: estadosOferta.ofertaId,
+      set: { estado: "descartada", actualizadoEn: new Date() },
+      setWhere: sql`${estadosOferta.estado} = 'nueva'`,
+    });
+}
+
 // Repositorio de las consultas que usa una pasada del worker.
 export function crearRepositorioPasada(db: Db) {
   return {
@@ -85,13 +105,19 @@ export function crearRepositorioPasada(db: Db) {
     },
 
     // Inserta o actualiza la oferta y garantiza que tenga su estado inicial 'nueva'.
-    // Un estado ya existente (p. ej. modificado a mano) no se toca.
+    // Un estado ya existente (p. ej. modificado a mano) no se toca. El alta nace con
+    // estado_extraccion 'pendiente'; una re-visita no lo modifica.
     async guardarOferta(
       empresaId: number,
       oferta: OfertaPasada,
       visto: Date,
     ): Promise<ResultadoGuardarOferta> {
-      const { id, creada } = await upsertOferta(db, { ...oferta, empresaId, visto });
+      const { id, creada } = await upsertOferta(db, {
+        ...oferta,
+        empresaId,
+        visto,
+        estadoExtraccionInicial: "pendiente",
+      });
 
       // Se intenta siempre: si un fallo anterior dejo la oferta sin estado, la pasada
       // siguiente lo repara. Una fila existente no se modifica.
@@ -103,6 +129,31 @@ export function crearRepositorioPasada(db: Db) {
       return { id, creada };
     },
 
+    // Guarda la extraccion correcta de la oferta y la deja en estado 'extraida'.
+    async guardarExtraccion(
+      ofertaId: number,
+      datos: DatosExtraccion,
+      metadatos: MetadatosExtraccion,
+    ): Promise<void> {
+      return guardarExtraccionOferta(db, ofertaId, datos, metadatos);
+    },
+
+    // Suma un fallo de extraccion. Tras MAX_INTENTOS_EXTRACCION pasa a 'fallida'.
+    async registrarFalloExtraccion(ofertaId: number): Promise<ResultadoFalloExtraccion> {
+      return registrarFalloExtraccionOferta(db, ofertaId);
+    },
+
+    // Descarta una oferta de una pasada anterior sin extraerla. Idempotente.
+    async descartarPrevio(ofertaId: number): Promise<void> {
+      await descartarEstadoNueva(db, ofertaId);
+      await marcarDescartadaPrevio(db, ofertaId);
+    },
+
+    // Descarta una oferta ya extraida (estado 'descartada'), sin tocar estado_extraccion.
+    async descartarPostExtraccion(ofertaId: number): Promise<void> {
+      await descartarEstadoNueva(db, ofertaId);
+    },
+
     // Guarda la puntuacion de la oferta solo si aun no tiene ninguna.
     async guardarPuntuacion(
       ofertaId: number,
@@ -111,7 +162,8 @@ export function crearRepositorioPasada(db: Db) {
       return insertarPuntuacionSiFalta(db, { ofertaId, ...puntuacion });
     },
 
-    // Ofertas no desaparecidas, creadas desde el instante indicado (incluido) y sin puntuacion.
+    // Ofertas no desaparecidas, creadas desde el instante indicado (incluido) y pendientes
+    // de extraer y puntuar (estado_extraccion 'pendiente').
     // Orden: primeraVez descendente y, con igual primeraVez, id descendente.
     async listarPendientesPuntuar(desde: Date): Promise<PendientePuntuar[]> {
       return db
@@ -132,12 +184,7 @@ export function crearRepositorioPasada(db: Db) {
           and(
             eq(ofertas.desaparecida, false),
             gte(ofertas.primeraVez, desde),
-            notExists(
-              db
-                .select({ id: puntuaciones.id })
-                .from(puntuaciones)
-                .where(eq(puntuaciones.ofertaId, ofertas.id)),
-            ),
+            eq(ofertas.estadoExtraccion, "pendiente"),
           ),
         )
         .orderBy(desc(ofertas.primeraVez), desc(ofertas.id));

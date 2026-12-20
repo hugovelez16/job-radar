@@ -4,6 +4,7 @@ import {
   captureSqlState,
   insertarEmpresa,
   insertarOferta,
+  insertarPuntuacion,
   openTestDb,
   truncateTables,
   type Db,
@@ -12,6 +13,7 @@ import {
 import { ofertas } from "../schema";
 import { upsertOferta } from "./ofertas";
 import {
+  contarLlamadasExtraccionDesde,
   guardarExtraccion,
   listarOfertasPendientesExtraccion,
   marcarDescartadaPrevio,
@@ -27,6 +29,8 @@ const CHECK_VIOLATION = "23514";
 // Instante fijo para que los tests de ventana de dias no dependan del reloj.
 const AHORA = new Date("2026-12-20T12:00:00.000Z");
 const DIA_MS = 24 * 60 * 60 * 1000;
+// Inicio del dia de AHORA: referencia de "desde" para el conteo de llamadas.
+const INICIO_HOY = new Date("2026-12-20T00:00:00.000Z");
 
 const METADATOS = { modelo: "modelo-prueba", version: 1 };
 
@@ -391,6 +395,88 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas de extraccion", () =>
       expect(extraccion?.extraidaEn).toBeNull();
       expect(extraccion?.modeloExtraccion).toBeNull();
       expect(extraccion?.versionExtraccion).toBeNull();
+    });
+  });
+
+  describe("contarLlamadasExtraccionDesde", () => {
+    const EXTRACCION = { zonaUbicacion: "espana" };
+
+    it("devuelve 0 si no hay extracciones ni puntuaciones", async () => {
+      await nuevaOferta();
+
+      await expect(contarLlamadasExtraccionDesde(db, INICIO_HOY)).resolves.toBe(0);
+    });
+
+    it("una oferta extraida hoy con su puntuacion de hoy cuenta 1, no 2", async () => {
+      const id = await nuevaOferta();
+      await guardarExtraccion(db, id, EXTRACCION, { ...METADATOS, extraidaEn: AHORA });
+      await insertarPuntuacion(db, { ofertaId: id, creadaEn: AHORA });
+
+      await expect(contarLlamadasExtraccionDesde(db, INICIO_HOY)).resolves.toBe(1);
+    });
+
+    it("una oferta extraida hoy sin puntuacion cuenta 1", async () => {
+      const id = await nuevaOferta();
+      await guardarExtraccion(db, id, EXTRACCION, { ...METADATOS, extraidaEn: AHORA });
+
+      await expect(contarLlamadasExtraccionDesde(db, INICIO_HOY)).resolves.toBe(1);
+    });
+
+    it("una puntuacion de hoy de una oferta sin extraccion (legacy) cuenta 1", async () => {
+      const id = await nuevaOferta();
+      await insertarPuntuacion(db, { ofertaId: id, creadaEn: AHORA });
+
+      await expect(contarLlamadasExtraccionDesde(db, INICIO_HOY)).resolves.toBe(1);
+    });
+
+    it("una puntuacion de hoy de una oferta extraida ayer no cuenta como legacy y la extraccion de ayer no entra: 0", async () => {
+      const id = await nuevaOferta();
+      await guardarExtraccion(db, id, EXTRACCION, {
+        ...METADATOS,
+        extraidaEn: new Date(AHORA.getTime() - DIA_MS),
+      });
+      await insertarPuntuacion(db, { ofertaId: id, creadaEn: AHORA });
+
+      await expect(contarLlamadasExtraccionDesde(db, INICIO_HOY)).resolves.toBe(0);
+    });
+
+    it("suma extraidas de hoy y puntuaciones legacy de hoy sin duplicar ofertas", async () => {
+      const conExtraccionYPuntuacion = await nuevaOferta();
+      await guardarExtraccion(db, conExtraccionYPuntuacion, EXTRACCION, {
+        ...METADATOS,
+        extraidaEn: AHORA,
+      });
+      await insertarPuntuacion(db, { ofertaId: conExtraccionYPuntuacion, creadaEn: AHORA });
+
+      const legacy = await nuevaOferta();
+      await insertarPuntuacion(db, { ofertaId: legacy, creadaEn: AHORA });
+
+      const soloExtraida = await nuevaOferta();
+      await guardarExtraccion(db, soloExtraida, EXTRACCION, { ...METADATOS, extraidaEn: AHORA });
+
+      await expect(contarLlamadasExtraccionDesde(db, INICIO_HOY)).resolves.toBe(3);
+    });
+
+    it("ignora extracciones y puntuaciones anteriores a desde", async () => {
+      const antigua = await nuevaOferta();
+      await guardarExtraccion(db, antigua, EXTRACCION, {
+        ...METADATOS,
+        extraidaEn: new Date(INICIO_HOY.getTime() - 2 * DIA_MS),
+      });
+      const legacyAyer = await nuevaOferta();
+      await insertarPuntuacion(db, {
+        ofertaId: legacyAyer,
+        creadaEn: new Date(INICIO_HOY.getTime() - 1),
+      });
+
+      await expect(contarLlamadasExtraccionDesde(db, INICIO_HOY)).resolves.toBe(0);
+    });
+
+    it("incluye el instante exacto de desde", async () => {
+      const id = await nuevaOferta();
+      await guardarExtraccion(db, id, EXTRACCION, { ...METADATOS, extraidaEn: INICIO_HOY });
+
+      await expect(contarLlamadasExtraccionDesde(db, INICIO_HOY)).resolves.toBe(1);
     });
   });
 
