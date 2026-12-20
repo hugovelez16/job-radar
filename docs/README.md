@@ -14,6 +14,7 @@ Que leer segun la tarea:
 | Agente explorador: aislamiento, operaciones, topes, regla 9 y reversion | `docs/decisiones/ADR-0005-agente-explorador.md` |
 | Agente asistente (chat en la web): herramientas, confirmacion de acciones, topes y regla 10 | `docs/decisiones/ADR-0006-agente-asistente.md` |
 | Agente de incidencias: diagnostico, issue y PR ante fallos, alcance, bucle y topes | `docs/decisiones/ADR-0007-agente-de-incidencias.md` |
+| Extraccion estructurada de ofertas con Claude: flujo, campos, validacion, coste y regla 10 | `docs/decisiones/ADR-0008-extraccion-estructurada-con-claude.md` |
 | Crear o preparar issues | `docs/flujo/issues.md` |
 | Siguiente trabajo previsto | Issues abiertas del repositorio (`gh issue list`) |
 | Configurar GitHub, Komodo, Telegram y el token de Claude | `docs/operaciones/configuracion-github.md` |
