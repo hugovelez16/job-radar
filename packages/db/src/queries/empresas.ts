@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "../client.js";
 import {
   ejecuciones,
@@ -98,6 +98,75 @@ export async function insertarEmpresaSemilla(db: Db, entrada: EntradaSemilla): P
     .onConflictDoNothing({ target: [empresas.ats, empresas.atsSlug] })
     .returning({ id: empresas.id });
   return filas.length > 0;
+}
+
+export interface EmpresaSinAts {
+  id: number;
+  nombre: string;
+  estado: string;
+}
+
+/** Empresas sin ATS (ats nulo), en cualquier estado. */
+export async function listarEmpresasSinAts(db: Db): Promise<EmpresaSinAts[]> {
+  return db
+    .select({ id: empresas.id, nombre: empresas.nombre, estado: empresas.estado })
+    .from(empresas)
+    .where(isNull(empresas.ats))
+    .orderBy(asc(empresas.id));
+}
+
+export interface DatosCompletarAts {
+  ats: string;
+  atsSlug: string;
+  urlEmpleo: string | null;
+  estado: "aprobada" | null;
+}
+
+// Drizzle envuelve el error de pg en `cause`: se recorre la cadena buscando el codigo.
+function esConflictoUnico(error: unknown): boolean {
+  let actual: unknown = error;
+  for (let i = 0; i < 5 && typeof actual === "object" && actual !== null; i++) {
+    if ((actual as { code?: unknown }).code === "23505") {
+      return true;
+    }
+    actual = (actual as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/**
+ * Completa el ATS de una empresa que no lo tiene. Solo actua si ats y ats_slug estan vacios.
+ * Con estado "aprobada" pasa a aprobada unicamente una candidata; una descartada no cambia.
+ * Devuelve false si no habia fila que completar o si ats + slug ya pertenece a otra empresa.
+ */
+export async function completarAts(
+  db: Db,
+  id: number,
+  datos: DatosCompletarAts,
+): Promise<boolean> {
+  try {
+    const filas = await db
+      .update(empresas)
+      .set({
+        ats: datos.ats,
+        atsSlug: datos.atsSlug,
+        // Una URL ya guardada no se pisa con una semilla sin URL.
+        urlEmpleo: sql<string | null>`coalesce(${datos.urlEmpleo}, ${empresas.urlEmpleo})`,
+        ...(datos.estado === "aprobada"
+          ? {
+              estado: sql<EstadoEmpresa>`case when ${empresas.estado} = 'candidata' then 'aprobada'::estado_empresa else ${empresas.estado} end`,
+            }
+          : {}),
+      })
+      .where(and(eq(empresas.id, id), isNull(empresas.ats), isNull(empresas.atsSlug)))
+      .returning({ id: empresas.id });
+    return filas.length > 0;
+  } catch (error) {
+    if (esConflictoUnico(error)) {
+      return false;
+    }
+    throw error;
+  }
 }
 
 /** Candidatas creadas desde la fecha indicada (inclusive), ordenadas por id. */

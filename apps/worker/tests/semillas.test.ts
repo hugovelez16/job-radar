@@ -3,6 +3,7 @@ import {
   leerSemillas,
   sembrarEmpresas,
   type EmpresaSemillaNueva,
+  type EmpresaSinAts,
   type RepositorioSemillas,
   type SemillaPerfil,
 } from "../src/semillas.js";
@@ -22,11 +23,51 @@ function semilla(nombre: string, extra: Partial<SemillaPerfil> = {}): SemillaPer
   return { nombre, ats: null, atsSlug: null, urlEmpleo: null, ...extra };
 }
 
-/** Repositorio en memoria con conflicto en (ats, ats_slug) cuando ats no es nulo. */
-function repositorioEnMemoria(nombres: string[] = []) {
+interface DatosCompletar {
+  ats: string;
+  atsSlug: string;
+  urlEmpleo: string | null;
+  estado: "aprobada" | null;
+}
+
+interface OpcionesRepositorio {
+  /** ids cuyo completarAts devuelve false (conflicto unico simulado). */
+  idsEnConflicto?: number[];
+  /** ids cuyo completarAts lanza un error. */
+  idsQueLanzan?: number[];
+}
+
+/**
+ * Repositorio en memoria con conflicto en (ats, ats_slug) cuando ats no es nulo.
+ * `sinAts` son filas existentes sin ATS: sus nombres cuentan como existentes y
+ * listarEmpresasSinAts las devuelve hasta que completarAts (con true) las completa.
+ * Cada llamada a completarAts queda registrada en `llamadasCompletar`.
+ */
+function repositorioEnMemoria(
+  nombres: string[] = [],
+  sinAts: EmpresaSinAts[] = [],
+  opciones: OpcionesRepositorio = {},
+) {
   const filas: EmpresaSemillaNueva[] = [];
+  const pendientes: EmpresaSinAts[] = sinAts.map((f) => ({ ...f }));
+  const llamadasCompletar: { id: number; datos: DatosCompletar }[] = [];
   const repositorio: RepositorioSemillas = {
-    listarNombresEmpresas: vi.fn(async () => [...nombres]),
+    listarNombresEmpresas: vi.fn(async () => [...nombres, ...sinAts.map((f) => f.nombre)]),
+    listarEmpresasSinAts: vi.fn(async () => pendientes.map((f) => ({ ...f }))),
+    completarAts: vi.fn(async (id: number, datos: DatosCompletar) => {
+      llamadasCompletar.push({ id, datos });
+      if (opciones.idsQueLanzan?.includes(id)) {
+        throw new Error("conexion perdida");
+      }
+      if (opciones.idsEnConflicto?.includes(id)) {
+        return false;
+      }
+      const indice = pendientes.findIndex((f) => f.id === id);
+      if (indice >= 0) {
+        pendientes.splice(indice, 1);
+      }
+      return true;
+    }),
     insertarEmpresa: vi.fn(async (e: EmpresaSemillaNueva) => {
       if (e.ats !== null && filas.some((f) => f.ats === e.ats && f.atsSlug === e.atsSlug)) {
         return false;
@@ -35,7 +76,7 @@ function repositorioEnMemoria(nombres: string[] = []) {
       return true;
     }),
   };
-  return { repositorio, filas };
+  return { repositorio, filas, llamadasCompletar };
 }
 
 describe("leerSemillas", () => {
@@ -435,8 +476,209 @@ describe("sembrarEmpresas", () => {
       aprobadas: 0,
       candidatas: 0,
       candidatasConAts: 0,
+      completadas: 0,
       avisos: 0,
       errores: 0,
     });
+  });
+});
+
+describe("sembrarEmpresas: completar ATS de filas existentes sin ATS", () => {
+  it("completa ats, ats_slug y url_empleo de una fila sin ATS y no inserta ni sondea", async () => {
+    const { repositorio, filas, llamadasCompletar } = repositorioEnMemoria([], [
+      { id: 7, nombre: "Acme", estado: "candidata" },
+    ]);
+    const sondear = vi.fn(async () => null);
+
+    const resumen = await sembrarEmpresas({
+      semillas: [
+        semilla("ACME S.L.", {
+          ats: "greenhouse",
+          atsSlug: "acme",
+          urlEmpleo: "https://boards.greenhouse.io/acme",
+        }),
+      ],
+      repositorio,
+      atsConConector: CON_CONECTOR,
+      sondear,
+      log: loggerFalso(),
+    });
+
+    expect(llamadasCompletar).toEqual([
+      {
+        id: 7,
+        datos: {
+          ats: "greenhouse",
+          atsSlug: "acme",
+          urlEmpleo: "https://boards.greenhouse.io/acme",
+          estado: "aprobada",
+        },
+      },
+    ]);
+    expect(repositorio.insertarEmpresa).not.toHaveBeenCalled();
+    expect(sondear).not.toHaveBeenCalled();
+    expect(filas).toEqual([]);
+    expect(resumen).toMatchObject({ completadas: 1, existentes: 0, aprobadas: 0, errores: 0 });
+  });
+
+  it("candidata con ATS sin conector completa el ATS pero no cambia el estado", async () => {
+    const { repositorio, llamadasCompletar } = repositorioEnMemoria([], [
+      { id: 8, nombre: "Rara", estado: "candidata" },
+    ]);
+
+    const resumen = await sembrarEmpresas({
+      semillas: [semilla("Rara", { ats: "workable", atsSlug: "rara" })],
+      repositorio,
+      atsConConector: CON_CONECTOR,
+      sondear: vi.fn(async () => null),
+      log: loggerFalso(),
+    });
+
+    expect(llamadasCompletar).toEqual([
+      {
+        id: 8,
+        datos: { ats: "workable", atsSlug: "rara", urlEmpleo: null, estado: null },
+      },
+    ]);
+    expect(resumen).toMatchObject({ completadas: 1, existentes: 0 });
+  });
+
+  it.each(["descartada", "aprobada"] as const)(
+    "una fila %s nunca cambia de estado al completar su ATS",
+    async (estado) => {
+      const { repositorio, llamadasCompletar } = repositorioEnMemoria([], [
+        { id: 3, nombre: "Fija", estado },
+      ]);
+
+      const resumen = await sembrarEmpresas({
+        semillas: [semilla("Fija", { ats: "greenhouse", atsSlug: "fija" })],
+        repositorio,
+        atsConConector: CON_CONECTOR,
+        sondear: vi.fn(async () => null),
+        log: loggerFalso(),
+      });
+
+      expect(llamadasCompletar).toHaveLength(1);
+      expect(llamadasCompletar[0]?.datos).toMatchObject({
+        ats: "greenhouse",
+        atsSlug: "fija",
+        estado: null,
+      });
+      expect(resumen).toMatchObject({ completadas: 1, aprobadas: 0 });
+    },
+  );
+
+  it("una fila que ya tiene ATS no se toca aunque la semilla traiga otro ATS", async () => {
+    const { repositorio, llamadasCompletar } = repositorioEnMemoria(["Acme"]);
+
+    const resumen = await sembrarEmpresas({
+      semillas: [semilla("Acme", { ats: "lever", atsSlug: "acme" })],
+      repositorio,
+      atsConConector: CON_CONECTOR,
+      sondear: vi.fn(async () => null),
+      log: loggerFalso(),
+    });
+
+    expect(repositorio.completarAts).not.toHaveBeenCalled();
+    expect(llamadasCompletar).toEqual([]);
+    expect(resumen).toMatchObject({ existentes: 1, completadas: 0 });
+  });
+
+  it("una semilla sin ATS no completa una fila sin ATS existente", async () => {
+    const { repositorio, llamadasCompletar } = repositorioEnMemoria([], [
+      { id: 9, nombre: "Acme", estado: "candidata" },
+    ]);
+
+    const resumen = await sembrarEmpresas({
+      semillas: [semilla("Acme", { urlEmpleo: "https://empleo.example.invalid/acme" })],
+      repositorio,
+      atsConConector: CON_CONECTOR,
+      sondear: vi.fn(async () => null),
+      log: loggerFalso(),
+    });
+
+    expect(repositorio.completarAts).not.toHaveBeenCalled();
+    expect(llamadasCompletar).toEqual([]);
+    expect(resumen).toMatchObject({ existentes: 1, completadas: 0 });
+  });
+
+  it("un conflicto de ats+slug (false) avisa con [WARNING], cuenta como existente y continua", async () => {
+    const { repositorio, llamadasCompletar } = repositorioEnMemoria(
+      [],
+      [
+        { id: 1, nombre: "Acme Uno", estado: "candidata" },
+        { id: 2, nombre: "Beta", estado: "candidata" },
+      ],
+      { idsEnConflicto: [1] },
+    );
+    const log = loggerFalso();
+
+    const resumen = await sembrarEmpresas({
+      semillas: [
+        semilla("Acme Uno", { ats: "lever", atsSlug: "duplicado" }),
+        semilla("Beta", { ats: "lever", atsSlug: "beta" }),
+      ],
+      repositorio,
+      atsConConector: CON_CONECTOR,
+      sondear: vi.fn(async () => null),
+      log,
+    });
+
+    expect(llamadasCompletar.map((l) => l.id)).toEqual([1, 2]);
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    const mensaje = log.warn.mock.calls[0]?.[0] ?? "";
+    expect(mensaje).toContain("[WARNING]");
+    expect(mensaje).toContain("Acme Uno");
+    expect(log.error).not.toHaveBeenCalled();
+    expect(resumen).toMatchObject({ completadas: 1, existentes: 1, avisos: 1, errores: 0 });
+  });
+
+  it("si completarAts lanza, registra [ERROR], cuenta en errores y continua con las demas", async () => {
+    const { repositorio, llamadasCompletar } = repositorioEnMemoria(
+      [],
+      [
+        { id: 1, nombre: "Falla", estado: "candidata" },
+        { id: 2, nombre: "Beta", estado: "candidata" },
+      ],
+      { idsQueLanzan: [1] },
+    );
+    const log = loggerFalso();
+
+    const resumen = await sembrarEmpresas({
+      semillas: [
+        semilla("Falla", { ats: "lever", atsSlug: "falla" }),
+        semilla("Beta", { ats: "lever", atsSlug: "beta" }),
+      ],
+      repositorio,
+      atsConConector: CON_CONECTOR,
+      sondear: vi.fn(async () => null),
+      log,
+    });
+
+    expect(llamadasCompletar.map((l) => l.id)).toEqual([1, 2]);
+    expect(log.error).toHaveBeenCalledTimes(1);
+    const mensaje = log.error.mock.calls[0]?.[0] ?? "";
+    expect(mensaje).toContain("[ERROR]");
+    expect(mensaje).toContain("Falla");
+    expect(resumen).toMatchObject({ completadas: 1, errores: 1 });
+  });
+
+  it("el resumen y el log final incluyen las completadas", async () => {
+    const { repositorio } = repositorioEnMemoria([], [{ id: 4, nombre: "Acme", estado: "candidata" }]);
+    const log = loggerFalso();
+
+    const resumen = await sembrarEmpresas({
+      semillas: [semilla("Acme", { ats: "ashby", atsSlug: "acme" })],
+      repositorio,
+      atsConConector: CON_CONECTOR,
+      sondear: vi.fn(async () => null),
+      log,
+    });
+
+    expect(resumen.completadas).toBe(1);
+    expect(log.info).toHaveBeenCalledTimes(1);
+    const mensaje = log.info.mock.calls[0]?.[0] ?? "";
+    expect(mensaje).toContain("[INFO] Siembra de empresas");
+    expect(mensaje).toContain("1 completadas");
   });
 });

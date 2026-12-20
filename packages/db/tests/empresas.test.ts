@@ -2,8 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import {
   actualizarEstadoEmpresa,
+  completarAts,
   insertarEmpresaCandidata,
   listarCandidatasDesde,
+  listarEmpresasSinAts,
   listarNombresEmpresas,
 } from "../src/queries/empresas.js";
 import { empresas } from "../src/schema.js";
@@ -271,6 +273,165 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("empresas", () => {
 
       const [fila] = await base.db.select().from(empresas).where(eq(empresas.id, otra));
       expect(fila?.estado).toBe("candidata");
+    });
+  });
+
+  describe("listarEmpresasSinAts", () => {
+    it("devuelve id, nombre y estado solo de las empresas con ats nulo", async () => {
+      const idCandidata = await insertarEmpresa(base.db, {
+        nombre: "Sin Ats Candidata",
+        estado: "candidata",
+        ats: null,
+        atsSlug: null,
+      });
+      const idDescartada = await insertarEmpresa(base.db, {
+        nombre: "Sin Ats Descartada",
+        estado: "descartada",
+        ats: null,
+        atsSlug: null,
+      });
+      await insertarEmpresa(base.db, {
+        nombre: "Con Ats",
+        estado: "candidata",
+        ats: "lever",
+        atsSlug: "con-ats",
+      });
+
+      const filas = await listarEmpresasSinAts(base.db);
+
+      expect(filas.sort((a, b) => a.id - b.id)).toEqual(
+        [
+          { id: idCandidata, nombre: "Sin Ats Candidata", estado: "candidata" },
+          { id: idDescartada, nombre: "Sin Ats Descartada", estado: "descartada" },
+        ].sort((a, b) => a.id - b.id),
+      );
+    });
+
+    it("devuelve una lista vacia si todas las empresas tienen ATS", async () => {
+      await insertarEmpresa(base.db, { nombre: "Con Ats", ats: "ashby", atsSlug: "con-ats" });
+
+      await expect(listarEmpresasSinAts(base.db)).resolves.toEqual([]);
+    });
+  });
+
+  describe("completarAts", () => {
+    it("rellena ats, ats_slug y url_empleo de una fila sin ATS y devuelve true", async () => {
+      const id = await insertarEmpresa(base.db, {
+        nombre: "Sin Ats",
+        estado: "candidata",
+        ats: null,
+        atsSlug: null,
+        urlEmpleo: null,
+      });
+
+      const completada = await completarAts(base.db, id, {
+        ats: "greenhouse",
+        atsSlug: "sin-ats",
+        urlEmpleo: "https://boards.greenhouse.io/sin-ats",
+        estado: null,
+      });
+
+      expect(completada).toBe(true);
+      const [fila] = await base.db.select().from(empresas).where(eq(empresas.id, id));
+      expect(fila).toMatchObject({
+        ats: "greenhouse",
+        atsSlug: "sin-ats",
+        urlEmpleo: "https://boards.greenhouse.io/sin-ats",
+        estado: "candidata",
+      });
+    });
+
+    it("con estado aprobada pasa una candidata a aprobada", async () => {
+      const id = await insertarEmpresa(base.db, {
+        nombre: "Candidata Sin Ats",
+        estado: "candidata",
+        ats: null,
+        atsSlug: null,
+      });
+
+      const completada = await completarAts(base.db, id, {
+        ats: "lever",
+        atsSlug: "candidata-sin-ats",
+        urlEmpleo: null,
+        estado: "aprobada",
+      });
+
+      expect(completada).toBe(true);
+      const [fila] = await base.db.select().from(empresas).where(eq(empresas.id, id));
+      expect(fila).toMatchObject({ ats: "lever", atsSlug: "candidata-sin-ats", estado: "aprobada" });
+    });
+
+    it("con estado aprobada no cambia una empresa descartada", async () => {
+      const id = await insertarEmpresa(base.db, {
+        nombre: "Descartada Sin Ats",
+        estado: "descartada",
+        ats: null,
+        atsSlug: null,
+      });
+
+      const completada = await completarAts(base.db, id, {
+        ats: "lever",
+        atsSlug: "descartada-sin-ats",
+        urlEmpleo: null,
+        estado: "aprobada",
+      });
+
+      expect(completada).toBe(true);
+      const [fila] = await base.db.select().from(empresas).where(eq(empresas.id, id));
+      expect(fila).toMatchObject({ ats: "lever", atsSlug: "descartada-sin-ats", estado: "descartada" });
+    });
+
+    it("una fila que ya tiene ATS devuelve false y no la modifica", async () => {
+      const id = await insertarEmpresa(base.db, {
+        nombre: "Con Ats Previo",
+        estado: "candidata",
+        ats: "lever",
+        atsSlug: "previo",
+        urlEmpleo: "https://jobs.lever.co/previo",
+      });
+
+      const completada = await completarAts(base.db, id, {
+        ats: "greenhouse",
+        atsSlug: "nuevo",
+        urlEmpleo: "https://boards.greenhouse.io/nuevo",
+        estado: "aprobada",
+      });
+
+      expect(completada).toBe(false);
+      const [fila] = await base.db.select().from(empresas).where(eq(empresas.id, id));
+      expect(fila).toMatchObject({
+        ats: "lever",
+        atsSlug: "previo",
+        urlEmpleo: "https://jobs.lever.co/previo",
+        estado: "candidata",
+      });
+    });
+
+    it("ante conflicto unico ats+ats_slug con otra empresa devuelve false sin lanzar ni modificar", async () => {
+      await insertarEmpresa(base.db, {
+        nombre: "Ocupada",
+        estado: "aprobada",
+        ats: "lever",
+        atsSlug: "ocupado",
+      });
+      const id = await insertarEmpresa(base.db, {
+        nombre: "Sin Ats En Conflicto",
+        estado: "candidata",
+        ats: null,
+        atsSlug: null,
+        urlEmpleo: null,
+      });
+
+      const completada = await completarAts(base.db, id, {
+        ats: "lever",
+        atsSlug: "ocupado",
+        urlEmpleo: "https://jobs.lever.co/ocupado",
+        estado: "aprobada",
+      });
+
+      expect(completada).toBe(false);
+      const [fila] = await base.db.select().from(empresas).where(eq(empresas.id, id));
+      expect(fila).toMatchObject({ ats: null, atsSlug: null, urlEmpleo: null, estado: "candidata" });
     });
   });
 });
