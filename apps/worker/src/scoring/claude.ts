@@ -66,6 +66,9 @@ export interface OpcionesPuntuacion {
 const MAX_TURNOS = 3;
 const MAX_LLAMADAS_DIA_DEFECTO = 60;
 const TIMEOUT_MS_DEFECTO = 120000;
+// Techos codificados: una variable de entorno no puede subirlos por encima de estos valores.
+const MAX_LLAMADAS_DIA_MAXIMO = 1000;
+const TIMEOUT_MS_MAXIMO = 600000;
 const LONGITUD_DETALLE = 300;
 const VARIABLES_ENTORNO = ["PATH", "HOME", "LANG", "CLAUDE_CODE_OAUTH_TOKEN"] as const;
 const MAX_BYTES_SALIDA = 1024 * 1024;
@@ -76,14 +79,20 @@ function leerEntero(
   nombre: string,
   defecto: number,
   minimo: number,
+  maximo: number,
 ): number {
   const valor = env[nombre];
   if (valor === undefined || valor === "") {
     return defecto;
   }
   const numero = Number(valor);
-  if (!/^\d+$/.test(valor) || !Number.isSafeInteger(numero) || numero < minimo) {
-    throw new Error(`${nombre} debe ser un entero mayor o igual que ${minimo}`);
+  if (
+    !/^\d+$/.test(valor) ||
+    !Number.isSafeInteger(numero) ||
+    numero < minimo ||
+    numero > maximo
+  ) {
+    throw new Error(`${nombre} debe ser un entero entre ${minimo} y ${maximo}`);
   }
   return numero;
 }
@@ -92,8 +101,14 @@ export function leerConfigClaude(env: NodeJS.ProcessEnv): ConfigClaude {
   return {
     ejecutable: env.CLAUDE_EJECUTABLE || "claude",
     modelo: env.CLAUDE_MODELO || "sonnet",
-    maxLlamadasDia: leerEntero(env, "CLAUDE_MAX_LLAMADAS_DIA", MAX_LLAMADAS_DIA_DEFECTO, 0),
-    timeoutMs: leerEntero(env, "CLAUDE_TIMEOUT_MS", TIMEOUT_MS_DEFECTO, 1),
+    maxLlamadasDia: leerEntero(
+      env,
+      "CLAUDE_MAX_LLAMADAS_DIA",
+      MAX_LLAMADAS_DIA_DEFECTO,
+      0,
+      MAX_LLAMADAS_DIA_MAXIMO,
+    ),
+    timeoutMs: leerEntero(env, "CLAUDE_TIMEOUT_MS", TIMEOUT_MS_DEFECTO, 1, TIMEOUT_MS_MAXIMO),
     maxTurnos: MAX_TURNOS,
   };
 }
