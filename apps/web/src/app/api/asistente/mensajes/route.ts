@@ -19,6 +19,16 @@ function esObjeto(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === "object" && valor !== null && !Array.isArray(valor);
 }
 
+function normalizarMensajeId(valor: unknown): string | null {
+  if (typeof valor === "string" && valor.trim().length > 0) {
+    return valor;
+  }
+  if (typeof valor === "number" && Number.isSafeInteger(valor) && valor > 0) {
+    return String(valor);
+  }
+  return null;
+}
+
 function validarCuerpo(valor: unknown): { sesionId: string | null; texto: string } | null {
   if (!esObjeto(valor) || !("sesionId" in valor) || typeof valor.texto !== "string") {
     return null;
@@ -65,15 +75,16 @@ export async function POST(request: NextRequest): Promise<Response> {
   const datos = esObjeto(resultado.cuerpo) ? resultado.cuerpo : null;
 
   if (estado === 200) {
+    const mensajeId = datos !== null ? normalizarMensajeId(datos.mensajeId) : null;
     if (
       datos !== null &&
       typeof datos.sesionId === "string" &&
-      typeof datos.mensajeId === "string" &&
+      mensajeId !== null &&
       typeof datos.respuesta === "string"
     ) {
       return NextResponse.json({
         sesionId: datos.sesionId,
-        mensajeId: datos.mensajeId,
+        mensajeId,
         respuesta: datos.respuesta.slice(0, MAX_RESPUESTA),
         propuestas: [],
       });
