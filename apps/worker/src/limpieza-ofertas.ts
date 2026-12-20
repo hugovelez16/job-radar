@@ -8,16 +8,17 @@ import type {
   RepositorioPasada,
 } from "./run.js";
 import type { Perfil } from "./scoring/perfil.js";
-import { evaluarOferta } from "./scoring/reglas.js";
+import { evaluarOferta, evaluarRechazoExperiencia } from "./scoring/reglas.js";
 
-// Limpieza puntual de las ofertas guardadas: aplica las reglas del perfil a las ofertas en
+// Limpieza puntual de las ofertas guardadas: aplica las reglas del perfil (descartes, ubicacion,
+// sueldo y, con los datos ya extraidos, anos de experiencia y nivel del puesto) a las ofertas en
 // estado 'nueva' y, con --claude, valora con claude -p las que siguen pendientes de extraer.
 // Uso: npm run limpiar-ofertas -w @job-radar/worker -- [--aplicar] [--claude] [--max <n>]
 
 const PREFIJO_SENAL_DEBIL = "senal_debil:";
 const PREFIJO_MOTIVO = "Rechazada por reglas de limpieza:";
 
-export type CategoriaMotivo = "ubicacion" | "sueldo" | "titulo" | "otro";
+export type CategoriaMotivo = "ubicacion" | "sueldo" | "titulo" | "experiencia" | "otro";
 
 export interface ResumenClaudeLimpieza {
   valoradas: number;
@@ -78,6 +79,9 @@ export function clasificarMotivo(motivos: string[]): CategoriaMotivo {
   if (primero.startsWith("descarte:")) {
     return "titulo";
   }
+  if (primero.startsWith("pide ") || primero.startsWith("nivel ")) {
+    return "experiencia";
+  }
   return "otro";
 }
 
@@ -128,13 +132,28 @@ export async function limpiarPorReglas(opciones: OpcionesLimpiarPorReglas): Prom
   const { repositorio, perfil, aplicar } = opciones;
   const log = opciones.log ?? logPorDefecto;
   const nuevas = await repositorio.listarNuevas();
-  const porMotivo: Record<CategoriaMotivo, number> = { ubicacion: 0, sueldo: 0, titulo: 0, otro: 0 };
+  const porMotivo: Record<CategoriaMotivo, number> = {
+    ubicacion: 0,
+    sueldo: 0,
+    titulo: 0,
+    experiencia: 0,
+    otro: 0,
+  };
   let rechazadas = 0;
 
   for (const oferta of nuevas) {
-    const { decision, motivos } = evaluarOferta(aOfertaNormalizada(oferta), perfil);
-    if (decision !== "descartar") {
-      continue;
+    const evaluada = evaluarOferta(aOfertaNormalizada(oferta), perfil);
+    let motivos = evaluada.motivos;
+    if (evaluada.decision !== "descartar") {
+      const rechazo = evaluarRechazoExperiencia(
+        oferta.experienciaAnosMin,
+        oferta.nivelPuesto,
+        perfil,
+      );
+      if (rechazo === null) {
+        continue;
+      }
+      motivos = [rechazo];
     }
     const categoria = clasificarMotivo(motivos);
 
@@ -163,7 +182,7 @@ export function formatearInforme(informe: InformeLimpieza): string {
   const lineas = [
     `[INFO] Ofertas nuevas revisadas: ${informe.revisadas}`,
     `[INFO] ${informe.aplicado ? "Rechazadas" : "Se rechazarian"} por reglas: ${informe.rechazadas}`,
-    `[INFO] Por motivo: ubicacion ${informe.porMotivo.ubicacion}, sueldo ${informe.porMotivo.sueldo}, titulo ${informe.porMotivo.titulo}, otro ${informe.porMotivo.otro}`,
+    `[INFO] Por motivo: ubicacion ${informe.porMotivo.ubicacion}, sueldo ${informe.porMotivo.sueldo}, titulo ${informe.porMotivo.titulo}, experiencia ${informe.porMotivo.experiencia}, otro ${informe.porMotivo.otro}`,
   ];
   if (informe.claude !== null) {
     lineas.push(

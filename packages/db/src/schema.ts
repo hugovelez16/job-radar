@@ -146,6 +146,7 @@ export const ofertas = pgTable(
     sueldoPeriodo: text("sueldo_periodo"),
     experienciaAnosMin: integer("experiencia_anos_min"),
     experienciaAnosMax: integer("experiencia_anos_max"),
+    nivelPuesto: text("nivel_puesto"),
     contrato: text("contrato"),
     idiomasExigidos: jsonb("idiomas_exigidos"),
     requisitosObligatorios: jsonb("requisitos_obligatorios"),
@@ -177,6 +178,10 @@ export const ofertas = pgTable(
     check(
       "ofertas_experiencia_max_coherente",
       sql`${t.experienciaAnosMax} BETWEEN 0 AND 30 AND ${t.experienciaAnosMax} >= ${t.experienciaAnosMin}`,
+    ),
+    check(
+      "ofertas_nivel_puesto_valido",
+      sql`${t.nivelPuesto} IN ('junior', 'medio', 'senior', 'direccion_tecnica', 'desconocido')`,
     ),
     check(
       "ofertas_contrato_valido",

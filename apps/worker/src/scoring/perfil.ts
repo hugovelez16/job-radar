@@ -95,6 +95,8 @@ export const perfilSchema = z
     ),
     experiencia_pedida: z.looseObject({
       aviso_sobre_anos: z.number().int().positive(),
+      descartar_desde_anos: z.number().int().positive(),
+      niveles_descartados: z.array(z.enum(["junior", "medio", "senior", "direccion_tecnica"])),
     }),
     avisos: z
       .looseObject({

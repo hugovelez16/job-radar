@@ -16,7 +16,7 @@ import {
   type OpcionesPuntuacion,
   type ResultadoPuntuacion,
 } from "../src/scoring/claude.js";
-import { cargarPerfil } from "../src/scoring/perfil.js";
+import { cargarPerfil, type Perfil } from "../src/scoring/perfil.js";
 import { ESQUEMA_SALIDA_JSON } from "../src/scoring/prompt.js";
 
 const RUTA_PERFIL_REAL = fileURLToPath(
@@ -807,5 +807,73 @@ describe("puntuarOferta, extraccion y valoracion en una llamada", () => {
     await puntuarOferta(oferta(), perfilReal, opciones(entorno));
 
     expect(valorTras(leerRegistro(registro).argv, "--tools")).toBe("");
+  });
+});
+
+// Perfil con el umbral de experiencia y los niveles fijados, independientes del yaml real.
+const perfilExperiencia: Perfil = {
+  ...perfilReal,
+  experiencia_pedida: {
+    ...perfilReal.experiencia_pedida,
+    descartar_desde_anos: 5,
+    niveles_descartados: ["senior", "direccion_tecnica"],
+  },
+};
+
+describe("puntuarOferta, rechazo por experiencia o nivel", () => {
+  it("con 6 anos pedidos devuelve puntuada con rechazoExperiencia que empieza por pide 6 anos", async () => {
+    const { entorno } = entornoFalso("experiencia_seis");
+
+    const resultado = await puntuarOferta(oferta(), perfilExperiencia, opciones(entorno));
+
+    expect(resultado).toMatchObject({ estado: "puntuada", datosExtraidos: { experiencia_anos_min: 6 } });
+    if (resultado.estado !== "puntuada") {
+      throw new Error("se esperaba puntuada");
+    }
+    expect(resultado.rechazoExperiencia).toMatch(/^pide 6 anos de experiencia/);
+  });
+
+  it("con el nivel senior en niveles_descartados devuelve rechazoExperiencia que empieza por nivel senior", async () => {
+    const { entorno } = entornoFalso("nivel_senior");
+
+    const resultado = await puntuarOferta(oferta(), perfilExperiencia, opciones(entorno));
+
+    expect(resultado).toMatchObject({ estado: "puntuada", puntuacion: 85, datosExtraidos: { nivel_puesto: "senior" } });
+    if (resultado.estado !== "puntuada") {
+      throw new Error("se esperaba puntuada");
+    }
+    expect(resultado.rechazoExperiencia).toMatch(/^nivel senior/);
+  });
+
+  it("con nivel desconocido y sin anos pedidos rechazoExperiencia vale null", async () => {
+    const { entorno } = entornoFalso("ok");
+
+    const resultado = await puntuarOferta(oferta(), perfilExperiencia, opciones(entorno));
+
+    expect(resultado).toMatchObject({ estado: "puntuada", rechazoExperiencia: null });
+  });
+
+  it("con el perfil real y la salida ok rechazoExperiencia vale null", async () => {
+    const { entorno } = entornoFalso("ok");
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opciones(entorno));
+
+    expect(resultado).toMatchObject({ estado: "puntuada", rechazoExperiencia: null });
+  });
+
+  it.each([
+    ["nivel fuera del enum", "nivel_fuera_de_enum", "trainee"],
+    ["nivel_puesto ausente", "nivel_ausente", "nivel_puesto"],
+  ])("con %s devuelve salida_invalida sin eco del contenido", async (_nombre, modo, eco) => {
+    const { entorno } = entornoFalso(modo);
+
+    const resultado = await puntuarOferta(oferta(), perfilExperiencia, opciones(entorno));
+
+    expect(resultado).toEqual({
+      estado: "sin_puntuar",
+      razon: "salida_invalida",
+      detalle: "La salida estructurada no cumple el esquema",
+    });
+    expect(JSON.stringify(resultado)).not.toContain(eco);
   });
 });

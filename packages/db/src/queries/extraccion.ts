@@ -30,6 +30,7 @@ export type DatosExtraccion = Partial<
     | "sueldoPeriodo"
     | "experienciaAnosMin"
     | "experienciaAnosMax"
+    | "nivelPuesto"
     | "contrato"
     | "idiomasExigidos"
     | "requisitosObligatorios"
@@ -81,6 +82,7 @@ const columnasExtraccion = {
   sueldoPeriodo: ofertas.sueldoPeriodo,
   experienciaAnosMin: ofertas.experienciaAnosMin,
   experienciaAnosMax: ofertas.experienciaAnosMax,
+  nivelPuesto: ofertas.nivelPuesto,
   contrato: ofertas.contrato,
   idiomasExigidos: ofertas.idiomasExigidos,
   requisitosObligatorios: ofertas.requisitosObligatorios,
@@ -112,6 +114,7 @@ export async function guardarExtraccion(
       sueldoPeriodo: datos.sueldoPeriodo ?? null,
       experienciaAnosMin: datos.experienciaAnosMin ?? null,
       experienciaAnosMax: datos.experienciaAnosMax ?? null,
+      nivelPuesto: datos.nivelPuesto ?? null,
       contrato: datos.contrato ?? null,
       idiomasExigidos: datos.idiomasExigidos ?? null,
       requisitosObligatorios: datos.requisitosObligatorios ?? null,

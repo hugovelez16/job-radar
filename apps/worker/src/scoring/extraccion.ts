@@ -5,7 +5,7 @@ import { normalizarTexto } from "./texto.js";
 // Extraccion estructurada y valoracion en una sola llamada (ADR-0008).
 
 // Version del esquema y del prompt de extraccion; subirla al cambiar cualquiera de los dos.
-export const VERSION_EXTRACCION = 1;
+export const VERSION_EXTRACCION = 2;
 
 export const ZONAS = [
   "granada",
@@ -27,11 +27,19 @@ export const CONTRATOS = [
   "freelance",
 ] as const;
 export const NIVELES_IDIOMA = ["basico", "intermedio", "avanzado", "nativo"] as const;
+export const NIVELES_PUESTO = [
+  "junior",
+  "medio",
+  "senior",
+  "direccion_tecnica",
+  "desconocido",
+] as const;
 export const CLAVES_EVIDENCIA = [
   "ubicacion",
   "modalidad",
   "sueldo",
   "experiencia",
+  "nivel_puesto",
   "idiomas",
   "contrato",
   "requisitos",
@@ -61,6 +69,7 @@ const evidenciasSchema = z.strictObject({
   modalidad: citaSchema.nullable(),
   sueldo: citaSchema.nullable(),
   experiencia: citaSchema.nullable(),
+  nivel_puesto: citaSchema.nullable(),
   idiomas: citaSchema.nullable(),
   contrato: citaSchema.nullable(),
   requisitos: citaSchema.nullable(),
@@ -80,6 +89,7 @@ export const datosExtraidosSchema = z
     sueldo_periodo: z.enum(PERIODOS_SUELDO).nullable(),
     experiencia_anos_min: experienciaSchema.nullable(),
     experiencia_anos_max: experienciaSchema.nullable(),
+    nivel_puesto: z.enum(NIVELES_PUESTO),
     idiomas_exigidos: z.array(idiomaExigidoSchema).max(10),
     contrato: z.enum(CONTRATOS).nullable(),
     requisitos_obligatorios: z.array(citaSchema).max(15),

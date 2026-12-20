@@ -251,6 +251,23 @@ export function evaluarFiltroDuro(datos: DatosExtraidos, perfil: Perfil): Result
   return { decision: descarta ? "descartar" : "pasar", motivos };
 }
 
+// Rechazo por experiencia o nivel del puesto. Aparte del filtro duro: no descarta la oferta,
+// la rechaza tras puntuarla. Manda la experiencia; si no alcanza el umbral, decide el nivel.
+export function evaluarRechazoExperiencia(
+  experienciaAnosMin: number | null,
+  nivelPuesto: string | null,
+  perfil: Perfil,
+): string | null {
+  const { descartar_desde_anos: desde, niveles_descartados: niveles } = perfil.experiencia_pedida;
+  if (experienciaAnosMin !== null && experienciaAnosMin >= desde) {
+    return `pide ${experienciaAnosMin} anos de experiencia (se rechaza desde ${desde})`;
+  }
+  if (nivelPuesto !== null && (niveles as readonly string[]).includes(nivelPuesto)) {
+    return `nivel ${nivelPuesto}`;
+  }
+  return null;
+}
+
 // Filtro previo a la llamada de extraccion (ADR-0008): descarta solo por descartes del
 // titulo y por ubicacion claramente fuera de Europa. Sueldo, experiencia y ubicacion
 // desconocida o no aceptada se deciden despues, con los datos extraidos.
