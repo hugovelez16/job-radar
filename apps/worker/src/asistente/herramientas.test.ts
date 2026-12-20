@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import type { DesglosePuntuacion, DetalleOferta } from "@job-radar/db";
 import { describe, expect, it, vi } from "vitest";
 import { cargarPerfil } from "../scoring/perfil.js";
+import type { GestorAcciones } from "./acciones.js";
 import { generarDelimitador } from "./delimitador.js";
 import {
   ejecutarHerramienta,
@@ -273,6 +274,94 @@ describe("ejecutarHerramienta", () => {
       }),
     });
     const r = await ejecutarHerramienta("ver_oferta", { id: 1 }, { lecturas, delimitador });
+    expect(r).toEqual({ ok: false, error: "error interno al consultar" });
+  });
+});
+
+describe("ejecutarHerramienta: proponer_cambio_estado", () => {
+  const delimitador = generarDelimitador();
+  const sesionId = "7d444840-9dc0-41a1-8b6d-0a7f1c1d2e3f";
+
+  function contexto(sobre: Partial<GestorAcciones> = {}) {
+    const gestor = {
+      proponerCambioEstado: vi.fn(async () => ({ ok: true as const, propuestaId: 12 })),
+      ...sobre,
+    } as unknown as GestorAcciones;
+    return { propuestas: { sesionId, mensajeId: 5, gestor }, gestor };
+  }
+
+  it("valida, delega en el gestor y devuelve el id de la propuesta", async () => {
+    const { propuestas, gestor } = contexto();
+
+    const r = await ejecutarHerramienta(
+      "proponer_cambio_estado",
+      { oferta_id: 7, estado: "interesa", motivo: "  encaja  " },
+      { lecturas: lecturasFalsas(), delimitador, propuestas },
+    );
+
+    expect(r).toEqual({ ok: true, texto: JSON.stringify({ propuestaId: 12 }) });
+    expect(gestor.proponerCambioEstado).toHaveBeenCalledWith({
+      sesionId,
+      mensajeId: 5,
+      ofertaId: 7,
+      estado: "interesa",
+      motivo: "encaja",
+    });
+  });
+
+  it.each(["aplicada", "entrevista", "rechazada_por_agente", "otro"])(
+    "rechaza el estado %s sin llamar al gestor",
+    async (estado) => {
+      const { propuestas, gestor } = contexto();
+
+      const r = await ejecutarHerramienta(
+        "proponer_cambio_estado",
+        { oferta_id: 7, estado, motivo: "x" },
+        { lecturas: lecturasFalsas(), delimitador, propuestas },
+      );
+
+      expect(r.ok).toBe(false);
+      expect(gestor.proponerCambioEstado).not.toHaveBeenCalled();
+    },
+  );
+
+  it("devuelve el motivo del rechazo del gestor como error de herramienta", async () => {
+    const { propuestas } = contexto({
+      proponerCambioEstado: vi.fn(async () => ({ ok: false as const, error: "la oferta no existe" })),
+    });
+
+    const r = await ejecutarHerramienta(
+      "proponer_cambio_estado",
+      { oferta_id: 99, estado: "interesa", motivo: "x" },
+      { lecturas: lecturasFalsas(), delimitador, propuestas },
+    );
+
+    expect(r).toEqual({ ok: false, error: "la oferta no existe" });
+  });
+
+  it("sin contexto de propuestas responde error", async () => {
+    const r = await ejecutarHerramienta(
+      "proponer_cambio_estado",
+      { oferta_id: 7, estado: "interesa", motivo: "x" },
+      { lecturas: lecturasFalsas(), delimitador },
+    );
+
+    expect(r.ok).toBe(false);
+  });
+
+  it("un fallo inesperado del gestor no filtra su mensaje", async () => {
+    const { propuestas } = contexto({
+      proponerCambioEstado: vi.fn(async () => {
+        throw new Error("password=hunter2");
+      }),
+    });
+
+    const r = await ejecutarHerramienta(
+      "proponer_cambio_estado",
+      { oferta_id: 7, estado: "interesa", motivo: "x" },
+      { lecturas: lecturasFalsas(), delimitador, propuestas },
+    );
+
     expect(r).toEqual({ ok: false, error: "error interno al consultar" });
   });
 });

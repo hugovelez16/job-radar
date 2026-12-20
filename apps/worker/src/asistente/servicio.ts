@@ -7,6 +7,7 @@ import type {
   NuevoAsistenteMensaje,
 } from "@job-radar/db";
 import { z } from "zod";
+import type { GestorAcciones } from "./acciones.js";
 import { generarDelimitador } from "./delimitador.js";
 import {
   construirArgumentosCli,
@@ -38,7 +39,15 @@ export type MensajeSesion = Pick<
 
 export type PropuestaPendiente = Pick<
   AsistenteAccion,
-  "id" | "tipo" | "ofertaId" | "ofertaTitulo" | "estadoActual" | "motivoModelo" | "caducaEn"
+  | "id"
+  | "mensajeId"
+  | "tipo"
+  | "ofertaId"
+  | "ofertaTitulo"
+  | "estadoActual"
+  | "parametros"
+  | "motivoModelo"
+  | "caducaEn"
 >;
 
 export interface RepositorioAsistente {
@@ -61,6 +70,7 @@ export interface DepsServicioAsistente {
   topes: ControlTopes;
   repositorio: RepositorioAsistente;
   lecturas: LecturasAsistente;
+  acciones: GestorAcciones;
   entorno: NodeJS.ProcessEnv;
   ejecutarCli?: typeof ejecutarCliReal;
   ahora?: () => Date;
@@ -71,9 +81,15 @@ export interface ServicioAsistente {
   procesarMensaje(cuerpo: unknown): Promise<RespuestaServicio>;
   obtenerSesion(sesionId: string): Promise<RespuestaServicio>;
   obtenerEstado(sesionId: string | null): Promise<RespuestaServicio>;
+  confirmarAccion(id: string, cuerpo: unknown): Promise<RespuestaServicio>;
+  cancelarAccion(id: string, cuerpo: unknown): Promise<RespuestaServicio>;
 }
 
 const MAX_MENSAJES_HISTORIAL = 10;
+// Identificador de `asistente_acciones.id` (integer de Postgres): entero positivo en decimal.
+const ID_ACCION = /^[1-9]\d{0,9}$/;
+const MAX_ID_ACCION = 2_147_483_647;
+const esquemaAccion = z.strictObject({ sesionId: z.uuid() });
 
 const esquemaMensaje = z.object({
   sesionId: z.uuid().nullable(),
@@ -116,7 +132,21 @@ function historialValido(mensajes: MensajeSesion[]): MensajeHistorial[] {
 }
 
 export function crearServicioAsistente(deps: DepsServicioAsistente): ServicioAsistente {
-  const { config, topes, repositorio, lecturas } = deps;
+  const { config, topes, repositorio, lecturas, acciones } = deps;
+
+  function aPropuesta(p: PropuestaPendiente) {
+    return {
+      id: String(p.id),
+      tipo: p.tipo,
+      ofertaId: p.ofertaId,
+      ofertaTitulo: p.ofertaTitulo,
+      estadoActual: p.estadoActual,
+      motivoModelo: p.motivoModelo,
+      caducaEn: p.caducaEn.toISOString(),
+      // Compuesta por el servidor desde la fila, nunca con texto del modelo.
+      tarjeta: acciones.tarjeta(p),
+    };
+  }
   const ejecutarCli = deps.ejecutarCli ?? ejecutarCliReal;
   const ahora = deps.ahora ?? (() => new Date());
 
@@ -184,6 +214,7 @@ export function crearServicioAsistente(deps: DepsServicioAsistente): ServicioAsi
             ejecutarHerramienta(nombre, argumentos, {
               lecturas,
               delimitador: delimitadorHerramientas,
+              propuestas: { sesionId, mensajeId, gestor: acciones },
             }),
         });
 
@@ -233,13 +264,15 @@ export function crearServicioAsistente(deps: DepsServicioAsistente): ServicioAsi
               usage: salida.usage,
               totalCostUsd: salida.totalCostUsd,
             };
+            // Solo las propuestas que creo este mensaje; las de mensajes anteriores ya se mostraron.
+            const pendientes = await repositorio.listarPropuestasPendientes(sesionId);
             respuesta = {
               estado: 200,
               cuerpo: {
                 sesionId,
-                mensajeId,
+                mensajeId: String(mensajeId),
                 respuesta: salida.texto,
-                propuestas: [],
+                propuestas: pendientes.filter((p) => p.mensajeId === mensajeId).map(aPropuesta),
                 uso: {
                   turnos: salida.turnos,
                   usage: salida.usage,
@@ -292,21 +325,13 @@ export function crearServicioAsistente(deps: DepsServicioAsistente): ServicioAsi
       cuerpo: {
         sesionId,
         mensajes: mensajes.map((m) => ({
-          id: m.id,
+          id: String(m.id),
           rol: m.rol,
           texto: m.texto,
           resultado: m.resultado,
           creadoEn: m.creadoEn.toISOString(),
         })),
-        propuestas: propuestas.map((p) => ({
-          id: p.id,
-          tipo: p.tipo,
-          ofertaId: p.ofertaId,
-          ofertaTitulo: p.ofertaTitulo,
-          estadoActual: p.estadoActual,
-          motivoModelo: p.motivoModelo,
-          caducaEn: p.caducaEn.toISOString(),
-        })),
+        propuestas: propuestas.map(aPropuesta),
       },
     };
   }
@@ -319,5 +344,25 @@ export function crearServicioAsistente(deps: DepsServicioAsistente): ServicioAsi
     return { estado: 200, cuerpo: { activo: true, ...estado } };
   }
 
-  return { procesarMensaje, obtenerSesion, obtenerEstado };
+  // Confirmar o cancelar no lanza el modelo ni consume tope: solo transiciona la fila del gestor.
+  async function resolverAccion(
+    idTexto: string,
+    cuerpo: unknown,
+    accion: "confirmar" | "cancelar",
+  ): Promise<RespuestaServicio> {
+    const id = ID_ACCION.test(idTexto) ? Number(idTexto) : 0;
+    const analisis = esquemaAccion.safeParse(cuerpo);
+    if (id < 1 || id > MAX_ID_ACCION || !analisis.success) {
+      return PETICION_INVALIDA;
+    }
+    return acciones[accion](id, analisis.data.sesionId);
+  }
+
+  return {
+    procesarMensaje,
+    obtenerSesion,
+    obtenerEstado,
+    confirmarAccion: (id, cuerpo) => resolverAccion(id, cuerpo, "confirmar"),
+    cancelarAccion: (id, cuerpo) => resolverAccion(id, cuerpo, "cancelar"),
+  };
 }

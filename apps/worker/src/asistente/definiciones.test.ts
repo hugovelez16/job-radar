@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFINICIONES_HERRAMIENTAS, ESTADOS_OFERTA } from "./definiciones.js";
-import { HERRAMIENTAS_LECTURA } from "./tipos.js";
+import { HERRAMIENTAS_ASISTENTE } from "./tipos.js";
 
 function esquemaDe(nombre: string) {
   const def = DEFINICIONES_HERRAMIENTAS.find((d) => d.nombre === nombre);
@@ -12,7 +12,7 @@ function esquemaDe(nombre: string) {
 
 describe("DEFINICIONES_HERRAMIENTAS", () => {
   it("coincide con la lista cerrada y en el mismo orden", () => {
-    expect(DEFINICIONES_HERRAMIENTAS.map((d) => d.nombre)).toEqual([...HERRAMIENTAS_LECTURA]);
+    expect(DEFINICIONES_HERRAMIENTAS.map((d) => d.nombre)).toEqual([...HERRAMIENTAS_ASISTENTE]);
   });
 
   it("cada definicion trae descripcion e inputSchema de tipo objeto", () => {
@@ -84,6 +84,30 @@ describe("DEFINICIONES_HERRAMIENTAS", () => {
     const esquema = esquemaDe("ver_perfil");
     expect(esquema.safeParse({}).success).toBe(true);
     expect(esquema.safeParse({ x: 1 }).success).toBe(false);
+  });
+
+  it("proponer_cambio_estado acepta solo nueva, interesa y descartada", () => {
+    const esquema = esquemaDe("proponer_cambio_estado");
+    for (const estado of ["nueva", "interesa", "descartada"]) {
+      expect(esquema.safeParse({ oferta_id: 3, estado, motivo: "encaja" }).success).toBe(true);
+    }
+    for (const estado of ["aplicada", "entrevista", "rechazada_por_agente", "otro"]) {
+      expect(esquema.safeParse({ oferta_id: 3, estado, motivo: "encaja" }).success).toBe(false);
+    }
+  });
+
+  it("proponer_cambio_estado valida oferta_id, motivo y argumentos extra", () => {
+    const esquema = esquemaDe("proponer_cambio_estado");
+    const base = { oferta_id: 3, estado: "interesa", motivo: "encaja" };
+    expect(esquema.safeParse(base).success).toBe(true);
+    for (const oferta_id of [0, -1, 1.5, "3", undefined]) {
+      expect(esquema.safeParse({ ...base, oferta_id }).success).toBe(false);
+    }
+    expect(esquema.safeParse({ ...base, motivo: "   " }).success).toBe(false);
+    expect(esquema.safeParse({ ...base, motivo: "a".repeat(301) }).success).toBe(false);
+    expect(esquema.safeParse({ ...base, motivo: "a".repeat(300) }).success).toBe(true);
+    expect(esquema.safeParse({ ...base, extra: 1 }).success).toBe(false);
+    expect(esquema.safeParse({ oferta_id: 3, estado: "interesa" }).success).toBe(false);
   });
 
   it("exporta los estados literales", () => {
