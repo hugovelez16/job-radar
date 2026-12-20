@@ -10,6 +10,7 @@ import {
 export const ESTADOS_OFERTA = estadoOfertaEnum.enumValues;
 export const MODALIDADES_OFERTA = MODALIDADES_FILTRABLES;
 export const ESTADO_FILTRO_TODAS = "todas" as const;
+export const ETIQUETA_FILTRO_POR_DEFECTO = "Todas excepto descartadas y rechazadas";
 export const MAX_BUSQUEDA = 120;
 export const UMBRAL_PUNTUACION_ALTA = 80;
 export const UMBRAL_PUNTUACION_MEDIA = 50;
@@ -156,7 +157,7 @@ export function etiquetaModalidad(modalidad: ModalidadOferta): string | null {
 
 export function etiquetaFiltroEstado(estado: FiltroEstadoOfertas): string {
   if (estado === ESTADO_FILTRO_TODAS) {
-    return "Todas incluidas descartadas";
+    return "Todas incluidas descartadas y rechazadas";
   }
   return ETIQUETAS_ESTADO[estado];
 }

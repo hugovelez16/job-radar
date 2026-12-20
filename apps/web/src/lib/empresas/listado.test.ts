@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  avisoConectorAts,
   construirUrlEmpresas,
   etiquetaAts,
   etiquetaEstadoEmpresa,
@@ -68,6 +69,37 @@ describe("tieneConectorAts", () => {
     expect(tieneConectorAts("greenhouse", null)).toBe(false);
     expect(tieneConectorAts("greenhouse", "   ")).toBe(false);
     expect(tieneConectorAts(null, null)).toBe(false);
+  });
+});
+
+describe("avisoConectorAts", () => {
+  it("indica falta de slug cuando el ATS tiene conector pero falta ats_slug", () => {
+    expect(avisoConectorAts("greenhouse", null)).toEqual({
+      titulo: "Falta slug",
+      mensaje: "No se recogen ofertas: falta configurar el slug de Greenhouse.",
+    });
+    expect(avisoConectorAts("greenhouse", "   ")).toEqual({
+      titulo: "Falta slug",
+      mensaje: "No se recogen ofertas: falta configurar el slug de Greenhouse.",
+    });
+  });
+
+  it("indica sin conector cuando el ATS no tiene conector todavia", () => {
+    expect(avisoConectorAts("workable", "acme")).toEqual({
+      titulo: "Sin conector",
+      mensaje: "No se recogen ofertas: Workable no tiene conector todavia.",
+    });
+    expect(avisoConectorAts("workable", null)).toEqual({
+      titulo: "Sin conector",
+      mensaje: "No se recogen ofertas: Workable no tiene conector todavia.",
+    });
+  });
+
+  it("indica falta configurar ATS y slug cuando ats es null", () => {
+    expect(avisoConectorAts(null, null)).toEqual({
+      titulo: "Sin conector",
+      mensaje: "No se recogen ofertas: falta configurar el ATS y el slug.",
+    });
   });
 });
 

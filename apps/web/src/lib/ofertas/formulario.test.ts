@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { componerNotas, parsearFormulario, separarNotas } from "./formulario";
+import {
+  componerNotas,
+  mensajeErrorFormulario,
+  parsearFormulario,
+  separarNotas,
+} from "./formulario";
 
 // Simula el objeto que devuelve request.formData(): get() devuelve undefined si falta el campo.
 function datos(valores: Record<string, unknown>): { get(nombre: string): unknown } {
@@ -15,12 +20,20 @@ describe("parsearFormulario", () => {
     });
   });
 
-  it.each(["nueva", "interesa", "aplicada", "entrevista", "descartada", "rechazada_por_agente"])(
-    "acepta el estado '%s'",
+  it.each(["nueva", "interesa", "aplicada", "entrevista", "descartada"])(
+    "acepta el estado manual '%s'",
     (estado) => {
       expect(parsearFormulario(datos({ estado }))).toMatchObject({ ok: true, estado });
     },
   );
+
+  it("rechaza 'rechazada_por_agente' como estado manual con codigo 'estado_invalido'", () => {
+    expect(parsearFormulario(datos({ estado: "rechazada_por_agente" }))).toEqual({
+      ok: false,
+      codigo: "estado_invalido",
+      error: "El estado no es valido",
+    });
+  });
 
   it("acepta pasar una oferta rechazada por el agente a nueva, con nota", () => {
     expect(
@@ -31,13 +44,13 @@ describe("parsearFormulario", () => {
   it("rechaza el formulario sin estado", () => {
     const resultado = parsearFormulario(datos({ nota: "Sin estado" }));
 
-    expect(resultado.ok).toBe(false);
+    expect(resultado).toMatchObject({ ok: false, codigo: "estado_invalido" });
   });
 
   it("rechaza un estado que no esta en el enum", () => {
     const resultado = parsearFormulario(datos({ estado: "rechazada" }));
 
-    expect(resultado).toMatchObject({ ok: false });
+    expect(resultado).toMatchObject({ ok: false, codigo: "estado_invalido" });
     expect(typeof (resultado as { error?: unknown }).error).toBe("string");
   });
 
@@ -70,22 +83,38 @@ describe("parsearFormulario", () => {
     expect(resultado.ok && resultado.notas).toBe(nota);
   });
 
-  it("rechaza una nota de mas de 2000 caracteres", () => {
+  it("rechaza una nota de mas de 2000 caracteres con codigo 'nota_demasiado_larga'", () => {
     const resultado = parsearFormulario(datos({ estado: "interesa", nota: "a".repeat(2001) }));
 
-    expect(resultado.ok).toBe(false);
+    expect(resultado).toMatchObject({ ok: false, codigo: "nota_demasiado_larga" });
   });
 
-  it("rechaza una fecha de CV que no existe en el calendario", () => {
+  it("rechaza una fecha de CV que no existe en el calendario con codigo 'fecha_cv_invalida'", () => {
     const resultado = parsearFormulario(datos({ estado: "aplicada", cvEnviado: "2026-02-30" }));
 
-    expect(resultado.ok).toBe(false);
+    expect(resultado).toMatchObject({ ok: false, codigo: "fecha_cv_invalida" });
   });
 
   it("rechaza una fecha de CV con formato distinto de AAAA-MM-DD", () => {
     const resultado = parsearFormulario(datos({ estado: "aplicada", cvEnviado: "05/03/2026" }));
 
-    expect(resultado.ok).toBe(false);
+    expect(resultado).toMatchObject({ ok: false, codigo: "fecha_cv_invalida" });
+  });
+});
+
+describe("mensajeErrorFormulario", () => {
+  it("traduce codigos conocidos y descarta codigos desconocidos, arrays y propiedades del prototipo", () => {
+    expect(mensajeErrorFormulario("formulario_invalido")).toBe("El formulario no es valido");
+    expect(mensajeErrorFormulario("estado_invalido")).toBe("El estado no es valido");
+    expect(mensajeErrorFormulario("fecha_cv_invalida")).toBe("La fecha de envio del CV no es valida");
+    expect(mensajeErrorFormulario("nota_demasiado_larga")).toBe(
+      "La nota no puede superar 2000 caracteres",
+    );
+    expect(mensajeErrorFormulario("<script>alert(1)</script>")).toBeUndefined();
+    expect(mensajeErrorFormulario("__proto__")).toBeUndefined();
+    expect(mensajeErrorFormulario("constructor")).toBeUndefined();
+    expect(mensajeErrorFormulario(["estado_invalido"])).toBeUndefined();
+    expect(mensajeErrorFormulario(undefined)).toBeUndefined();
   });
 });
 

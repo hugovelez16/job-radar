@@ -1,15 +1,18 @@
 import {
-  estadoOfertaEnum,
   type DesglosePuntuacion,
   type DetalleOferta as DatosDetalleOferta,
   type EstadoDetalleOferta as EstadoOferta,
 } from "@job-radar/db";
 import { estructurarDescripcion } from "../lib/ofertas/descripcion";
-import { MAX_NOTA, separarNotas } from "../lib/ofertas/formulario";
+import {
+  esEstadoManual,
+  ESTADOS_MANUALES,
+  MAX_NOTA,
+  separarNotas,
+} from "../lib/ofertas/formulario";
 import { clasificarPuntuacion, etiquetaEstado, etiquetaModalidad } from "../lib/ofertas/listado";
 import styles from "./detalle-oferta.module.css";
 
-const ESTADOS = estadoOfertaEnum.enumValues;
 const ESTADOS_RAPIDOS = ["interesa", "aplicada", "descartada"] as const;
 
 // Etiquetas legibles de las variables y penalizaciones del baremo. Una clave desconocida se muestra tal cual.
@@ -340,10 +343,10 @@ export function DetalleOferta({ oferta, error }: Props) {
               <select
                 id="estado"
                 name="estado"
-                defaultValue={oferta.estado}
+                defaultValue={esEstadoManual(oferta.estado) ? oferta.estado : "nueva"}
                 className={styles.control}
               >
-                {ESTADOS.map((valor) => (
+                {ESTADOS_MANUALES.map((valor) => (
                   <option key={valor} value={valor}>
                     {etiquetaEstado(valor)}
                   </option>

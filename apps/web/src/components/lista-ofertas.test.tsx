@@ -67,7 +67,7 @@ describe("ListaOfertas", () => {
     expect(html).toContain('data-label="Ubicacion"');
   });
 
-  it("ofrece 'Todas excepto descartadas' por defecto, cada estado y 'Todas incluidas descartadas'", () => {
+  it("ofrece 'Todas excepto descartadas y rechazadas' por defecto, cada estado y 'Todas incluidas descartadas y rechazadas'", () => {
     const html = renderToStaticMarkup(
       <ListaOfertas
         filas={[filaDePrueba()]}
@@ -78,13 +78,18 @@ describe("ListaOfertas", () => {
       />,
     );
 
-    expect(html).toContain('<option value="" selected="">Todas excepto descartadas</option>');
+    expect(html).toContain(
+      '<option value="" selected="">Todas excepto descartadas y rechazadas</option>',
+    );
     expect(html).toContain('<option value="nueva">Nueva</option>');
     expect(html).toContain('<option value="interesa">Interesa</option>');
     expect(html).toContain('<option value="aplicada">Aplicada</option>');
     expect(html).toContain('<option value="entrevista">Entrevista</option>');
     expect(html).toContain('<option value="descartada">Descartada</option>');
-    expect(html).toContain('<option value="todas">Todas incluidas descartadas</option>');
+    expect(html).toContain('<option value="rechazada_por_agente">Rechazada por el agente</option>');
+    expect(html).toContain(
+      '<option value="todas">Todas incluidas descartadas y rechazadas</option>',
+    );
   });
 
   it("pinta el formulario GET de busqueda (q) y filtro de estado preservando valores", () => {
@@ -120,7 +125,9 @@ describe("ListaOfertas", () => {
         q=""
       />,
     );
-    expect(htmlTodas).toContain('<option value="todas" selected="">Todas incluidas descartadas</option>');
+    expect(htmlTodas).toContain(
+      '<option value="todas" selected="">Todas incluidas descartadas y rechazadas</option>',
+    );
     expect(htmlTodas).toContain("Limpiar");
   });
 
@@ -184,7 +191,7 @@ describe("ListaOfertas", () => {
     expect(html).not.toContain("<table");
   });
 
-  it("distingue el estado vacio cuando solo hay ofertas descartadas y ofrece verlas", () => {
+  it("distingue el estado vacio cuando solo hay ofertas descartadas o rechazadas y ofrece verlas", () => {
     const htmlPlural = renderToStaticMarkup(
       <ListaOfertas
         filas={[]}
@@ -192,14 +199,14 @@ describe("ListaOfertas", () => {
         pagina={1}
         porPagina={50}
         q=""
-        descartadasOcultas={3}
+        ofertasOcultas={3}
       />,
     );
 
-    expect(htmlPlural).toContain("Solo hay ofertas descartadas");
-    expect(htmlPlural).toContain("3 ofertas descartadas");
-    expect(htmlPlural).toContain('href="/ofertas?estado=descartada"');
-    expect(htmlPlural).toContain("Ver descartadas");
+    expect(htmlPlural).toContain("Solo hay ofertas descartadas o rechazadas");
+    expect(htmlPlural).toContain("3 ofertas descartadas o rechazadas");
+    expect(htmlPlural).toContain('href="/ofertas?estado=todas"');
+    expect(htmlPlural).toContain("Ver descartadas y rechazadas");
     expect(htmlPlural).not.toContain("Todavia no hay ofertas");
     expect(htmlPlural).not.toContain("<table");
 
@@ -210,16 +217,16 @@ describe("ListaOfertas", () => {
         pagina={1}
         porPagina={50}
         q=""
-        descartadasOcultas={1}
+        ofertasOcultas={1}
       />,
     );
 
-    expect(htmlSingular).toContain("Solo hay ofertas descartadas");
-    expect(htmlSingular).toContain("1 oferta descartada");
-    expect(htmlSingular).toContain('href="/ofertas?estado=descartada"');
+    expect(htmlSingular).toContain("Solo hay ofertas descartadas o rechazadas");
+    expect(htmlSingular).toContain("1 oferta descartada o rechazada");
+    expect(htmlSingular).toContain('href="/ofertas?estado=todas"');
   });
 
-  it("avisa y ofrece ver descartadas si la busqueda sin estado solo coincide con ofertas descartadas", () => {
+  it("avisa y ofrece ver descartadas y rechazadas si la busqueda sin estado solo coincide con ocultas", () => {
     const html = renderToStaticMarkup(
       <ListaOfertas
         filas={[]}
@@ -227,16 +234,52 @@ describe("ListaOfertas", () => {
         pagina={1}
         porPagina={50}
         q="devops"
-        descartadasOcultas={2}
+        ofertasOcultas={2}
       />,
     );
 
     expect(html).toContain("No hay ofertas que coincidan");
-    expect(html).toContain("2 ofertas descartadas");
-    expect(html).toContain('href="/ofertas?estado=descartada&amp;q=devops"');
-    expect(html).toContain("Ver descartadas");
+    expect(html).toContain("2 ofertas descartadas o rechazadas");
+    expect(html).toContain('href="/ofertas?estado=todas&amp;q=devops"');
+    expect(html).toContain("Ver descartadas y rechazadas");
     expect(html).toContain('href="/ofertas"');
     expect(html).toContain("Quitar filtros");
+  });
+
+  it("al filtrar solo por modalidad sin busqueda no pinta comillas vacias en el estado vacio", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[]}
+        total={0}
+        pagina={1}
+        porPagina={50}
+        q=""
+        modalidad="remoto"
+        ofertasOcultas={2}
+      />,
+    );
+
+    expect(html).toContain("No hay ofertas que coincidan");
+    expect(html).toContain("(modalidad: Remoto)");
+    expect(html).not.toContain('con la busqueda ""');
+    expect(html).not.toContain("&ldquo;&rdquo;");
+    expect(html).toContain('href="/ofertas?estado=todas&amp;modalidad=remoto"');
+    expect(html).toContain("Ver descartadas y rechazadas");
+  });
+
+  it("escapa la busqueda como texto de React en el estado vacio", () => {
+    const html = renderToStaticMarkup(
+      <ListaOfertas
+        filas={[]}
+        total={0}
+        pagina={1}
+        porPagina={50}
+        q="<script>alert(1)</script>"
+      />,
+    );
+
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script>");
   });
 
   it("tiene exactamente un enlace al detalle por fila, con el titulo como nombre accesible y dentro de su tr", () => {
@@ -361,15 +404,17 @@ describe("ListaOfertas", () => {
         porPagina={50}
         q="devops"
         modalidad="hibrido"
-        descartadasOcultas={2}
+        ofertasOcultas={2}
       />,
     );
-    expect(vacio).toContain('href="/ofertas?estado=descartada&amp;q=devops&amp;modalidad=hibrido"');
+    expect(vacio).toContain("(modalidad: Hibrido)");
+    expect(vacio).toContain('con la busqueda &quot;devops&quot;');
+    expect(vacio).toContain('href="/ofertas?estado=todas&amp;q=devops&amp;modalidad=hibrido"');
 
     const soloDescartadas = renderToStaticMarkup(
-      <ListaOfertas filas={[]} total={0} pagina={1} porPagina={50} q="" descartadasOcultas={3} />,
+      <ListaOfertas filas={[]} total={0} pagina={1} porPagina={50} q="" ofertasOcultas={3} />,
     );
-    expect(soloDescartadas).toContain('href="/ofertas?estado=descartada"');
+    expect(soloDescartadas).toContain('href="/ofertas?estado=todas"');
   });
 
   it("muestra estado vacio para filtros o busqueda activos ofreciendo quitarlos", () => {
@@ -383,7 +428,7 @@ describe("ListaOfertas", () => {
     const htmlTodas = renderToStaticMarkup(
       <ListaOfertas filas={[]} total={0} pagina={1} porPagina={50} estado="todas" q="" />,
     );
-    expect(htmlTodas).toContain("Todas incluidas descartadas");
+    expect(htmlTodas).toContain("Todas incluidas descartadas y rechazadas");
     expect(htmlTodas).toContain('href="/ofertas"');
 
     const htmlPorBusqueda = renderToStaticMarkup(

@@ -30,12 +30,18 @@ export async function POST(request: NextRequest, { params }: Contexto): Promise<
   try {
     campos = await request.formData();
   } catch {
-    return NextResponse.json({ error: "El formulario no es valido" }, { status: 400 });
+    return NextResponse.redirect(
+      urlDeRedireccion(request, `/ofertas/${numero}?error=formulario_invalido`),
+      303,
+    );
   }
 
   const resultado = parsearFormulario(campos);
   if (!resultado.ok) {
-    return NextResponse.json({ error: resultado.error }, { status: 400 });
+    return NextResponse.redirect(
+      urlDeRedireccion(request, `/ofertas/${numero}?error=${resultado.codigo}`),
+      303,
+    );
   }
 
   const guardada = await guardarEstadoYNotas(obtenerDb(), numero, {

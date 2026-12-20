@@ -5,6 +5,7 @@ import {
   construirUrlOfertas,
   ESTADO_FILTRO_TODAS,
   ESTADOS_OFERTA,
+  ETIQUETA_FILTRO_POR_DEFECTO,
   etiquetaEstado,
   etiquetaFiltroEstado,
   etiquetaModalidad,
@@ -23,15 +24,38 @@ export interface PropsListaOfertas {
   estado?: FiltroEstadoOfertas;
   q: string;
   modalidad?: ModalidadFiltrable;
-  descartadasOcultas?: number;
+  ofertasOcultas?: number;
 }
 
 function textoTotal(total: number): string {
   return total === 1 ? "1 oferta" : `${total} ofertas`;
 }
 
-function textoDescartadas(cantidad: number): string {
-  return cantidad === 1 ? "1 oferta descartada" : `${cantidad} ofertas descartadas`;
+function textoOcultas(cantidad: number): string {
+  return cantidad === 1
+    ? "1 oferta descartada o rechazada"
+    : `${cantidad} ofertas descartadas o rechazadas`;
+}
+
+function descripcionFiltrosActivos(opciones: {
+  estado?: FiltroEstadoOfertas;
+  modalidad?: ModalidadFiltrable;
+  q: string;
+}): string {
+  const partes: string[] = [];
+  if (opciones.estado) {
+    partes.push(`(estado: ${etiquetaFiltroEstado(opciones.estado)})`);
+  }
+  if (opciones.modalidad) {
+    const etiqueta = etiquetaModalidad(opciones.modalidad);
+    if (etiqueta) {
+      partes.push(`(modalidad: ${etiqueta})`);
+    }
+  }
+  if (opciones.q !== "") {
+    partes.push(`con la busqueda "${opciones.q}"`);
+  }
+  return partes.length > 0 ? ` ${partes.join(" ")}` : "";
 }
 
 export function ListaOfertas({
@@ -42,7 +66,7 @@ export function ListaOfertas({
   estado,
   q,
   modalidad,
-  descartadasOcultas = 0,
+  ofertasOcultas = 0,
 }: PropsListaOfertas) {
   const hayFiltros = Boolean(estado) || q !== "" || Boolean(modalidad);
   const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
@@ -85,13 +109,15 @@ export function ListaOfertas({
             Estado
           </label>
           <select id="estado" name="estado" defaultValue={estado ?? ""} className={styles.selector}>
-            <option value="">Todas excepto descartadas</option>
+            <option value="">{ETIQUETA_FILTRO_POR_DEFECTO}</option>
             {ESTADOS_OFERTA.map((valor) => (
               <option key={valor} value={valor}>
                 {etiquetaEstado(valor)}
               </option>
             ))}
-            <option value={ESTADO_FILTRO_TODAS}>Todas incluidas descartadas</option>
+            <option value={ESTADO_FILTRO_TODAS}>
+              {etiquetaFiltroEstado(ESTADO_FILTRO_TODAS)}
+            </option>
           </select>
         </div>
 
@@ -128,41 +154,41 @@ export function ListaOfertas({
 
       {filas.length === 0 ? (
         <div className={styles.vacio} role="status">
-          {!hayFiltros && descartadasOcultas > 0 ? (
+          {!hayFiltros && ofertasOcultas > 0 ? (
             <>
-              <h2 className={styles.vacioTitulo}>Solo hay ofertas descartadas</h2>
+              <h2 className={styles.vacioTitulo}>Solo hay ofertas descartadas o rechazadas</h2>
               <p className={styles.vacioTexto}>
-                Hay {textoDescartadas(descartadasOcultas)} que se{" "}
-                {descartadasOcultas === 1 ? "oculta" : "ocultan"} por defecto. Puedes abrir ese
-                filtro para {descartadasOcultas === 1 ? "revisarla" : "revisarlas"} o cambiar su
+                Hay {textoOcultas(ofertasOcultas)} que se{" "}
+                {ofertasOcultas === 1 ? "oculta" : "ocultan"} por defecto. Puedes abrir ese
+                filtro para {ofertasOcultas === 1 ? "revisarla" : "revisarlas"} o cambiar su
                 estado.
               </p>
               <div className={styles.vacioAccion}>
                 <a
-                  href={construirUrlOfertas({ estado: "descartada" })}
+                  href={construirUrlOfertas({ estado: ESTADO_FILTRO_TODAS })}
                   className={styles.botonPrimario}
                 >
-                  Ver descartadas
+                  Ver descartadas y rechazadas
                 </a>
               </div>
             </>
-          ) : hayFiltros && !estado && descartadasOcultas > 0 ? (
+          ) : hayFiltros && !estado && ofertasOcultas > 0 ? (
             <>
               <h2 className={styles.vacioTitulo}>No hay ofertas que coincidan</h2>
               <p className={styles.vacioTexto}>
-                No se han encontrado ofertas activas con la busqueda &ldquo;{q}&rdquo;, pero hay{" "}
-                {textoDescartadas(descartadasOcultas)} que{" "}
-                {descartadasOcultas === 1
+                No se han encontrado ofertas activas{descripcionFiltrosActivos({ modalidad, q })},
+                pero hay {textoOcultas(ofertasOcultas)} que{" "}
+                {ofertasOcultas === 1
                   ? "coincide y se oculta"
                   : "coinciden y se ocultan"}{" "}
                 por defecto.
               </p>
               <div className={styles.vacioAccion}>
                 <a
-                  href={construirUrlOfertas({ estado: "descartada", q, modalidad })}
+                  href={construirUrlOfertas({ estado: ESTADO_FILTRO_TODAS, q, modalidad })}
                   className={styles.botonPrimario}
                 >
-                  Ver descartadas
+                  Ver descartadas y rechazadas
                 </a>
                 <a href="/ofertas" className={styles.botonSecundario}>
                   Quitar filtros
@@ -174,10 +200,8 @@ export function ListaOfertas({
               <h2 className={styles.vacioTitulo}>No hay ofertas que coincidan</h2>
               <p className={styles.vacioTexto}>
                 No se han encontrado ofertas para los criterios seleccionados
-                {estado ? ` (estado: ${etiquetaFiltroEstado(estado)})` : ""}
-                {modalidad ? ` (modalidad: ${etiquetaModalidad(modalidad)})` : ""}
-                {q ? ` con la busqueda "${q}"` : ""}. Prueba a ajustar los filtros o vuelve al
-                listado principal.
+                {descripcionFiltrosActivos({ estado, modalidad, q })}. Prueba a ajustar los filtros
+                o vuelve al listado principal.
               </p>
               <div className={styles.vacioAccion}>
                 <a href="/ofertas" className={styles.botonPrimario}>

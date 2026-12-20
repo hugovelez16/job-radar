@@ -3,7 +3,7 @@ import { NOMBRE_COOKIE } from "./lib/auth/acceso";
 import { verificarSesion } from "./lib/auth/sesion";
 import { urlDeRedireccion } from "./lib/redireccion";
 
-const RUTAS_PUBLICAS = new Set(["/login", "/api/login"]);
+const RUTAS_PUBLICAS = new Set(["/login", "/api/login", "/icon.svg"]);
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
@@ -25,5 +25,5 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon\\.ico$|icon\\.svg$).*)"],
 };

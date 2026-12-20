@@ -2,7 +2,39 @@ import { estadoOfertaEnum, type EstadoDetalleOferta } from "@job-radar/db";
 
 export const MAX_NOTA = 2000;
 
-const ESTADOS: readonly string[] = estadoOfertaEnum.enumValues;
+export type EstadoManualOferta = Exclude<EstadoDetalleOferta, "rechazada_por_agente">;
+
+export const ESTADOS_MANUALES: readonly EstadoManualOferta[] =
+  estadoOfertaEnum.enumValues.filter(
+    (estado): estado is EstadoManualOferta => estado !== "rechazada_por_agente",
+  );
+
+export function esEstadoManual(estado: string): estado is EstadoManualOferta {
+  return ESTADOS_MANUALES.includes(estado as EstadoManualOferta);
+}
+
+export type CodigoErrorFormulario =
+  | "formulario_invalido"
+  | "estado_invalido"
+  | "fecha_cv_invalida"
+  | "nota_demasiado_larga";
+
+export const MENSAJES_ERROR_FORMULARIO: Record<CodigoErrorFormulario, string> = {
+  formulario_invalido: "El formulario no es valido",
+  estado_invalido: "El estado no es valido",
+  fecha_cv_invalida: "La fecha de envio del CV no es valida",
+  nota_demasiado_larga: `La nota no puede superar ${MAX_NOTA} caracteres`,
+};
+
+export function mensajeErrorFormulario(
+  valor: string | string[] | undefined,
+): string | undefined {
+  if (typeof valor !== "string" || !Object.hasOwn(MENSAJES_ERROR_FORMULARIO, valor)) {
+    return undefined;
+  }
+  return MENSAJES_ERROR_FORMULARIO[valor as CodigoErrorFormulario];
+}
+
 const PREFIJO_CV = "CV enviado: ";
 const PATRON_FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const PATRON_LINEA_CV = /^CV enviado: (\d{4}-\d{2}-\d{2})$/;
@@ -13,8 +45,8 @@ export interface CamposFormulario {
 }
 
 export type ResultadoFormulario =
-  | { ok: true; estado: EstadoDetalleOferta; notas: string | null }
-  | { ok: false; error: string };
+  | { ok: true; estado: EstadoManualOferta; notas: string | null }
+  | { ok: false; codigo: CodigoErrorFormulario; error: string };
 
 function texto(valor: unknown): string {
   return typeof valor === "string" ? valor.trim() : "";
@@ -64,22 +96,34 @@ export function separarNotas(notas: string | null): { nota: string; cvEnviado: s
 /** Valida los campos del formulario de detalle (estado, nota, cvEnviado). */
 export function parsearFormulario(campos: CamposFormulario): ResultadoFormulario {
   const estado = campos.get("estado");
-  if (typeof estado !== "string" || !ESTADOS.includes(estado)) {
-    return { ok: false, error: "El estado no es valido" };
+  if (typeof estado !== "string" || !esEstadoManual(estado)) {
+    return {
+      ok: false,
+      codigo: "estado_invalido",
+      error: MENSAJES_ERROR_FORMULARIO.estado_invalido,
+    };
   }
 
   const nota = texto(campos.get("nota"));
   const cvEnviado = texto(campos.get("cvEnviado"));
   if (cvEnviado !== "" && !fechaValida(cvEnviado)) {
-    return { ok: false, error: "La fecha de envio del CV no es valida" };
+    return {
+      ok: false,
+      codigo: "fecha_cv_invalida",
+      error: MENSAJES_ERROR_FORMULARIO.fecha_cv_invalida,
+    };
   }
   if (nota.length > MAX_NOTA) {
-    return { ok: false, error: `La nota no puede superar ${MAX_NOTA} caracteres` };
+    return {
+      ok: false,
+      codigo: "nota_demasiado_larga",
+      error: MENSAJES_ERROR_FORMULARIO.nota_demasiado_larga,
+    };
   }
 
   return {
     ok: true,
-    estado: estado as EstadoDetalleOferta,
+    estado,
     notas: componerNotas(nota, cvEnviado),
   };
 }

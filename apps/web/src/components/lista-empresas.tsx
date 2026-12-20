@@ -1,5 +1,6 @@
 import type { EstadoEmpresa, FilaListaEmpresas } from "@job-radar/db";
 import {
+  avisoConectorAts,
   construirUrlEmpresas,
   ESTADOS_EMPRESA,
   etiquetaAts,
@@ -124,6 +125,9 @@ export function ListaEmpresas({
                 {filas.map((fila) => {
                   const aprobadaSinConector =
                     fila.estado === "aprobada" && !tieneConectorAts(fila.ats, fila.atsSlug);
+                  const aviso = aprobadaSinConector
+                    ? avisoConectorAts(fila.ats, fila.atsSlug)
+                    : null;
 
                   return (
                     <tr key={fila.id}>
@@ -135,18 +139,14 @@ export function ListaEmpresas({
                           >
                             {fila.nombre}
                           </EnlaceFila>
-                          {aprobadaSinConector ? (
+                          {aviso ? (
                             <div
                               className={styles.avisoConector}
                               data-aviso-conector="true"
                               role="note"
                             >
-                              <span className={styles.avisoConectorTitulo}>Sin conector</span>
-                              <span>
-                                {fila.ats
-                                  ? `No se recogen ofertas: ${etiquetaAts(fila.ats)} no tiene conector todavia.`
-                                  : "No se recogen ofertas: falta configurar el ATS y el slug."}
-                              </span>
+                              <span className={styles.avisoConectorTitulo}>{aviso.titulo}</span>
+                              <span>{aviso.mensaje}</span>
                             </div>
                           ) : null}
                         </div>
