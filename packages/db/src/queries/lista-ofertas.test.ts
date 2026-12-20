@@ -15,6 +15,7 @@ import {
 } from "../schema";
 import {
   contarOfertas,
+  contarOfertasOcultas,
   LIMITE_OFERTAS_POR_DEFECTO,
   listarOfertas,
 } from "./lista-ofertas";
@@ -339,6 +340,36 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertas", () => {
       ].sort((a, b) => Number(a[0]) - Number(b[0])),
     );
     expect(await contarOfertas(db, { incluirDescartadas: true })).toBe(2);
+  });
+
+  it("contarOfertasOcultas cuenta descartadas y rechazadas por el agente respetando busqueda y modalidad", async () => {
+    await insertarOferta(db, { empresaId, idExterno: "nueva", titulo: "DevOps Nueva" });
+    const descartada = await insertarOferta(db, {
+      empresaId,
+      idExterno: "desc",
+      titulo: "DevOps Descartada",
+      ubicacion: "Remoto",
+    });
+    const rechazada = await insertarOferta(db, {
+      empresaId,
+      idExterno: "rech",
+      titulo: "SRE Rechazada",
+      ubicacion: "Madrid (hibrido)",
+    });
+    const desaparecida = await insertarOferta(db, {
+      empresaId,
+      idExterno: "desap",
+      titulo: "DevOps Desaparecida",
+      desaparecida: true,
+    });
+    await fijarEstado(descartada, "descartada");
+    await fijarEstado(rechazada, "rechazada_por_agente");
+    await fijarEstado(desaparecida, "rechazada_por_agente");
+
+    expect(await contarOfertasOcultas(db)).toBe(2);
+    expect(await contarOfertasOcultas(db, { busqueda: "sre" })).toBe(1);
+    expect(await contarOfertasOcultas(db, { modalidad: "remoto" })).toBe(1);
+    expect(await contarOfertasOcultas(db, { busqueda: "devops", modalidad: "hibrido" })).toBe(0);
   });
 
   it("filtra por estado", async () => {

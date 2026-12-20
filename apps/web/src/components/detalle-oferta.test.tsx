@@ -165,25 +165,32 @@ describe("DetalleOferta", () => {
     expect(formulario).toContain('action="/api/ofertas/42"');
   });
 
-  it("pinta un select 'estado' con las 6 opciones y marca la actual como seleccionada", () => {
+  it("pinta un select 'estado' con los 5 estados manuales (sin rechazada_por_agente) y marca el actual", () => {
     const html = render({ oferta: ofertaDePrueba({ estado: "aplicada" }) });
 
     expect(html).toMatch(/<select\b[^>]*name="estado"/);
     const opciones = etiquetasOption(html);
-    expect(opciones).toHaveLength(6);
-    for (const valor of [
-      "nueva",
-      "interesa",
-      "aplicada",
-      "entrevista",
-      "descartada",
-      "rechazada_por_agente",
-    ]) {
+    expect(opciones).toHaveLength(5);
+    for (const valor of ["nueva", "interesa", "aplicada", "entrevista", "descartada"]) {
       expect(opciones.some((opcion) => opcion.includes(`value="${valor}"`))).toBe(true);
     }
+    expect(opciones.some((opcion) => opcion.includes('value="rechazada_por_agente"'))).toBe(false);
     const seleccionada = opciones.filter((opcion) => /\bselected\b/.test(opcion));
     expect(seleccionada).toHaveLength(1);
     expect(seleccionada[0]).toContain('value="aplicada"');
+  });
+
+  it("si la oferta esta rechazada_por_agente mantiene la insignia y el boton Pasar a nueva sin ofrecerla en el select", () => {
+    const html = render({ oferta: ofertaDePrueba({ estado: "rechazada_por_agente" }) });
+
+    expect(html).toContain('data-estado="rechazada_por_agente"');
+    expect(html).toContain("Rechazada por el agente");
+    expect(html).toContain("Pasar a nueva");
+    const opciones = etiquetasOption(html);
+    expect(opciones.some((opcion) => opcion.includes('value="rechazada_por_agente"'))).toBe(false);
+    const seleccionada = opciones.filter((opcion) => /\bselected\b/.test(opcion));
+    expect(seleccionada).toHaveLength(1);
+    expect(seleccionada[0]).toContain('value="nueva"');
   });
 
   it("pinta un textarea 'nota' sin la linea de CV y un input de fecha 'cvEnviado' con sus valores", () => {
@@ -200,13 +207,14 @@ describe("DetalleOferta", () => {
     expect(entradaFecha).toContain('value="2026-03-05"');
   });
 
-  it("muestra el mensaje de error cuando se recibe", () => {
+  it("muestra el mensaje de error en un p[role=alert] y lo escapa como texto de React", () => {
     const html = render({
       oferta: ofertaDePrueba(),
-      error: "El estado no es valido",
+      error: "El estado no es valido <script>alert(1)</script>",
     });
 
-    expect(html).toContain("El estado no es valido");
+    expect(html).toMatch(/<p\b[^>]*role="alert"[^>]*>El estado no es valido &lt;script&gt;alert\(1\)&lt;\/script&gt;<\/p>/);
+    expect(html).not.toContain("<script>");
   });
 
   it("pinta botones rapidos para interesa, aplicada y descartada usando POST /api/ofertas/<id> y preservando notas", () => {

@@ -62,9 +62,17 @@ describe("proxy sin sesion", () => {
     expect(await respuesta.text()).toBe("");
   });
 
-  it("deja pasar /login y /api/login", async () => {
+  it("deja pasar /login, /api/login y /icon.svg sin sesion", async () => {
     expect(dejaPasar(await proxy(peticion("/login")))).toBe(true);
     expect(dejaPasar(await proxy(peticion("/api/login")))).toBe(true);
+    expect(dejaPasar(await proxy(peticion("/icon.svg")))).toBe(true);
+  });
+
+  it("sigue exigiendo sesion en el resto de rutas y subrutas de icon.svg", async () => {
+    for (const ruta of ["/", "/ofertas", "/ofertas/5", "/empresas", "/ejecuciones", "/asistente", "/icon.svg/otra"]) {
+      expect(redirigeA(await proxy(peticion(ruta)), "/login"), ruta).toBe(true);
+    }
+    expect((await proxy(peticion("/api/ofertas"))).status).toBe(401);
   });
 
   it("ignora una cookie con otro nombre", async () => {
@@ -130,8 +138,19 @@ describe("proxy de empresas y ejecuciones", () => {
 });
 
 describe("config del proxy", () => {
-  it("exporta config con matcher", () => {
+  it("exporta config con matcher que excluye /icon.svg y mantiene protegidas el resto de rutas", () => {
     expect(config).toHaveProperty("matcher");
+    const patronRaw = config.matcher[0] ?? "";
+    expect(patronRaw.length).toBeGreaterThan(1);
+    const cuerpo = patronRaw.slice(1);
+    const regex = new RegExp(`^${cuerpo}$`);
+
+    expect(regex.test("icon.svg")).toBe(false);
+    expect(regex.test("favicon.ico")).toBe(false);
+    expect(regex.test("ofertas")).toBe(true);
+    expect(regex.test("empresas")).toBe(true);
+    expect(regex.test("ejecuciones")).toBe(true);
+    expect(regex.test("api/ofertas")).toBe(true);
   });
 });
 

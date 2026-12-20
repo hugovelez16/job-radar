@@ -6,6 +6,7 @@ import { DetalleOferta } from "../../../components/detalle-oferta";
 import styles from "../../../components/detalle-oferta.module.css";
 import { NOMBRE_COOKIE, obtenerAcceso } from "../../../lib/auth/acceso";
 import { obtenerDb } from "../../../lib/db";
+import { mensajeErrorFormulario } from "../../../lib/ofertas/formulario";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +20,10 @@ const ID_MAXIMO = 2_147_483_647;
 
 interface Props {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ error?: string | string[] }>;
 }
 
-export default async function DetalleOfertaPage({ params }: Props) {
+export default async function DetalleOfertaPage({ params, searchParams }: Props) {
   // Defensa en profundidad: el proxy ya filtra, pero la pagina comprueba la sesion antes de la BD.
   const cookie = (await cookies()).get(NOMBRE_COOKIE)?.value;
   if (!obtenerAcceso().estaAutenticado(cookie)) {
@@ -38,6 +40,9 @@ export default async function DetalleOfertaPage({ params }: Props) {
   if (!oferta) {
     notFound();
   }
+
+  const codigoError = searchParams ? (await searchParams).error : undefined;
+  const error = mensajeErrorFormulario(codigoError);
 
   return (
     <>
@@ -60,7 +65,7 @@ export default async function DetalleOfertaPage({ params }: Props) {
           <span>Volver a ofertas</span>
         </a>
       </p>
-      <DetalleOferta oferta={oferta} />
+      <DetalleOferta oferta={oferta} error={error} />
     </>
   );
 }

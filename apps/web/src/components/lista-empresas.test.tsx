@@ -153,6 +153,42 @@ describe("ListaEmpresas", () => {
     expect(htmlOperativa).not.toContain('data-aviso-conector="true"');
   });
 
+  it("cuando el ATS tiene conector pero falta ats_slug avisa de falta de slug y no de falta de conector", () => {
+    const filas: FilaListaEmpresas[] = [
+      empresaDePrueba({
+        id: 12,
+        nombre: "Empresa Sin Slug",
+        ats: "greenhouse",
+        atsSlug: null,
+        estado: "aprobada",
+      }),
+      empresaDePrueba({
+        id: 13,
+        nombre: "Empresa Slug Blanco",
+        ats: "greenhouse",
+        atsSlug: "   ",
+        estado: "aprobada",
+      }),
+    ];
+
+    for (const fila of filas) {
+      const html = renderToStaticMarkup(
+        <ListaEmpresas
+          filas={[fila]}
+          total={1}
+          pagina={1}
+          porPagina={50}
+          accionDecidir={accionPrueba}
+        />,
+      );
+
+      expect(html).toContain("Falta slug");
+      expect(html).toContain("No se recogen ofertas: falta configurar el slug de Greenhouse.");
+      expect(html).not.toContain("no tiene conector todavia");
+      expect(html).not.toContain("Sin conector");
+    }
+  });
+
   it("pinta el formulario GET de filtro por estado y paginacion preservando el estado", () => {
     const html = renderToStaticMarkup(
       <ListaEmpresas

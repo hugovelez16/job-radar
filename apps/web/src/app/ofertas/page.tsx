@@ -1,5 +1,6 @@
 import {
   contarOfertas,
+  contarOfertasOcultas,
   LIMITE_OFERTAS_POR_DEFECTO,
   listarOfertas,
 } from "@job-radar/db";
@@ -41,10 +42,9 @@ export default async function OfertasPage({ searchParams }: Props) {
   const filtroConsulta = construirFiltroConsultaOfertas(filtros);
 
   const total = await contarOfertas(db, filtroConsulta);
-  const descartadasOcultas =
+  const ofertasOcultas =
     total === 0 && !filtros.estado
-      ? await contarOfertas(db, {
-          estado: "descartada",
+      ? await contarOfertasOcultas(db, {
           busqueda: filtros.q || undefined,
           modalidad: filtros.modalidad,
         })
@@ -69,7 +69,7 @@ export default async function OfertasPage({ searchParams }: Props) {
       estado={filtros.estado}
       q={filtros.q}
       modalidad={filtros.modalidad}
-      descartadasOcultas={descartadasOcultas}
+      ofertasOcultas={ofertasOcultas}
     />
   );
 }

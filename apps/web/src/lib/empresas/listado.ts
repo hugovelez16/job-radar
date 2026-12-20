@@ -101,11 +101,38 @@ export function construirUrlEmpresas(opciones: {
   return query === "" ? "/empresas" : `/empresas?${query}`;
 }
 
+export interface AvisoConectorAts {
+  titulo: string;
+  mensaje: string;
+}
+
 export function tieneConectorAts(ats: string | null, atsSlug: string | null): boolean {
   if (!ats || !atsSlug || atsSlug.trim() === "") {
     return false;
   }
   return ATS_CON_CONECTOR.has(ats);
+}
+
+export function avisoConectorAts(
+  ats: string | null,
+  atsSlug: string | null,
+): AvisoConectorAts {
+  if (!ats) {
+    return {
+      titulo: "Sin conector",
+      mensaje: "No se recogen ofertas: falta configurar el ATS y el slug.",
+    };
+  }
+  if (ATS_CON_CONECTOR.has(ats) && (!atsSlug || atsSlug.trim() === "")) {
+    return {
+      titulo: "Falta slug",
+      mensaje: `No se recogen ofertas: falta configurar el slug de ${etiquetaAts(ats)}.`,
+    };
+  }
+  return {
+    titulo: "Sin conector",
+    mensaje: `No se recogen ofertas: ${etiquetaAts(ats)} no tiene conector todavia.`,
+  };
 }
 
 export function etiquetaEstadoEmpresa(estado: EstadoEmpresa): string {

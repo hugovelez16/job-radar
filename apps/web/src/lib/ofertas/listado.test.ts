@@ -269,7 +269,7 @@ describe("etiquetaEstado y etiquetaFiltroEstado", () => {
     expect(etiquetaEstado("entrevista")).toBe("Entrevista");
     expect(etiquetaEstado("descartada")).toBe("Descartada");
     expect(etiquetaFiltroEstado("descartada")).toBe("Descartada");
-    expect(etiquetaFiltroEstado("todas")).toBe("Todas incluidas descartadas");
+    expect(etiquetaFiltroEstado("todas")).toBe("Todas incluidas descartadas y rechazadas");
     expect(etiquetaEstado("rechazada_por_agente")).toBe("Rechazada por el agente");
     expect(etiquetaFiltroEstado("rechazada_por_agente")).toBe("Rechazada por el agente");
   });

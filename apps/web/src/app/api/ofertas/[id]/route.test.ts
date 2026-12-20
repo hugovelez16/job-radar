@@ -131,24 +131,92 @@ describe("POST /api/ofertas/[id] con sesion valida", () => {
     },
   );
 
-  it("con un estado desconocido responde 400 y no guarda nada", async () => {
+  it("con un estado desconocido redirige con 303 a /ofertas/<id>?error=estado_invalido sin guardar", async () => {
     const respuesta = await POST(
       peticion("42", { estado: "rechazada" }, cookieValida()),
       contexto("42"),
     );
 
-    expect(respuesta.status).toBe(400);
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe("http://localhost/ofertas/42?error=estado_invalido");
     expect(guardarEstadoYNotas).not.toHaveBeenCalled();
   });
 
-  it("con una fecha de CV inexistente responde 400 y no guarda nada", async () => {
+  it("con 'rechazada_por_agente' redirige con 303 a /ofertas/<id>?error=estado_invalido sin guardar", async () => {
+    const respuesta = await POST(
+      peticion("42", { estado: "rechazada_por_agente" }, cookieValida()),
+      contexto("42"),
+    );
+
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe("http://localhost/ofertas/42?error=estado_invalido");
+    expect(guardarEstadoYNotas).not.toHaveBeenCalled();
+  });
+
+  it("con una fecha de CV inexistente redirige con 303 a /ofertas/<id>?error=fecha_cv_invalida sin guardar", async () => {
     const respuesta = await POST(
       peticion("42", { estado: "aplicada", cvEnviado: "2026-02-30" }, cookieValida()),
       contexto("42"),
     );
 
-    expect(respuesta.status).toBe(400);
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe(
+      "http://localhost/ofertas/42?error=fecha_cv_invalida",
+    );
     expect(guardarEstadoYNotas).not.toHaveBeenCalled();
+  });
+
+  it("con una nota superior a 2000 caracteres redirige con 303 a /ofertas/<id>?error=nota_demasiado_larga", async () => {
+    const respuesta = await POST(
+      peticion("42", { estado: "interesa", nota: "a".repeat(2001) }, cookieValida()),
+      contexto("42"),
+    );
+
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe(
+      "http://localhost/ofertas/42?error=nota_demasiado_larga",
+    );
+    expect(guardarEstadoYNotas).not.toHaveBeenCalled();
+  });
+
+  it("con cuerpo de formulario invalido redirige con 303 a /ofertas/<id>?error=formulario_invalido", async () => {
+    const solicitud = new NextRequest("http://localhost/api/ofertas/42", {
+      method: "POST",
+      headers: {
+        cookie: cookieValida(),
+        "content-type": "text/plain",
+      },
+      body: "no-es-form-data",
+    });
+
+    const respuesta = await POST(solicitud, contexto("42"));
+
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe(
+      "http://localhost/ofertas/42?error=formulario_invalido",
+    );
+    expect(guardarEstadoYNotas).not.toHaveBeenCalled();
+  });
+
+  it("detras del proxy redirige los errores de validacion al origen publico", async () => {
+    const respuesta = await POST(
+      peticion(
+        "42",
+        { estado: "aplicada", cvEnviado: "2026-02-30" },
+        cookieValida(),
+        {
+          "x-forwarded-host": "job-radar.home.internal",
+          "x-forwarded-proto": "https",
+        },
+        "http://localhost:3000/api/ofertas/42",
+      ),
+      contexto("42"),
+    );
+
+    expect(respuesta.status).toBe(303);
+    expect(respuesta.headers.get("location")).toBe(
+      "https://job-radar.home.internal/ofertas/42?error=fecha_cv_invalida",
+    );
   });
 
   it("si la oferta no existe responde 404", async () => {
