@@ -4,12 +4,12 @@ Comando puntual que aplica las reglas del perfil (`config/perfil.yaml`) a las of
 
 ## Que hace
 
-1. **Fase de reglas (siempre).** Lee las ofertas en estado `nueva` (incluidas las desaparecidas) y les aplica las reglas de descarte, ubicacion y sueldo. Por cada oferta que se descarta inserta una puntuacion 0 (sin modelo ni desglose) con el motivo `Rechazada por reglas de limpieza: <motivos>` solo si la oferta no tiene ninguna puntuacion, y pasa su estado a `rechazada_por_agente`. Solo cambia ofertas en `nueva`: un estado asignado por el propietario no se toca. Las senales debiles no cuentan como motivo.
+1. **Fase de reglas (siempre).** Lee las ofertas en estado `nueva` (incluidas las desaparecidas) y les aplica las reglas de descarte, ubicacion y sueldo y, si ya tienen extraccion, el filtro de experiencia y nivel de `experiencia_pedida` en `config/perfil.yaml` (`descartar_desde_anos` sobre `experiencia_anos_min` y `niveles_descartados` sobre `nivel_puesto`; una oferta sin dato no se rechaza). Por cada oferta que se descarta inserta una puntuacion 0 (sin modelo ni desglose) con el motivo `Rechazada por reglas de limpieza: <motivos>` solo si la oferta no tiene ninguna puntuacion, y pasa su estado a `rechazada_por_agente`. Solo cambia ofertas en `nueva`: un estado asignado por el propietario no se toca. Las senales debiles no cuentan como motivo.
 2. **Fase de Claude (solo con `--claude`).** Valora con `claude -p` las ofertas `nueva`, no desaparecidas y con extraccion `pendiente`, de la mas reciente a la mas antigua. Reutiliza el mismo flujo de la pasada (filtro previo, extraccion, puntuacion y veredicto), pero sin recorrer empresas ni conectores. No crea filas en `ejecuciones`, asi que no gasta el cupo de dos pasadas al dia. La fase de reglas siempre va antes.
 
 ## Simulacion por defecto
 
-Sin `--aplicar` no se escribe nada y no se llama a Claude. El informe indica cuantas ofertas se revisaron, cuantas se rechazarian por motivo (ubicacion, sueldo, titulo, otro) y, con `--claude`, cuantas se valorarian.
+Sin `--aplicar` no se escribe nada y no se llama a Claude. El informe indica cuantas ofertas se revisaron, cuantas se rechazarian por motivo (ubicacion, sueldo, titulo, experiencia, otro) y, con `--claude`, cuantas se valorarian.
 
 ## Opciones
 
