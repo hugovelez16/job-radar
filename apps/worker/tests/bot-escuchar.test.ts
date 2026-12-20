@@ -86,6 +86,25 @@ async function ejecutarConGuion(guion: Paso[], overrides: Partial<OpcionesEscuch
   };
 }
 
+// Igual que ejecutarConGuion, pero con un reloj simulado: cada pausa de espera
+// avanza el reloj pasoMs. Asi el tiempo transcurrido depende solo de las esperas.
+async function ejecutarConRelojSimulado(
+  guion: Paso[],
+  pasoMs: number,
+  overrides: Partial<OpcionesEscucha> = {},
+) {
+  const reloj = { ms: 0 };
+  const esperar = vi.fn<NonNullable<OpcionesEscucha["esperar"]>>(async () => {
+    reloj.ms += pasoMs;
+  });
+  const resultado = await ejecutarConGuion(guion, {
+    ahora: () => reloj.ms,
+    esperar,
+    ...overrides,
+  });
+  return { ...resultado, esperar };
+}
+
 describe("iniciarEscucha", () => {
   it("la primera consulta usa offset 0 y el timeout de 30 segundos por defecto", async () => {
     const { obtener } = await ejecutarConGuion([[]]);
@@ -179,13 +198,28 @@ describe("iniciarEscucha", () => {
     expect(ordenEspera).toBeLessThan(obtener.mock.invocationCallOrder[2]);
   });
 
-  it("onRecuperada se llama una vez cuando un sondeo funciona tras fallar, y no sin fallo previo", async () => {
+  it("onRecuperada se llama una vez tras una racha que genero aviso persistente, y no sin fallo previo", async () => {
     const onRecuperada = vi.fn();
-    await ejecutarConGuion([[], new Error("[ERROR] Telegram getUpdates fallo: HTTP 500"), [], []], {
-      onRecuperada,
-    });
+    const onFalloPersistente = vi.fn();
+    await ejecutarConRelojSimulado(
+      [
+        [],
+        new Error("[ERROR] Telegram getUpdates fallo: HTTP 500"),
+        new Error("[ERROR] Telegram getUpdates fallo: HTTP 500"),
+        new Error("[ERROR] Telegram getUpdates fallo: HTTP 500"),
+        [],
+        [],
+      ],
+      60000,
+      { onRecuperada, onFalloPersistente },
+    );
 
+    expect(onFalloPersistente).toHaveBeenCalledTimes(1);
     expect(onRecuperada).toHaveBeenCalledTimes(1);
+
+    const sinFallos = vi.fn();
+    await ejecutarConGuion([[], []], { onRecuperada: sinFallos });
+    expect(sinFallos).not.toHaveBeenCalled();
   });
 
   it("no vuelve a consultar hasta que termina la espera tras un fallo", async () => {
@@ -262,5 +296,106 @@ describe("iniciarEscucha", () => {
     await fin;
 
     expect(cliente.obtenerActualizaciones).toHaveBeenCalledTimes(1);
+  });
+
+  it("un fallo aislado seguido de un sondeo correcto no llama a onFalloPersistente ni a onRecuperada", async () => {
+    const onFalloPersistente = vi.fn();
+    const onRecuperada = vi.fn();
+    const error = new Error("[ERROR] Telegram getUpdates fallo: HTTP 500");
+    const { onError } = await ejecutarConRelojSimulado([error, []], 60000, {
+      onFalloPersistente,
+      onRecuperada,
+    });
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onFalloPersistente).not.toHaveBeenCalled();
+    expect(onRecuperada).not.toHaveBeenCalled();
+  });
+
+  it("tres fallos seguidos en menos de 120000 ms y luego un exito no generan aviso persistente ni recuperada", async () => {
+    const onFalloPersistente = vi.fn();
+    const onRecuperada = vi.fn();
+    const { onError } = await ejecutarConRelojSimulado(
+      [
+        new Error("[ERROR] Telegram getUpdates fallo: HTTP 500"),
+        new Error("[ERROR] Telegram getUpdates fallo: HTTP 502"),
+        new Error("[ERROR] Telegram getUpdates fallo: HTTP 503"),
+        [],
+      ],
+      10000,
+      { onFalloPersistente, onRecuperada },
+    );
+
+    expect(onError).toHaveBeenCalledTimes(3);
+    expect(onFalloPersistente).not.toHaveBeenCalled();
+    expect(onRecuperada).not.toHaveBeenCalled();
+  });
+
+  it("una racha larga llama a onFalloPersistente una sola vez aunque siga fallando, y onRecuperada una vez al volver el exito", async () => {
+    const onFalloPersistente = vi.fn();
+    const onRecuperada = vi.fn();
+    const tercerError = new Error("[ERROR] Telegram getUpdates fallo: HTTP 503");
+    const { onError } = await ejecutarConRelojSimulado(
+      [
+        new Error("[ERROR] Telegram getUpdates fallo: HTTP 500"),
+        new Error("[ERROR] Telegram getUpdates fallo: HTTP 500"),
+        tercerError,
+        new Error("[ERROR] Telegram getUpdates fallo: HTTP 503"),
+        new Error("[ERROR] Telegram getUpdates fallo: HTTP 503"),
+        [],
+      ],
+      60000,
+      { onFalloPersistente, onRecuperada },
+    );
+
+    expect(onError).toHaveBeenCalledTimes(5);
+    expect(onFalloPersistente).toHaveBeenCalledTimes(1);
+    expect(onFalloPersistente).toHaveBeenCalledWith(tercerError);
+    expect(onRecuperada).toHaveBeenCalledTimes(1);
+  });
+
+  it("tras recuperarse, una nueva racha larga vuelve a llamar a onFalloPersistente", async () => {
+    const onFalloPersistente = vi.fn();
+    const onRecuperada = vi.fn();
+    const fallo = (): Error => new Error("[ERROR] Telegram getUpdates fallo: HTTP 500");
+    await ejecutarConRelojSimulado(
+      [fallo(), fallo(), fallo(), [], fallo(), fallo(), fallo(), []],
+      60000,
+      { onFalloPersistente, onRecuperada },
+    );
+
+    expect(onFalloPersistente).toHaveBeenCalledTimes(2);
+    expect(onRecuperada).toHaveBeenCalledTimes(2);
+  });
+
+  it("un error HTTP 409 en la espera usa una pausa de 15000 ms y otro error usa 5000 ms", async () => {
+    const con409 = await ejecutarConGuion([
+      new Error("[ERROR] Telegram getUpdates fallo: HTTP 409"),
+      [],
+    ]);
+
+    expect(con409.esperar).toHaveBeenCalledWith(15000);
+    expect(con409.esperar).not.toHaveBeenCalledWith(5000);
+
+    const otroError = await ejecutarConGuion([
+      new Error("[ERROR] Telegram getUpdates fallo: HTTP 500"),
+      [],
+    ]);
+
+    expect(otroError.esperar).toHaveBeenCalledWith(5000);
+    expect(otroError.esperar).not.toHaveBeenCalledWith(15000);
+  });
+
+  it("un 409 aislado seguido de exito no genera aviso persistente", async () => {
+    const onFalloPersistente = vi.fn();
+    const onRecuperada = vi.fn();
+    await ejecutarConRelojSimulado(
+      [new Error("[ERROR] Telegram getUpdates fallo: HTTP 409"), []],
+      60000,
+      { onFalloPersistente, onRecuperada },
+    );
+
+    expect(onFalloPersistente).not.toHaveBeenCalled();
+    expect(onRecuperada).not.toHaveBeenCalled();
   });
 });
