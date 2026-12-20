@@ -6,8 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AVISO_MODELO,
   ChatAsistente,
+  EJEMPLOS_PREGUNTA,
+  formatearHoraMadrid,
   MENSAJE_ERROR_ASISTENTE,
+  MENSAJE_SESION_CADUCADA,
   MENSAJES_TOPE,
+  TEXTO_ESCRIBIENDO,
   TEXTO_VACIO,
 } from "./chat-asistente";
 
@@ -82,6 +86,14 @@ function formulario(): HTMLFormElement | null {
   return contenedor.querySelector("form");
 }
 
+function listaMensajes(): HTMLUListElement | null {
+  return contenedor.querySelector<HTMLUListElement>('ul[role="log"]');
+}
+
+function zonaScroll(): HTMLElement | null {
+  return listaMensajes()?.parentElement ?? null;
+}
+
 function escribir(texto: string): void {
   const campo = textarea();
   if (!campo) throw new Error("[ERROR] no hay textarea en el componente");
@@ -100,8 +112,55 @@ function enviar(): void {
   });
 }
 
+function pulsarTecla(opciones: { key: string; shiftKey?: boolean; isComposing?: boolean }): KeyboardEvent {
+  const campo = textarea();
+  if (!campo) throw new Error("[ERROR] no hay textarea en el componente");
+  const evento = new KeyboardEvent("keydown", {
+    key: opciones.key,
+    shiftKey: opciones.shiftKey ?? false,
+    bubbles: true,
+    cancelable: true,
+  });
+  if (opciones.isComposing) {
+    Object.defineProperty(evento, "isComposing", { value: true });
+  }
+  act(() => {
+    campo.dispatchEvent(evento);
+  });
+  return evento;
+}
+
 function botonPorTexto(texto: string): HTMLButtonElement | undefined {
   return [...contenedor.querySelectorAll("button")].find((boton) => boton.textContent === texto);
+}
+
+function configurarScroll(
+  el: HTMLElement,
+  valores: { scrollHeight: number; clientHeight: number; scrollTop: number },
+): { leerScrollTop: () => number; fijarScrollHeight: (h: number) => void } {
+  let top = valores.scrollTop;
+  let height = valores.scrollHeight;
+  Object.defineProperty(el, "scrollHeight", {
+    configurable: true,
+    get: () => height,
+  });
+  Object.defineProperty(el, "clientHeight", {
+    configurable: true,
+    get: () => valores.clientHeight,
+  });
+  Object.defineProperty(el, "scrollTop", {
+    configurable: true,
+    get: () => top,
+    set: (v: number) => {
+      top = v;
+    },
+  });
+  return {
+    leerScrollTop: () => top,
+    fijarScrollHeight: (h: number) => {
+      height = h;
+    },
+  };
 }
 
 async function montarYEsperar(): Promise<void> {
@@ -142,12 +201,46 @@ describe("ChatAsistente al montar", () => {
     expect(contenedor.textContent).toContain("93");
   });
 
-  it("sin mensajes muestra el estado vacio", async () => {
-    servidorSimulado();
+  it("mantiene la lista con role log y aria-live polite desde el montaje, sin aria-live en los mensajes", async () => {
+    servidorSimulado(() => turnoOk("Respuesta"));
+
+    await montarYEsperar();
+
+    const lista = listaMensajes();
+    expect(lista).not.toBeNull();
+    expect(lista?.getAttribute("aria-live")).toBe("polite");
+
+    escribir("Hola");
+    enviar();
+    await esperar();
+
+    const elementos = lista?.querySelectorAll("li") ?? [];
+    expect(elementos.length).toBeGreaterThanOrEqual(2);
+    for (const li of elementos) {
+      expect(li.hasAttribute("aria-live")).toBe(false);
+    }
+  });
+
+  it("sin mensajes muestra el estado vacio y ejemplos de pregunta pulsables que rellenan el campo sin enviar", async () => {
+    const fetchFalso = servidorSimulado();
 
     await montarYEsperar();
 
     expect(contenedor.textContent).toContain(TEXTO_VACIO);
+    expect(EJEMPLOS_PREGUNTA.length).toBeGreaterThanOrEqual(2);
+    for (const ejemplo of EJEMPLOS_PREGUNTA) {
+      expect(botonPorTexto(ejemplo)).toBeDefined();
+    }
+
+    const primerEjemplo = EJEMPLOS_PREGUNTA[0];
+    if (!primerEjemplo) throw new Error("Falta ejemplo de pregunta");
+    act(() => {
+      botonPorTexto(primerEjemplo)?.click();
+    });
+
+    expect(textarea()?.value).toBe(primerEjemplo);
+    expect(botonEnviar()?.disabled).toBe(false);
+    expect(llamadasPost(fetchFalso)).toHaveLength(0);
   });
 
   it("muestra el aviso fijo sobre el modelo", async () => {
@@ -183,8 +276,13 @@ describe("ChatAsistente al montar", () => {
   });
 });
 
-describe("ChatAsistente al enviar", () => {
-  it("envia POST con sesionId null y el texto, y pinta el mensaje del propietario y la respuesta", async () => {
+describe("ChatAsistente burbujas, hora y texto plano", () => {
+  it("formatea la hora en zona Europe/Madrid en verano e invierno", () => {
+    expect(formatearHoraMadrid(new Date("2026-07-15T12:30:00Z"))).toBe("14:30");
+    expect(formatearHoraMadrid(new Date("2026-01-15T12:30:00Z"))).toBe("13:30");
+  });
+
+  it("pinta burbujas diferenciadas por emisor, separacion de turnos y hora bajo cada burbuja", async () => {
     const fetchFalso = servidorSimulado(() => turnoOk("Hay dos ofertas nuevas."));
     await montarYEsperar();
 
@@ -193,8 +291,21 @@ describe("ChatAsistente al enviar", () => {
     await esperar();
 
     expect(llamadasPost(fetchFalso)).toEqual([{ sesionId: null, texto: "Que ofertas hay?" }]);
-    expect(contenedor.textContent).toContain("Que ofertas hay?");
-    expect(contenedor.textContent).toContain("Hay dos ofertas nuevas.");
+
+    const propio = contenedor.querySelector('li[data-tipo="mensaje"][data-autor="propietario"]');
+    const asistente = contenedor.querySelector('li[data-tipo="mensaje"][data-autor="asistente"]');
+    expect(propio).not.toBeNull();
+    expect(asistente).not.toBeNull();
+    expect(propio?.textContent).toContain("Que ofertas hay?");
+    expect(asistente?.textContent).toContain("Hay dos ofertas nuevas.");
+    expect(propio?.getAttribute("data-mismo-emisor")).toBe("false");
+    expect(asistente?.getAttribute("data-mismo-emisor")).toBe("false");
+
+    const horaPropio = propio?.querySelector("time");
+    const horaAsistente = asistente?.querySelector("time");
+    expect(horaPropio?.textContent).toMatch(/^\d{2}:\d{2}$/);
+    expect(horaAsistente?.textContent).toMatch(/^\d{2}:\d{2}$/);
+    expect(horaPropio?.getAttribute("dateTime")).toBeTruthy();
   });
 
   it("el segundo envio reutiliza el sesionId devuelto por el worker", async () => {
@@ -241,8 +352,30 @@ describe("ChatAsistente al enviar", () => {
     expect(contenedor.textContent).toContain(RESPUESTA_MARKDOWN);
     expect(contenedor.querySelector("img, script, a, strong, em")).toBeNull();
   });
+});
 
-  it("deshabilita Enviar mientras la peticion esta en curso", async () => {
+describe("ChatAsistente teclado y estado de espera", () => {
+  it("Enter envia el mensaje, Mayus+Enter no envia e isComposing no envia", async () => {
+    const fetchFalso = servidorSimulado(() => turnoOk("Listo"));
+    await montarYEsperar();
+
+    escribir("Primera linea");
+    const evMayus = pulsarTecla({ key: "Enter", shiftKey: true });
+    expect(evMayus.defaultPrevented).toBe(false);
+    expect(llamadasPost(fetchFalso)).toHaveLength(0);
+
+    const evComposicion = pulsarTecla({ key: "Enter", isComposing: true });
+    expect(evComposicion.defaultPrevented).toBe(false);
+    expect(llamadasPost(fetchFalso)).toHaveLength(0);
+
+    const evEnter = pulsarTecla({ key: "Enter" });
+    expect(evEnter.defaultPrevented).toBe(true);
+    await esperar();
+
+    expect(llamadasPost(fetchFalso)).toEqual([{ sesionId: null, texto: "Primera linea" }]);
+  });
+
+  it("muestra la burbuja de espera mientras responde y la oculta al terminar", async () => {
     let resolverTurno!: (respuesta: Response) => void;
     servidorSimulado(
       () =>
@@ -256,12 +389,69 @@ describe("ChatAsistente al enviar", () => {
     enviar();
 
     expect(botonEnviar()?.disabled).toBe(true);
+    const escribiendo = contenedor.querySelector('li[data-tipo="escribiendo"]');
+    expect(escribiendo).not.toBeNull();
+    expect(escribiendo?.textContent).toContain(TEXTO_ESCRIBIENDO);
+    expect(escribiendo?.hasAttribute("tabindex")).toBe(false);
+    expect(escribiendo?.querySelector('[aria-hidden="true"]')).not.toBeNull();
 
     await act(async () => {
-      resolverTurno(turnoOk());
+      resolverTurno(turnoOk("Respuesta"));
     });
     await esperar();
+
+    expect(contenedor.querySelector('li[data-tipo="escribiendo"]')).toBeNull();
     expect(botonEnviar()?.disabled).toBe(true);
+  });
+});
+
+describe("ChatAsistente scroll interno", () => {
+  it("baja al ultimo mensaje si el usuario estaba abajo y ofrece boton si subio a leer", async () => {
+    let resolverTurno!: (respuesta: Response) => void;
+    servidorSimulado(
+      () =>
+        new Promise<Response>((resolver) => {
+          resolverTurno = resolver;
+        }),
+    );
+    await montarYEsperar();
+
+    const zona = zonaScroll();
+    expect(zona).not.toBeNull();
+    const ctrl = configurarScroll(zona!, {
+      scrollHeight: 1000,
+      clientHeight: 300,
+      scrollTop: 700,
+    });
+
+    escribir("Primera");
+    enviar();
+    expect(ctrl.leerScrollTop()).toBe(1000);
+    expect(botonPorTexto("Ir al ultimo mensaje")).toBeUndefined();
+
+    // Simulamos que el usuario sube a leer antes de que llegue la respuesta
+    act(() => {
+      zona!.scrollTop = 100;
+      zona!.dispatchEvent(new Event("scroll"));
+    });
+    expect(botonPorTexto("Ir al ultimo mensaje")).toBeDefined();
+
+    ctrl.fijarScrollHeight(1200);
+    await act(async () => {
+      resolverTurno(turnoOk("Respuesta larga"));
+    });
+    await esperar();
+
+    // No debe forzar el scroll hacia abajo si el usuario subio a leer
+    expect(ctrl.leerScrollTop()).toBe(100);
+    const botonIr = botonPorTexto("Ir al ultimo mensaje");
+    expect(botonIr).toBeDefined();
+
+    act(() => {
+      botonIr?.click();
+    });
+    expect(ctrl.leerScrollTop()).toBe(1200);
+    expect(botonPorTexto("Ir al ultimo mensaje")).toBeUndefined();
   });
 });
 
@@ -320,7 +510,7 @@ describe("ChatAsistente con topes y errores", () => {
     },
   );
 
-  it("con ocupado muestra el aviso de la razon ocupado", async () => {
+  it("con ocupado muestra burbuja de sistema en el hilo con Reintentar", async () => {
     servidorSimulado(() => json(429, { razon: "ocupado" }));
     await montarYEsperar();
 
@@ -328,22 +518,79 @@ describe("ChatAsistente con topes y errores", () => {
     enviar();
     await esperar();
 
-    expect(contenedor.querySelector('[role="alert"]')?.textContent).toContain(MENSAJES_TOPE.ocupado);
+    const errorEl = contenedor.querySelector('li[data-tipo="error"]');
+    expect(errorEl).not.toBeNull();
+    expect(errorEl?.textContent).toContain(MENSAJES_TOPE.ocupado);
+    expect(botonPorTexto("Reintentar")).toBeDefined();
   });
 
-  it("con 502 muestra el mensaje de error del asistente", async () => {
-    servidorSimulado(() => json(502, { error: "error_asistente" }));
+  it("con 502 muestra burbuja de error en el hilo y Reintentar reenvia el ultimo mensaje sin duplicar el del propietario", async () => {
+    let intentos = 0;
+    const fetchFalso = servidorSimulado(() => {
+      intentos += 1;
+      return intentos === 1 ? json(502, { error: "error_asistente" }) : turnoOk("Recuperado");
+    });
     await montarYEsperar();
 
-    escribir("Hola");
+    escribir("Pregunta importante");
     enviar();
     await esperar();
 
-    expect(contenedor.textContent).toContain(MENSAJE_ERROR_ASISTENTE);
+    const burbujaError = contenedor.querySelector('li[data-tipo="error"]');
+    expect(burbujaError).not.toBeNull();
+    expect(burbujaError?.textContent).toContain(MENSAJE_ERROR_ASISTENTE);
+
+    const botonReintentar = botonPorTexto("Reintentar");
+    expect(botonReintentar).toBeDefined();
+
+    act(() => {
+      botonReintentar?.click();
+    });
+    await esperar();
+
+    expect(llamadasPost(fetchFalso)).toEqual([
+      { sesionId: null, texto: "Pregunta importante" },
+      { sesionId: null, texto: "Pregunta importante" },
+    ]);
+    expect(contenedor.querySelector('li[data-tipo="error"]')).toBeNull();
+    expect(contenedor.querySelectorAll('li[data-tipo="mensaje"][data-autor="propietario"]')).toHaveLength(1);
+    expect(contenedor.textContent).toContain("Recuperado");
   });
 
-  it("con error de red muestra el mensaje de error del asistente", async () => {
-    const fetchFalso = vi.fn<typeof fetch>(async (entrada, init) => {
+  it("con 410 reinicia sesionId a null y muestra burbuja de error reintentable", async () => {
+    let turnoActual = 0;
+    const fetchFalso = servidorSimulado(() => {
+      turnoActual += 1;
+      if (turnoActual === 1) return turnoOk("Uno");
+      if (turnoActual === 2) return json(410, { error: "sesion_caducada" });
+      return turnoOk("Tres");
+    });
+    await montarYEsperar();
+
+    escribir("Primero");
+    enviar();
+    await esperar();
+
+    escribir("Segundo");
+    enviar();
+    await esperar();
+
+    expect(contenedor.querySelector('li[data-tipo="error"]')?.textContent).toContain(
+      MENSAJE_SESION_CADUCADA,
+    );
+
+    act(() => {
+      botonPorTexto("Reintentar")?.click();
+    });
+    await esperar();
+
+    const envios = llamadasPost(fetchFalso);
+    expect(envios.at(-1)).toEqual({ sesionId: null, texto: "Segundo" });
+    expect(contenedor.textContent).toContain("Tres");
+  });
+
+  it("con error de red muestra burbuja de error en el hilo", async () => {
+    const fetchFalso = vi.fn<typeof fetch>(async (_entrada, init) => {
       if (init?.method === "POST") {
         throw new TypeError("fallo de red simulado");
       }
@@ -356,7 +603,9 @@ describe("ChatAsistente con topes y errores", () => {
     enviar();
     await esperar();
 
-    expect(contenedor.textContent).toContain(MENSAJE_ERROR_ASISTENTE);
+    const burbujaError = contenedor.querySelector('li[data-tipo="error"]');
+    expect(burbujaError).not.toBeNull();
+    expect(burbujaError?.textContent).toContain(MENSAJE_ERROR_ASISTENTE);
   });
 });
 
