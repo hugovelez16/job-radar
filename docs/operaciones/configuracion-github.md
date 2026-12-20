@@ -76,6 +76,8 @@ Las siguientes variables son opcionales y publicas: en Komodo van en claro dentr
 
 `CLAUDE_EJECUTABLE` y `JOB_RADAR_PERFIL` no se pasan desde `deploy/docker-compose.prod.yml` porque fijan el binario y el perfil empaquetado en la imagen y no deben cambiarse en produccion.
 
+Las variables del envio de candidaturas por correo (ADR-0004) —`JOB_RADAR_SMTP_HOST`, `JOB_RADAR_SMTP_PORT` (por defecto `465`), `JOB_RADAR_SMTP_USER`, `JOB_RADAR_SMTP_PASS`, `JOB_RADAR_SMTP_FROM` y `JOB_RADAR_CV_PATH`— son opcionales en `deploy/docker-compose.prod.yml` hasta que se active el envio por correo (`#54`): el stack arranca sin definirlas. Cuando se active, el worker las validara al iniciar (`leerConfigCorreo`) en lugar de exigirlas en Compose; `JOB_RADAR_SMTP_PASS` (contrasena de aplicacion) es un secreto y debe configurarse en Komodo como variable secreta (`[[...]]`), nunca en claro en `environment`.
+
 Acceso de la web (TOTP):
 - La web debe correr con una sola instancia: el ultimo paso TOTP usado y los limitadores de intentos viven en memoria.
 - Rotar `COOKIE_SECRET` cierra todas las sesiones abiertas.

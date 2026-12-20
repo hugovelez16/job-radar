@@ -5,6 +5,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 ## [Unreleased]
 
 ### Corregido
+- Variables del envio de candidaturas por correo (`JOB_RADAR_SMTP_HOST`, `JOB_RADAR_SMTP_USER`, `JOB_RADAR_SMTP_PASS`, `JOB_RADAR_SMTP_FROM` y `JOB_RADAR_CV_PATH`) pasan a opcionales (`${VAR:-}`) en `deploy/docker-compose.prod.yml` (`JOB_RADAR_SMTP_PORT` ya tenia valor por defecto `465`), de modo que el stack de Komodo arranca sin definirlas mientras el envio por correo no este conectado al arranque del worker (#54); documentado como opcional hasta entonces en `.env.example` y `docs/operaciones/configuracion-github.md`. Sin migracion (#188)
 - Ubicaciones espanolas poco conocidas ya no se puntuan como `desconocida`: `ubicacion.zonas.espana`, `andalucia` y `granada` de `config/perfil.yaml` incluyen municipios grandes de Madrid y Barcelona, capitales de provincia y comunidades autonomas que faltaban (p. ej. Getafe da `espana`), con tests en `apps/worker/tests/ubicacion-zonas.test.ts`. `fuera_de_europa` suma `jalisco`, `yucatan` y `ohio` para que los homonimos (Guadalajara, Merida, Toledo) no cuenten como Espana. Las ofertas ya guardadas no se reprocesan. Sin migracion (#162)
 
 ### Cambiado
