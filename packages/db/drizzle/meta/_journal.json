@@ -43,6 +43,13 @@
       "when": 1797765580139,
       "tag": "0005_asistente_registro",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797769336569,
+      "tag": "0006_extraccion_estructurada",
+      "breakpoints": true
     }
   ]
 }
