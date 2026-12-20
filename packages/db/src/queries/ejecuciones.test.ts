@@ -516,7 +516,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas de ejecuciones", () =
         id: ofertaNuevaSinPuntuar,
         titulo: "DevOps",
         empresaNombre: "VegaTech",
-        ubicacion: "Madrid",
+        ubicacion: null,
         puntuacion: null,
         estado: "nueva",
         desaparecida: false,
@@ -549,9 +549,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas de ejecuciones", () =
       ofertasNuevas: [
         {
           id: ofertaId,
-          titulo: "Ingeniero de plataforma",
+          titulo: "Ingeniero backend",
           empresaNombre: "Acme",
-          ubicacion: "Madrid",
+          ubicacion: null,
           puntuacion: null,
           estado: "nueva",
           desaparecida: false,
