@@ -268,6 +268,87 @@ describe("POST /api/asistente/mensajes con sesion valida", () => {
     });
   });
 
+  describe("propuestas del worker", () => {
+    const PROPUESTA = {
+      id: "17",
+      tipo: "cambiar_estado",
+      tarjeta: "Cambiar la oferta #3 de nueva a descartada",
+      motivoModelo: "No encaja con el perfil",
+      caducaEn: "2026-12-20T10:15:00.000Z",
+      parametros: { estado: "descartada" },
+      sesionId: "interno",
+    };
+
+    async function propuestasDe(lista: unknown): Promise<unknown> {
+      vi.mocked(llamarWorker).mockResolvedValue(respuestaWorker({ propuestas: lista }));
+      const respuesta = await POST(pedirConCookie(CUERPO_VALIDO));
+      expect(respuesta.status).toBe(200);
+      return ((await respuesta.json()) as { propuestas: unknown }).propuestas;
+    }
+
+    it("reenvia la propuesta reducida a id, tipo, tarjeta, motivo y caducaEn", async () => {
+      expect(await propuestasDe([PROPUESTA])).toEqual([
+        {
+          id: "17",
+          tipo: "cambiar_estado",
+          tarjeta: "Cambiar la oferta #3 de nueva a descartada",
+          motivo: "No encaja con el perfil",
+          caducaEn: "2026-12-20T10:15:00.000Z",
+        },
+      ]);
+    });
+
+    it("recorta tarjeta a 500 y motivo a 300 caracteres", async () => {
+      const [propuesta] = (await propuestasDe([
+        { ...PROPUESTA, tarjeta: "t".repeat(600), motivoModelo: "m".repeat(400) },
+      ])) as { tarjeta: string; motivo: string }[];
+
+      expect(propuesta?.tarjeta).toHaveLength(500);
+      expect(propuesta?.motivo).toHaveLength(300);
+    });
+
+    it("descarta las propuestas que no encajan y conserva las validas", async () => {
+      const lista = [
+        { ...PROPUESTA, id: "abc" },
+        { ...PROPUESTA, id: 5 },
+        { ...PROPUESTA, tipo: "recalcular_puntuacion" },
+        { ...PROPUESTA, tarjeta: 3 },
+        { ...PROPUESTA, motivoModelo: undefined },
+        { ...PROPUESTA, caducaEn: 123 },
+        "texto",
+        null,
+        { ...PROPUESTA, id: "18" },
+      ];
+
+      const resultado = (await propuestasDe(lista)) as { id: string }[];
+
+      expect(resultado.map((p) => p.id)).toEqual(["18"]);
+    });
+
+    it("acepta como mucho 5 propuestas", async () => {
+      const lista = Array.from({ length: 8 }, (_, i) => ({ ...PROPUESTA, id: String(i + 1) }));
+
+      expect(await propuestasDe(lista)).toHaveLength(5);
+    });
+
+    it("si propuestas es una cadena devuelve una lista vacia", async () => {
+      expect(await propuestasDe("no es lista")).toEqual([]);
+    });
+
+    it("si propuestas es un objeto devuelve una lista vacia", async () => {
+      expect(await propuestasDe({ id: "1" })).toEqual([]);
+    });
+
+    it("pasa markdown y HTML de tarjeta y motivo sin tocarlos", async () => {
+      const [propuesta] = (await propuestasDe([
+        { ...PROPUESTA, tarjeta: "<b>x</b> **y**", motivoModelo: "[a](https://e.invalid)" },
+      ])) as { tarjeta: string; motivo: string }[];
+
+      expect(propuesta?.tarjeta).toBe("<b>x</b> **y**");
+      expect(propuesta?.motivo).toBe("[a](https://e.invalid)");
+    });
+  });
+
   it("con respuesta 200 del worker y mensajeId entero positivo no descarta la respuesta y la normaliza a cadena", async () => {
     const sesionId = randomUUID();
     vi.mocked(llamarWorker).mockResolvedValue({

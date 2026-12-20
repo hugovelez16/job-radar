@@ -8,6 +8,10 @@ export const dynamic = "force-dynamic";
 
 const MAX_TEXTO = 2000;
 const MAX_RESPUESTA = 4000;
+const MAX_TARJETA = 500;
+const MAX_MOTIVO = 300;
+const MAX_PROPUESTAS = 5;
+const ID_PROPUESTA = /^[0-9]{1,10}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RAZONES_TOPE = new Set(["tope_sesion", "tope_dia", "tope_global", "ocupado"]);
 
@@ -27,6 +31,45 @@ function normalizarMensajeId(valor: unknown): string | null {
     return String(valor);
   }
   return null;
+}
+
+interface PropuestaWeb {
+  id: string;
+  tipo: "cambiar_estado";
+  tarjeta: string;
+  motivo: string;
+  caducaEn: string;
+}
+
+// Reduce cada propuesta del worker a los campos que la web pinta; descarta las que no encajan.
+function normalizarPropuestas(valor: unknown): PropuestaWeb[] {
+  if (!Array.isArray(valor)) {
+    return [];
+  }
+  const resultado: PropuestaWeb[] = [];
+  for (const candidata of valor) {
+    if (resultado.length >= MAX_PROPUESTAS) {
+      break;
+    }
+    if (
+      esObjeto(candidata) &&
+      typeof candidata.id === "string" &&
+      ID_PROPUESTA.test(candidata.id) &&
+      candidata.tipo === "cambiar_estado" &&
+      typeof candidata.tarjeta === "string" &&
+      typeof candidata.motivoModelo === "string" &&
+      typeof candidata.caducaEn === "string"
+    ) {
+      resultado.push({
+        id: candidata.id,
+        tipo: "cambiar_estado",
+        tarjeta: candidata.tarjeta.slice(0, MAX_TARJETA),
+        motivo: candidata.motivoModelo.slice(0, MAX_MOTIVO),
+        caducaEn: candidata.caducaEn,
+      });
+    }
+  }
+  return resultado;
 }
 
 function validarCuerpo(valor: unknown): { sesionId: string | null; texto: string } | null {
@@ -86,7 +129,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         sesionId: datos.sesionId,
         mensajeId,
         respuesta: datos.respuesta.slice(0, MAX_RESPUESTA),
-        propuestas: [],
+        propuestas: normalizarPropuestas(datos.propuestas),
       });
     }
     return error(502, "error_asistente");

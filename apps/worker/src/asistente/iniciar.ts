@@ -5,15 +5,23 @@ import { join } from "node:path";
 import {
   borrarMensajesAntiguos,
   buscarOfertasAsistente,
+  cambiarEstadoDesdeAsistente,
+  caducarPropuesta,
   contarLlamadasAsistenteDesde,
   contarOfertasAsistente,
+  contarPropuestasPendientes,
+  crearPropuesta,
+  existePropuestaPendiente,
   finalizarMensajeAsistente,
   listarMensajesSesionAsistente,
   listarPropuestasPendientesSesion,
+  obtenerAccion,
   obtenerDetalleOferta,
   obtenerPuntuacionAsistente,
   registrarMensaje,
+  resolverAccion,
   resumirSesionAsistente,
+  transicionarPropuesta,
   type Db,
   type EstadoListaOferta,
   type FiltroBusquedaAsistente,
@@ -21,6 +29,7 @@ import {
 import type { TopeDiario } from "../scoring/claude.js";
 import type { Perfil } from "../scoring/perfil.js";
 import { inicioDiaUtc } from "../scoring/tope.js";
+import { crearGestorAcciones, type RepositorioAcciones } from "./acciones.js";
 import { leerConfigAsistente } from "./config.js";
 import {
   construirArgumentosCli,
@@ -44,7 +53,7 @@ import {
 } from "./servicio.js";
 import { crearControlTopes } from "./topes.js";
 import {
-  HERRAMIENTAS_LECTURA,
+  HERRAMIENTAS_ASISTENTE,
   HERRAMIENTAS_VETADAS,
   VERSION_CLI_PROBADA,
   nombreHerramientaMcp,
@@ -68,7 +77,7 @@ function mismoConjunto(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && new Set(a).size === a.length && a.every((x) => b.includes(x));
 }
 
-// Comprueba que los argumentos fijos del CLI dejan solo las herramientas de lectura del asistente.
+// Comprueba que los argumentos fijos del CLI dejan solo las herramientas cerradas del asistente.
 // Devuelve el motivo del fallo o null si todo es correcto.
 export function comprobarArgumentosCli(argumentos: string[]): string | null {
   if (valorOpcion(argumentos, "--tools") !== "") {
@@ -81,9 +90,9 @@ export function comprobarArgumentosCli(argumentos: string[]): string | null {
     return "el CLI se lanza con una opcion prohibida";
   }
   const permitidas = (valorOpcion(argumentos, "--allowedTools") ?? "").split(",");
-  const esperadas = HERRAMIENTAS_LECTURA.map((h) => nombreHerramientaMcp(h));
+  const esperadas = HERRAMIENTAS_ASISTENTE.map((h) => nombreHerramientaMcp(h));
   if (permitidas.some((p) => p.includes("*")) || !mismoConjunto(permitidas, esperadas)) {
-    return "--allowedTools no es exactamente la lista cerrada de herramientas de lectura";
+    return "--allowedTools no es exactamente la lista cerrada de herramientas del asistente";
   }
   const vetadas = (valorOpcion(argumentos, "--disallowedTools") ?? "").split(",");
   if (!mismoConjunto(vetadas, HERRAMIENTAS_VETADAS) || vetadas.some((v) => permitidas.includes(v))) {
@@ -93,7 +102,7 @@ export function comprobarArgumentosCli(argumentos: string[]): string | null {
 }
 
 // Lanza de verdad el servidor de herramientas y comprueba por MCP que anuncia EXACTAMENTE las
-// herramientas de lectura. Si no se puede garantizar, el asistente no se activa (ADR-0006, punto 3).
+// herramientas del asistente. Si no se puede garantizar, el asistente no se activa (ADR-0006, punto 3).
 export async function verificarHerramientasMcp(
   servidor: ComandoServidorHerramientas,
   timeoutMs: number = TIMEOUT_VERIFICACION_MS,
@@ -179,11 +188,11 @@ export async function verificarHerramientasMcp(
           if (
             nombres === null ||
             !nombres.every((n): n is string => typeof n === "string") ||
-            !mismoConjunto(nombres, HERRAMIENTAS_LECTURA)
+            !mismoConjunto(nombres, HERRAMIENTAS_ASISTENTE)
           ) {
             terminar({
               ok: false,
-              motivo: `el servidor de herramientas no anuncia exactamente ${HERRAMIENTAS_LECTURA.join(", ")}`,
+              motivo: `el servidor de herramientas no anuncia exactamente ${HERRAMIENTAS_ASISTENTE.join(", ")}`,
             });
           } else {
             terminar({ ok: true });
@@ -271,6 +280,26 @@ function crearRepositorioReal(db: Db, ahora: () => Date): RepositorioAsistente {
   };
 }
 
+// Repositorio del gestor de acciones con las consultas fijas de `packages/db`. `ahora` se inyecta
+// para que el reloj de las transiciones sea el mismo que el del servicio.
+export function crearRepositorioAcciones(db: Db, ahora: () => Date): RepositorioAcciones {
+  return {
+    crearPropuesta: (datos) => crearPropuesta(db, datos),
+    transicionarPropuesta: (datos) => transicionarPropuesta(db, { ...datos, ahora: ahora() }),
+    obtenerAccion: (id) => obtenerAccion(db, id),
+    resolverAccion: (datos) => resolverAccion(db, { ...datos, ahora: ahora() }),
+    caducarPropuesta: (datos) => caducarPropuesta(db, { ...datos, ahora: ahora() }),
+    contarPropuestasPendientes: (sesionId) => contarPropuestasPendientes(db, sesionId, ahora()),
+    existePropuestaPendiente: (datos) =>
+      existePropuestaPendiente(db, { ...datos, ahora: ahora() }),
+    cambiarEstado: (ofertaId, estado) => cambiarEstadoDesdeAsistente(db, ofertaId, estado),
+    leerOferta: async (id) => {
+      const o = await obtenerDetalleOferta(db, id);
+      return o ? { id: o.id, titulo: o.titulo, empresa: o.empresa, estado: o.estado } : null;
+    },
+  };
+}
+
 // Piezas sustituibles en los tests (sin base de datos, CLI ni puerto reales).
 export interface SustitucionesAsistente {
   verificarHerramientas?: (servidor: ComandoServidorHerramientas) => Promise<ResultadoVerificacion>;
@@ -351,6 +380,7 @@ async function iniciar(opciones: OpcionesIniciarAsistente): Promise<AsistenteIni
     topes,
     repositorio: crearRepositorioReal(db, ahora),
     lecturas: crearLecturasReales(db, perfil),
+    acciones: crearGestorAcciones({ repositorio: crearRepositorioAcciones(db, ahora), ahora }),
     entorno: env,
     ahora,
     servidorHerramientas,
