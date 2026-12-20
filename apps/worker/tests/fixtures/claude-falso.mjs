@@ -4,7 +4,8 @@
 //
 // Modo segun CLAUDE_FALSO_MODO: ok (def.), fuera_rango, sin_structured, no_json,
 // is_error, salida_1, lento, rechaza, sin_veredicto, veredicto_invalido,
-// sin_resumen, resumen_vacio, resumen_tipo, resumen_largo.
+// sin_resumen, resumen_vacio, resumen_tipo, resumen_largo, campo_extra,
+// sueldo_invertido, sueldo_sin_moneda, contrato_en_valoracion, evidencia_inventada, getafe.
 // Si CLAUDE_FALSO_REGISTRO existe, escribe en esa ruta { argv, stdin, envKeys }.
 
 import { writeFileSync } from "node:fs";
@@ -36,91 +37,151 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
   responder({ type: "result", is_error: true, result: "Not logged in" });
 }
 
+// Datos extraidos de una oferta remota en Espana sin sueldo ni experiencia.
+const datosOk = {
+  zona_ubicacion: "remoto_espana",
+  ubicacion_normalizada: "Espana (remoto)",
+  modalidad: "remoto",
+  sueldo_min: null,
+  sueldo_max: null,
+  sueldo_moneda: null,
+  sueldo_periodo: null,
+  experiencia_anos_min: null,
+  experiencia_anos_max: null,
+  idiomas_exigidos: [],
+  contrato: "indefinido",
+  requisitos_obligatorios: ["Kubernetes", "Terraform"],
+  requisitos_deseables: [],
+  evidencias: {
+    ubicacion: "Remote - Spain",
+    modalidad: null,
+    sueldo: null,
+    experiencia: null,
+    idiomas: null,
+    contrato: null,
+    requisitos: null,
+  },
+};
+
+// Valoracion del juicio y el veredicto, el motivo y el resumen del modelo.
+const valoracionOk = {
+  puesto: "prioritario",
+  aprendizaje: "alto",
+  tipo_empresa: "preferida",
+  region_contratacion: "compatible",
+  huso_horario: "compatible",
+  motivos: ["Puesto DevOps", "Remoto en Espana"],
+  veredicto: "aceptar",
+  motivo_veredicto: "Encaja con el perfil",
+  resumen: "Puesto de plataforma en remoto desde Espana, con Kubernetes y Terraform.",
+};
+
 const resultadoOk = {
   type: "result",
   subtype: "success",
   is_error: false,
   result: "",
   structured_output: {
-    puesto: "prioritario",
-    aprendizaje: "alto",
-    tipo_empresa: "preferida",
-    contrato: "indefinido",
-    idioma: "compatible",
-    region_contratacion: "compatible",
-    huso_horario: "compatible",
-    motivos: ["Puesto DevOps", "Remoto en Espana"],
-    veredicto: "aceptar",
-    motivo_veredicto: "Encaja con el perfil",
-    resumen: "Puesto de plataforma en remoto desde Espana, con Kubernetes y Terraform.",
+    datos_extraidos: datosOk,
+    valoracion: valoracionOk,
   },
 };
 
-const juicioSinVeredicto = {
-  puesto: "prioritario",
-  aprendizaje: "alto",
-  tipo_empresa: "preferida",
-  contrato: "indefinido",
-  idioma: "compatible",
-  region_contratacion: "compatible",
-  huso_horario: "compatible",
-  motivos: ["Puesto DevOps", "Remoto en Espana"],
-  resumen: "Puesto de plataforma en remoto desde Espana, con Kubernetes y Terraform.",
-};
+// Copia de la salida ok con cambios en datos_extraidos y/o en valoracion.
+function variante({ datos = {}, valoracion = {} } = {}) {
+  return {
+    ...resultadoOk,
+    structured_output: {
+      datos_extraidos: { ...datosOk, ...datos },
+      valoracion: { ...valoracionOk, ...valoracion },
+    },
+  };
+}
 
-// Salida con veredicto pero con el campo resumen alterado o ausente.
-const conResumen = (resumen) => ({
-  ...resultadoOk.structured_output,
-  resumen,
-});
+// Copia de valoracion sin las claves indicadas (null para quitar la clave).
+function sinClaves(objeto, claves) {
+  return Object.fromEntries(Object.entries(objeto).filter(([clave]) => !claves.includes(clave)));
+}
 
 switch (modo) {
   case "rechaza":
-    responder({
-      ...resultadoOk,
-      structured_output: {
-        ...resultadoOk.structured_output,
-        veredicto: "rechazar",
-        motivo_veredicto: "Exige ingles nativo",
-      },
-    });
+    responder(
+      variante({ valoracion: { veredicto: "rechazar", motivo_veredicto: "Exige ingles nativo" } }),
+    );
     break;
   case "sin_veredicto":
-    responder({ ...resultadoOk, structured_output: juicioSinVeredicto });
-    break;
-  case "veredicto_invalido":
     responder({
       ...resultadoOk,
       structured_output: {
-        ...juicioSinVeredicto,
-        veredicto: "quizas",
-        motivo_veredicto: "Dudoso",
+        datos_extraidos: datosOk,
+        valoracion: sinClaves(valoracionOk, ["veredicto", "motivo_veredicto"]),
       },
     });
+    break;
+  case "veredicto_invalido":
+    responder(variante({ valoracion: { veredicto: "quizas", motivo_veredicto: "Dudoso" } }));
     break;
   case "ok":
     responder(resultadoOk);
     break;
-  case "sin_resumen": {
-    const sinResumen = { ...resultadoOk.structured_output };
-    delete sinResumen.resumen;
-    responder({ ...resultadoOk, structured_output: sinResumen });
-    break;
-  }
-  case "resumen_vacio":
-    responder({ ...resultadoOk, structured_output: conResumen("   ") });
-    break;
-  case "resumen_tipo":
-    responder({ ...resultadoOk, structured_output: conResumen(42) });
-    break;
-  case "resumen_largo":
-    responder({ ...resultadoOk, structured_output: conResumen("x".repeat(601)) });
-    break;
-  case "fuera_rango":
+  case "sin_resumen":
     responder({
       ...resultadoOk,
-      structured_output: { ...resultadoOk.structured_output, puesto: "jefe", motivos: ["Fuera de rango"] },
+      structured_output: {
+        datos_extraidos: datosOk,
+        valoracion: sinClaves(valoracionOk, ["resumen"]),
+      },
     });
+    break;
+  case "resumen_vacio":
+    responder(variante({ valoracion: { resumen: "   " } }));
+    break;
+  case "resumen_tipo":
+    responder(variante({ valoracion: { resumen: 42 } }));
+    break;
+  case "resumen_largo":
+    responder(variante({ valoracion: { resumen: "x".repeat(601) } }));
+    break;
+  case "fuera_rango":
+    responder(variante({ valoracion: { puesto: "jefe", motivos: ["Fuera de rango"] } }));
+    break;
+  case "contrato_en_valoracion":
+    // El contrato vive en datos_extraidos: dentro de valoracion es una clave extra.
+    responder(variante({ valoracion: { contrato: "indefinido" } }));
+    break;
+  case "campo_extra":
+    responder(variante({ datos: { secreto_extra: "valor-que-no-debe-aparecer" } }));
+    break;
+  case "sueldo_invertido":
+    responder(
+      variante({
+        datos: { sueldo_min: 40000, sueldo_max: 30000, sueldo_moneda: "EUR", sueldo_periodo: "ano" },
+      }),
+    );
+    break;
+  case "sueldo_sin_moneda":
+    responder(variante({ datos: { sueldo_min: 28000, sueldo_max: 30000, sueldo_periodo: "ano" } }));
+    break;
+  case "evidencia_inventada":
+    responder(
+      variante({
+        datos: {
+          evidencias: { ...datosOk.evidencias, requisitos: "Experiencia con COBOL en mainframes" },
+        },
+      }),
+    );
+    break;
+  case "getafe":
+    responder(
+      variante({
+        datos: {
+          zona_ubicacion: "espana",
+          ubicacion_normalizada: "Getafe, Madrid",
+          modalidad: "presencial",
+          evidencias: { ...datosOk.evidencias, ubicacion: "Getafe" },
+        },
+      }),
+    );
     break;
   case "sin_structured":
     responder({ type: "result", subtype: "success", is_error: false, result: "" });

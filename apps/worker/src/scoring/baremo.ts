@@ -1,10 +1,10 @@
 import type { DesglosePuntuacion } from "@job-radar/db";
 import type { OfertaNormalizada } from "../connectors/types.js";
 import type { Perfil, VariableBaremo } from "./perfil.js";
+import type { DatosExtraidos } from "./extraccion.js";
 import type { JuicioOferta } from "./prompt.js";
-import { anosExperienciaPedidos, parsearSueldoAnualEur } from "./reglas.js";
+import { sueldoAnualEurDeDatos } from "./reglas.js";
 import { contienePalabra, normalizarTexto } from "./texto.js";
-import { clasificarUbicacion } from "./ubicacion.js";
 
 export interface ResultadoBaremo {
   puntuacion: number;
@@ -52,8 +52,8 @@ function factorAmbitos(oferta: OfertaNormalizada, perfil: Perfil): { factor: num
   };
 }
 
-function factorSueldo(oferta: OfertaNormalizada, perfil: Perfil): { factor: number; detalle: string } {
-  const sueldo = parsearSueldoAnualEur(oferta.sueldo, perfil);
+function factorSueldo(datos: DatosExtraidos, perfil: Perfil): { factor: number; detalle: string } {
+  const sueldo = sueldoAnualEurDeDatos(datos, perfil);
   if (sueldo === null) {
     return { factor: perfil.baremo.sueldo.sin_dato, detalle: "sin dato" };
   }
@@ -66,8 +66,8 @@ function factorSueldo(oferta: OfertaNormalizada, perfil: Perfil): { factor: numb
   };
 }
 
-function factorExperiencia(oferta: OfertaNormalizada, perfil: Perfil): { factor: number; detalle: string } {
-  const anos = anosExperienciaPedidos(oferta);
+function factorExperiencia(datos: DatosExtraidos, perfil: Perfil): { factor: number; detalle: string } {
+  const anos = datos.experiencia_anos_min ?? 0;
   const aviso = perfil.experiencia_pedida.aviso_sobre_anos;
   const resta = perfil.baremo.experiencia.resta_por_ano;
   return {
@@ -76,11 +76,16 @@ function factorExperiencia(oferta: OfertaNormalizada, perfil: Perfil): { factor:
   };
 }
 
-// Puntuacion determinista a partir del juicio del modelo y de los datos de la oferta.
-// Pura: no lee hora, red ni entorno, y no modifica oferta, perfil ni juicio.
+// Idiomas que el candidato maneja: un idioma obligatorio distinto penaliza.
+const IDIOMAS_COMPATIBLES = ["es", "en"];
+
+// Puntuacion determinista a partir de los datos extraidos y la valoracion del modelo.
+// La oferta solo aporta titulo y texto para los ambitos. Pura: no lee hora, red ni entorno,
+// y no modifica oferta, perfil, datos ni valoracion.
 export function calcularPuntuacion(
   oferta: OfertaNormalizada,
   perfil: Perfil,
+  datos: DatosExtraidos,
   juicio: JuicioOferta,
 ): ResultadoBaremo {
   const prioridad = perfil.prioridad_principal;
@@ -90,14 +95,13 @@ export function calcularPuntuacion(
   }
   const factores = perfil.baremo.factores;
 
-  const ubicacion = clasificarUbicacion(oferta.ubicacion, perfil);
+  const zona = datos.zona_ubicacion ?? "desconocida";
   const factorUbicacion =
-    ubicacion.nivel === "fuera_de_europa" || ubicacion.nivel === "remoto_fuera_de_europa"
-      ? 0
-      : factores.ubicacion[ubicacion.nivel];
+    zona === "fuera_de_europa" || zona === "remoto_fuera_de_europa" ? 0 : factores.ubicacion[zona];
+  const contrato = datos.contrato ?? "desconocido";
   const ambitos = factorAmbitos(oferta, perfil);
-  const sueldo = factorSueldo(oferta, perfil);
-  const experiencia = factorExperiencia(oferta, perfil);
+  const sueldo = factorSueldo(datos, perfil);
+  const experiencia = factorExperiencia(datos, perfil);
 
   const variables: VariableCalculada[] = [
     { variable: "puesto", peso: pesos.puesto, factor: factores.puesto[juicio.puesto], detalle: juicio.puesto },
@@ -107,7 +111,7 @@ export function calcularPuntuacion(
       factor: factores.aprendizaje[juicio.aprendizaje],
       detalle: juicio.aprendizaje,
     },
-    { variable: "ubicacion", peso: pesos.ubicacion, factor: factorUbicacion, detalle: ubicacion.nivel },
+    { variable: "ubicacion", peso: pesos.ubicacion, factor: factorUbicacion, detalle: zona },
     { variable: "ambitos", peso: pesos.ambitos, factor: ambitos.factor, detalle: ambitos.detalle },
     { variable: "sueldo", peso: pesos.sueldo, factor: sueldo.factor, detalle: sueldo.detalle },
     {
@@ -119,8 +123,8 @@ export function calcularPuntuacion(
     {
       variable: "contrato",
       peso: pesos.contrato,
-      factor: factores.contrato[juicio.contrato],
-      detalle: juicio.contrato,
+      factor: factores.contrato[contrato],
+      detalle: contrato,
     },
     {
       variable: "experiencia",
@@ -131,11 +135,16 @@ export function calcularPuntuacion(
   ];
 
   const penalizacionesCalculadas: PenalizacionCalculada[] = [
-    { clave: "idioma_no_compatible", aplica: juicio.idioma === "no_compatible" },
+    {
+      clave: "idioma_no_compatible",
+      aplica: datos.idiomas_exigidos.some(
+        (idioma) => idioma.obligatorio && !IDIOMAS_COMPATIBLES.includes(idioma.idioma),
+      ),
+    },
     { clave: "region_no_compatible", aplica: juicio.region_contratacion === "no_compatible" },
     {
       clave: "huso_no_compatible",
-      aplica: juicio.huso_horario === "no_compatible" && ubicacion.modalidad === "remoto",
+      aplica: juicio.huso_horario === "no_compatible" && datos.modalidad === "remoto",
     },
   ];
   const penalizaciones: PenalizacionDesglose[] = penalizacionesCalculadas
