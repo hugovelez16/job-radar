@@ -2,8 +2,10 @@ import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
 import type { OfertaNormalizada } from "../src/connectors/types.js";
 import { calcularPuntuacion } from "../src/scoring/baremo.js";
+import type { DatosExtraidos } from "../src/scoring/extraccion.js";
 import { cargarPerfil, type Perfil } from "../src/scoring/perfil.js";
 import type { JuicioOferta } from "../src/scoring/prompt.js";
+import { datosDe, juicioDe } from "./helpers/extraccion.js";
 
 const RUTA_PERFIL_REAL = fileURLToPath(
   new URL("../../../config/perfil.yaml", import.meta.url),
@@ -14,15 +16,15 @@ const perfilReal = cargarPerfil(RUTA_PERFIL_REAL);
 const TEXTO_NEUTRO =
   "Equipo de plataforma que mantiene clusters de Kubernetes y modulos de Terraform. Pipelines de CI/CD.";
 
-const JUICIO_IDEAL: JuicioOferta = {
-  puesto: "prioritario",
-  aprendizaje: "alto",
-  tipo_empresa: "preferida",
-  contrato: "indefinido",
-  idioma: "compatible",
-  region_contratacion: "compatible",
-  huso_horario: "compatible",
-};
+// Base de los casos: remoto en Espana, contrato indefinido. El resto de datos llega nulo.
+function datos(overrides: Partial<DatosExtraidos> = {}): DatosExtraidos {
+  return datosDe({
+    zona_ubicacion: "remoto_espana",
+    modalidad: "remoto",
+    contrato: "indefinido",
+    ...overrides,
+  });
+}
 
 function oferta(overrides: Partial<OfertaNormalizada> = {}): OfertaNormalizada {
   return {
@@ -38,7 +40,7 @@ function oferta(overrides: Partial<OfertaNormalizada> = {}): OfertaNormalizada {
 }
 
 function juicio(overrides: Partial<JuicioOferta> = {}): JuicioOferta {
-  return { ...JUICIO_IDEAL, ...overrides };
+  return juicioDe(overrides);
 }
 
 // Entrada del desglose de una variable; falla si no existe.
@@ -53,7 +55,7 @@ function variable(resultado: ReturnType<typeof calcularPuntuacion>, nombre: stri
 describe("calcularPuntuacion", () => {
   describe("variables del desglose", () => {
     it("devuelve las ocho variables en el orden fijo del baremo", () => {
-      const resultado = calcularPuntuacion(oferta(), perfilReal, juicio());
+      const resultado = calcularPuntuacion(oferta(), perfilReal, datos(), juicio());
 
       expect(resultado.desglose.variables.map((v) => v.variable)).toEqual([
         "puesto",
@@ -68,7 +70,7 @@ describe("calcularPuntuacion", () => {
     });
 
     it("puesto: usa el factor del juicio y el peso de la prioridad aprender", () => {
-      const resultado = calcularPuntuacion(oferta(), perfilReal, juicio({ puesto: "aceptable" }));
+      const resultado = calcularPuntuacion(oferta(), perfilReal, datos(), juicio({ puesto: "aceptable" }));
 
       expect(variable(resultado, "puesto")).toEqual({
         variable: "puesto",
@@ -80,7 +82,7 @@ describe("calcularPuntuacion", () => {
     });
 
     it("aprendizaje: medio vale 0,5 del peso 20", () => {
-      const resultado = calcularPuntuacion(oferta(), perfilReal, juicio({ aprendizaje: "medio" }));
+      const resultado = calcularPuntuacion(oferta(), perfilReal, datos(), juicio({ aprendizaje: "medio" }));
 
       expect(variable(resultado, "aprendizaje")).toEqual({
         variable: "aprendizaje",
@@ -91,10 +93,11 @@ describe("calcularPuntuacion", () => {
       });
     });
 
-    it("ubicacion: en Madrid el nivel es espana con factor 0,5", () => {
+    it("ubicacion: zona espana (Getafe o Madrid) usa factores.ubicacion.espana, no desconocida", () => {
       const resultado = calcularPuntuacion(
-        oferta({ ubicacion: "Madrid, Spain" }),
+        oferta({ ubicacion: "Getafe, Madrid, Spain" }),
         perfilReal,
+        datos({ zona_ubicacion: "espana", modalidad: "presencial" }),
         juicio(),
       );
 
@@ -107,10 +110,28 @@ describe("calcularPuntuacion", () => {
       });
     });
 
-    it("ubicacion: remoto sin region (Worldwide) vale 0,6", () => {
+    it("ubicacion: zona granada vale 1 del peso 20", () => {
       const resultado = calcularPuntuacion(
-        oferta({ ubicacion: "Remote - Worldwide" }),
+        oferta(),
         perfilReal,
+        datos({ zona_ubicacion: "granada", modalidad: "hibrido" }),
+        juicio(),
+      );
+
+      expect(variable(resultado, "ubicacion")).toEqual({
+        variable: "ubicacion",
+        peso: 20,
+        factor: 1,
+        puntos: 20,
+        detalle: "granada",
+      });
+    });
+
+    it("ubicacion: remoto_global sin region vale 0,6", () => {
+      const resultado = calcularPuntuacion(
+        oferta(),
+        perfilReal,
+        datos({ zona_ubicacion: "remoto_global" }),
         juicio(),
       );
 
@@ -123,10 +144,11 @@ describe("calcularPuntuacion", () => {
       });
     });
 
-    it("ubicacion: remoto limitado a fuera de Europa puntua 0", () => {
+    it("ubicacion: remoto_fuera_de_europa puntua 0", () => {
       const resultado = calcularPuntuacion(
-        oferta({ ubicacion: "Remote - US" }),
+        oferta(),
         perfilReal,
+        datos({ zona_ubicacion: "remoto_fuera_de_europa" }),
         juicio(),
       );
 
@@ -139,8 +161,30 @@ describe("calcularPuntuacion", () => {
       });
     });
 
+    it("ubicacion: fuera_de_europa puntua 0", () => {
+      const resultado = calcularPuntuacion(
+        oferta(),
+        perfilReal,
+        datos({ zona_ubicacion: "fuera_de_europa", modalidad: "presencial" }),
+        juicio(),
+      );
+
+      expect(variable(resultado, "ubicacion")).toMatchObject({ factor: 0, puntos: 0, detalle: "fuera_de_europa" });
+    });
+
+    it("ubicacion: sin zona (null) cuenta como desconocida", () => {
+      const resultado = calcularPuntuacion(oferta(), perfilReal, datos({ zona_ubicacion: null }), juicio());
+
+      expect(variable(resultado, "ubicacion")).toMatchObject({
+        variable: "ubicacion",
+        peso: 20,
+        factor: perfilReal.baremo.factores.ubicacion.desconocida,
+        detalle: "desconocida",
+      });
+    });
+
     it("ambitos: ninguno cuando el texto no tiene palabras clave", () => {
-      const resultado = calcularPuntuacion(oferta(), perfilReal, juicio());
+      const resultado = calcularPuntuacion(oferta(), perfilReal, datos(), juicio());
 
       expect(variable(resultado, "ambitos")).toEqual({
         variable: "ambitos",
@@ -155,6 +199,7 @@ describe("calcularPuntuacion", () => {
       const resultado = calcularPuntuacion(
         oferta({ texto: "Administracion de firewalls y VPN. " + TEXTO_NEUTRO }),
         perfilReal,
+        datos(),
         juicio(),
       );
 
@@ -171,6 +216,7 @@ describe("calcularPuntuacion", () => {
       const resultado = calcularPuntuacion(
         oferta({ texto: "Despliegues en AWS con firewalls. " + TEXTO_NEUTRO }),
         perfilReal,
+        datos(),
         juicio(),
       );
 
@@ -185,8 +231,9 @@ describe("calcularPuntuacion", () => {
 
     it("sueldo: punto medio lineal entre el minimo orientativo y el objetivo", () => {
       const resultado = calcularPuntuacion(
-        oferta({ sueldo: "26000-30000 EUR/ano" }),
+        oferta(),
         perfilReal,
+        datos({ sueldo_min: 26000, sueldo_max: 30000, sueldo_moneda: "EUR", sueldo_periodo: "ano" }),
         juicio(),
       );
 
@@ -201,8 +248,9 @@ describe("calcularPuntuacion", () => {
 
     it("sueldo: por debajo del minimo orientativo vale 0", () => {
       const resultado = calcularPuntuacion(
-        oferta({ sueldo: "10000-15000 EUR/ano" }),
+        oferta(),
         perfilReal,
+        datos({ sueldo_min: 10000, sueldo_max: 15000, sueldo_moneda: "EUR", sueldo_periodo: "ano" }),
         juicio(),
       );
 
@@ -217,8 +265,9 @@ describe("calcularPuntuacion", () => {
 
     it("sueldo: por encima del objetivo se queda en 1", () => {
       const resultado = calcularPuntuacion(
-        oferta({ sueldo: "60000-80000 USD/ano" }),
+        oferta(),
         perfilReal,
+        datos({ sueldo_min: 60000, sueldo_max: 80000, sueldo_moneda: "USD", sueldo_periodo: "ano" }),
         juicio(),
       );
 
@@ -231,8 +280,8 @@ describe("calcularPuntuacion", () => {
       });
     });
 
-    it("sueldo: sin dato vale el factor sin_dato (0,5)", () => {
-      const resultado = calcularPuntuacion(oferta({ sueldo: undefined }), perfilReal, juicio());
+    it("sueldo: sin dato (todos los campos null) vale el factor sin_dato (0,5)", () => {
+      const resultado = calcularPuntuacion(oferta(), perfilReal, datos(), juicio());
 
       expect(variable(resultado, "sueldo")).toEqual({
         variable: "sueldo",
@@ -245,8 +294,9 @@ describe("calcularPuntuacion", () => {
 
     it("sueldo: una moneda sin tipo de cambio cuenta como sin dato", () => {
       const resultado = calcularPuntuacion(
-        oferta({ sueldo: "10000-12000 JPY/ano" }),
+        oferta(),
         perfilReal,
+        datos({ sueldo_min: 10000, sueldo_max: 12000, sueldo_moneda: "JPY", sueldo_periodo: "ano" }),
         juicio(),
       );
 
@@ -259,8 +309,44 @@ describe("calcularPuntuacion", () => {
       });
     });
 
+    it("sueldo: un importe mensual se multiplica por 12 antes de comparar", () => {
+      const resultado = calcularPuntuacion(
+        oferta(),
+        perfilReal,
+        datos({ sueldo_min: 2500, sueldo_max: 2700, sueldo_moneda: "EUR", sueldo_periodo: "mes" }),
+        juicio(),
+      );
+
+      // Punto medio anual 31200 EUR: (31200 - 20000) / (35000 - 20000) = 0,7467.
+      expect(variable(resultado, "sueldo")).toEqual({
+        variable: "sueldo",
+        peso: 10,
+        factor: 0.75,
+        puntos: 7.47,
+        detalle: "medio 31200 EUR",
+      });
+    });
+
+    it("sueldo: un periodo por dia o por hora no se convierte y cuenta como sin dato", () => {
+      const porDia = calcularPuntuacion(
+        oferta(),
+        perfilReal,
+        datos({ sueldo_min: 100, sueldo_max: 120, sueldo_moneda: "EUR", sueldo_periodo: "dia" }),
+        juicio(),
+      );
+      const porHora = calcularPuntuacion(
+        oferta(),
+        perfilReal,
+        datos({ sueldo_min: 15, sueldo_max: 20, sueldo_moneda: "EUR", sueldo_periodo: "hora" }),
+        juicio(),
+      );
+
+      expect(variable(porDia, "sueldo")).toMatchObject({ factor: 0.5, detalle: "sin dato" });
+      expect(variable(porHora, "sueldo")).toMatchObject({ factor: 0.5, detalle: "sin dato" });
+    });
+
     it("tipo_empresa: otra vale 0,3 del peso 5", () => {
-      const resultado = calcularPuntuacion(oferta(), perfilReal, juicio({ tipo_empresa: "otra" }));
+      const resultado = calcularPuntuacion(oferta(), perfilReal, datos(), juicio({ tipo_empresa: "otra" }));
 
       expect(variable(resultado, "tipo_empresa")).toEqual({
         variable: "tipo_empresa",
@@ -275,7 +361,8 @@ describe("calcularPuntuacion", () => {
       const resultado = calcularPuntuacion(
         oferta(),
         perfilReal,
-        juicio({ contrato: "temporal_con_opcion_a_indefinido" }),
+        datos({ contrato: "temporal_con_opcion_a_indefinido" }),
+        juicio(),
       );
 
       expect(variable(resultado, "contrato")).toEqual({
@@ -287,10 +374,37 @@ describe("calcularPuntuacion", () => {
       });
     });
 
+    it("contrato: null cuenta como desconocido", () => {
+      const resultado = calcularPuntuacion(oferta(), perfilReal, datos({ contrato: null }), juicio());
+
+      expect(variable(resultado, "contrato")).toMatchObject({
+        factor: perfilReal.baremo.factores.contrato.desconocido,
+        detalle: "desconocido",
+      });
+    });
+
     it("experiencia: 2 anos pedidos quedan dentro del aviso y valen 1", () => {
       const resultado = calcularPuntuacion(
         oferta({ texto: "2 anos de experiencia con Terraform. " + TEXTO_NEUTRO }),
         perfilReal,
+        datos({ experiencia_anos_min: 2, experiencia_anos_max: 2 }),
+        juicio(),
+      );
+
+      expect(variable(resultado, "experiencia")).toEqual({
+        variable: "experiencia",
+        peso: 5,
+        factor: 1,
+        puntos: 5,
+        detalle: "2 anos",
+      });
+    });
+
+    it("experiencia: con rango usa el minimo (2-5 anos da 2 anos)", () => {
+      const resultado = calcularPuntuacion(
+        oferta(),
+        perfilReal,
+        datos({ experiencia_anos_min: 2, experiencia_anos_max: 5 }),
         juicio(),
       );
 
@@ -305,8 +419,9 @@ describe("calcularPuntuacion", () => {
 
     it("experiencia: 5 anos pedidos restan 0,25 por cada ano sobre el aviso (0,5)", () => {
       const resultado = calcularPuntuacion(
-        oferta({ texto: "Requisito: 5 anos de experiencia. " + TEXTO_NEUTRO }),
+        oferta(),
         perfilReal,
+        datos({ experiencia_anos_min: 5, experiencia_anos_max: null }),
         juicio(),
       );
 
@@ -321,8 +436,9 @@ describe("calcularPuntuacion", () => {
 
     it("experiencia: 7 o mas anos pedidos llegan a 0", () => {
       const resultado = calcularPuntuacion(
-        oferta({ texto: "Minimo 8 years of experience. " + TEXTO_NEUTRO }),
+        oferta(),
         perfilReal,
+        datos({ experiencia_anos_min: 8, experiencia_anos_max: null }),
         juicio(),
       );
 
@@ -335,8 +451,8 @@ describe("calcularPuntuacion", () => {
       });
     });
 
-    it("experiencia: sin mencion de anos vale 1 y detalle no indica", () => {
-      const resultado = calcularPuntuacion(oferta(), perfilReal, juicio());
+    it("experiencia: sin anos (null) vale 1 y detalle no indica", () => {
+      const resultado = calcularPuntuacion(oferta(), perfilReal, datos(), juicio());
 
       expect(variable(resultado, "experiencia")).toEqual({
         variable: "experiencia",
@@ -349,11 +465,12 @@ describe("calcularPuntuacion", () => {
   });
 
   describe("penalizaciones", () => {
-    it("resta la penalizacion de idioma no compatible con detalle no_compatible", () => {
+    it("aleman obligatorio resta la penalizacion de idioma no compatible con detalle no_compatible", () => {
       const resultado = calcularPuntuacion(
         oferta(),
         perfilReal,
-        juicio({ idioma: "no_compatible" }),
+        datos({ idiomas_exigidos: [{ idioma: "de", nivel: "avanzado", obligatorio: true }] }),
+        juicio(),
       );
 
       expect(resultado.desglose.penalizaciones).toEqual([
@@ -361,10 +478,38 @@ describe("calcularPuntuacion", () => {
       ]);
     });
 
+    it("aleman no obligatorio no penaliza", () => {
+      const resultado = calcularPuntuacion(
+        oferta(),
+        perfilReal,
+        datos({ idiomas_exigidos: [{ idioma: "de", nivel: "basico", obligatorio: false }] }),
+        juicio(),
+      );
+
+      expect(resultado.desglose.penalizaciones).toEqual([]);
+    });
+
+    it("espanol e ingles obligatorios no penalizan", () => {
+      const resultado = calcularPuntuacion(
+        oferta(),
+        perfilReal,
+        datos({
+          idiomas_exigidos: [
+            { idioma: "es", nivel: "nativo", obligatorio: true },
+            { idioma: "en", nivel: "avanzado", obligatorio: true },
+          ],
+        }),
+        juicio(),
+      );
+
+      expect(resultado.desglose.penalizaciones).toEqual([]);
+    });
+
     it("resta la penalizacion de region no compatible", () => {
       const resultado = calcularPuntuacion(
         oferta(),
         perfilReal,
+        datos(),
         juicio({ region_contratacion: "no_compatible" }),
       );
 
@@ -375,8 +520,9 @@ describe("calcularPuntuacion", () => {
 
     it("aplica el huso no compatible en remoto", () => {
       const resultado = calcularPuntuacion(
-        oferta({ ubicacion: "Remote - Worldwide" }),
+        oferta(),
         perfilReal,
+        datos({ zona_ubicacion: "remoto_global", modalidad: "remoto" }),
         juicio({ huso_horario: "no_compatible" }),
       );
 
@@ -387,8 +533,20 @@ describe("calcularPuntuacion", () => {
 
     it("no aplica el huso no compatible en presencial", () => {
       const resultado = calcularPuntuacion(
-        oferta({ ubicacion: "Madrid, Spain" }),
+        oferta(),
         perfilReal,
+        datos({ zona_ubicacion: "espana", modalidad: "presencial" }),
+        juicio({ huso_horario: "no_compatible" }),
+      );
+
+      expect(resultado.desglose.penalizaciones).toEqual([]);
+    });
+
+    it("no aplica el huso no compatible si la modalidad es null", () => {
+      const resultado = calcularPuntuacion(
+        oferta(),
+        perfilReal,
+        datos({ modalidad: null }),
         juicio({ huso_horario: "no_compatible" }),
       );
 
@@ -396,7 +554,7 @@ describe("calcularPuntuacion", () => {
     });
 
     it("sin incompatibilidades no hay penalizaciones", () => {
-      const resultado = calcularPuntuacion(oferta(), perfilReal, juicio());
+      const resultado = calcularPuntuacion(oferta(), perfilReal, datos(), juicio());
 
       expect(resultado.desglose.penalizaciones).toEqual([]);
     });
@@ -405,14 +563,22 @@ describe("calcularPuntuacion", () => {
   describe("cotas del total", () => {
     it("una oferta con todo al minimo y penalizaciones queda en 0 y no baja de 0", () => {
       const resultado = calcularPuntuacion(
-        oferta({ ubicacion: "New York, NY", sueldo: "10000-12000 EUR/ano" }),
+        oferta(),
         perfilReal,
+        datos({
+          zona_ubicacion: "fuera_de_europa",
+          modalidad: "presencial",
+          sueldo_min: 10000,
+          sueldo_max: 12000,
+          sueldo_moneda: "EUR",
+          sueldo_periodo: "ano",
+          contrato: "freelance",
+          idiomas_exigidos: [{ idioma: "de", nivel: "nativo", obligatorio: true }],
+        }),
         juicio({
           puesto: "fuera",
           aprendizaje: "bajo",
           tipo_empresa: "otra",
-          contrato: "freelance",
-          idioma: "no_compatible",
           region_contratacion: "no_compatible",
           huso_horario: "compatible",
         }),
@@ -428,8 +594,9 @@ describe("calcularPuntuacion", () => {
       perfilForzado.baremo.factores.ubicacion.granada = 5;
 
       const resultado = calcularPuntuacion(
-        oferta({ ubicacion: "Granada" }),
+        oferta(),
         perfilForzado,
+        datos({ zona_ubicacion: "granada", modalidad: "presencial" }),
         juicio(),
       );
 
@@ -439,12 +606,17 @@ describe("calcularPuntuacion", () => {
 
     it("una oferta con todos los factores al maximo y sin penalizaciones da 100", () => {
       const resultado = calcularPuntuacion(
-        oferta({
-          ubicacion: "Granada",
-          texto: "Despliegues en AWS con firewalls. 2 anos de experiencia. " + TEXTO_NEUTRO,
-          sueldo: "35000-40000 EUR/ano",
-        }),
+        oferta({ texto: "Despliegues en AWS con firewalls. 2 anos de experiencia. " + TEXTO_NEUTRO }),
         perfilReal,
+        datos({
+          zona_ubicacion: "granada",
+          modalidad: "presencial",
+          sueldo_min: 35000,
+          sueldo_max: 40000,
+          sueldo_moneda: "EUR",
+          sueldo_periodo: "ano",
+          experiencia_anos_min: 2,
+        }),
         juicio(),
       );
 
@@ -458,10 +630,17 @@ describe("calcularPuntuacion", () => {
         oferta({
           titulo: "Cloud Engineer Junior",
           texto: "Trabajaras con AWS y redes. Pedimos 2 anos de experiencia. " + TEXTO_NEUTRO,
-          ubicacion: "Hybrid - Granada, Spain",
-          sueldo: "26000-30000 EUR/ano",
         }),
         perfilReal,
+        datos({
+          zona_ubicacion: "granada",
+          modalidad: "hibrido",
+          sueldo_min: 26000,
+          sueldo_max: 30000,
+          sueldo_moneda: "EUR",
+          sueldo_periodo: "ano",
+          experiencia_anos_min: 2,
+        }),
         juicio(),
       );
 
@@ -476,9 +655,9 @@ describe("calcularPuntuacion", () => {
         oferta({
           titulo: "Network Engineer",
           texto: "Administracion de redes y firewalls. " + TEXTO_NEUTRO,
-          ubicacion: "Madrid, Spain",
         }),
         perfilReal,
+        datos({ zona_ubicacion: "espana", modalidad: "presencial" }),
         juicio({ puesto: "aceptable", aprendizaje: "medio", tipo_empresa: "preferida" }),
       );
 
@@ -492,15 +671,22 @@ describe("calcularPuntuacion", () => {
         oferta({
           titulo: "Site Reliability Engineer",
           texto: "Startup. Trabajo con AWS. Pedimos 5 anos de experiencia. Solapamiento con el horario del Pacifico. " + TEXTO_NEUTRO,
-          ubicacion: "Remote - Worldwide",
-          sueldo: "60000-80000 USD/ano",
         }),
         perfilReal,
+        datos({
+          zona_ubicacion: "remoto_global",
+          modalidad: "remoto",
+          sueldo_min: 60000,
+          sueldo_max: 80000,
+          sueldo_moneda: "USD",
+          sueldo_periodo: "ano",
+          contrato: "freelance",
+          experiencia_anos_min: 5,
+        }),
         juicio({
           puesto: "aceptable",
           aprendizaje: "medio",
           tipo_empresa: "posible",
-          contrato: "freelance",
           huso_horario: "no_compatible",
         }),
       );
@@ -519,14 +705,17 @@ describe("calcularPuntuacion", () => {
         oferta({
           titulo: "Platform Engineer",
           texto: "Equipo de cloud. Exigimos aleman C1.",
-          ubicacion: "Remote, Germany",
         }),
         perfilReal,
+        datos({
+          zona_ubicacion: "remoto_europa",
+          modalidad: "remoto",
+          contrato: null,
+          idiomas_exigidos: [{ idioma: "de", nivel: "intermedio", obligatorio: true }],
+        }),
         juicio({
           aprendizaje: "medio",
           tipo_empresa: "desconocida",
-          contrato: "desconocido",
-          idioma: "no_compatible",
         }),
       );
 
@@ -541,7 +730,7 @@ describe("calcularPuntuacion", () => {
 
   describe("desglose", () => {
     it("registra la version, la prioridad y el total", () => {
-      const resultado = calcularPuntuacion(oferta(), perfilReal, juicio());
+      const resultado = calcularPuntuacion(oferta(), perfilReal, datos(), juicio());
 
       expect(resultado.desglose).toMatchObject({
         version: 1,
@@ -554,8 +743,9 @@ describe("calcularPuntuacion", () => {
       const perfilSueldo: Perfil = { ...perfilReal, prioridad_principal: "sueldo" };
 
       const resultado = calcularPuntuacion(
-        oferta({ sueldo: "26000-30000 EUR/ano" }),
+        oferta(),
         perfilSueldo,
+        datos({ sueldo_min: 26000, sueldo_max: 30000, sueldo_moneda: "EUR", sueldo_periodo: "ano" }),
         juicio(),
       );
 
@@ -567,31 +757,42 @@ describe("calcularPuntuacion", () => {
 
   describe("idempotencia y entradas", () => {
     it("dos llamadas con la misma entrada dan el mismo resultado", () => {
-      const o = oferta({ ubicacion: "Madrid", sueldo: "26000-30000 EUR/ano" });
+      const o = oferta({ ubicacion: "Madrid" });
+      const d = datos({ zona_ubicacion: "espana", modalidad: "presencial", sueldo_min: 26000, sueldo_max: 30000, sueldo_moneda: "EUR", sueldo_periodo: "ano" });
       const j = juicio({ aprendizaje: "medio" });
 
-      const primera = calcularPuntuacion(o, perfilReal, j);
-      const segunda = calcularPuntuacion(o, perfilReal, j);
+      const primera = calcularPuntuacion(o, perfilReal, d, j);
+      const segunda = calcularPuntuacion(o, perfilReal, d, j);
 
       expect(segunda).toEqual(primera);
     });
 
-    it("no modifica la oferta, el perfil ni el juicio", () => {
+    it("no modifica la oferta, el perfil, los datos ni la valoracion", () => {
       const o = oferta({
         titulo: "Cloud Engineer",
         texto: "AWS y firewalls. 3 anos de experiencia. " + TEXTO_NEUTRO,
-        ubicacion: "Madrid; Granada",
-        sueldo: "30000-40000 EUR/ano",
       });
-      const j = juicio({ idioma: "no_compatible" });
+      const d = datos({
+        zona_ubicacion: "espana",
+        modalidad: "presencial",
+        sueldo_min: 30000,
+        sueldo_max: 40000,
+        sueldo_moneda: "EUR",
+        sueldo_periodo: "ano",
+        experiencia_anos_min: 3,
+        idiomas_exigidos: [{ idioma: "de", nivel: "avanzado", obligatorio: true }],
+      });
+      const j = juicio({ huso_horario: "no_compatible" });
       const ofertaAntes = structuredClone(o);
       const perfilAntes = structuredClone(perfilReal);
+      const datosAntes = structuredClone(d);
       const juicioAntes = structuredClone(j);
 
-      calcularPuntuacion(o, perfilReal, j);
+      calcularPuntuacion(o, perfilReal, d, j);
 
       expect(o).toEqual(ofertaAntes);
       expect(perfilReal).toEqual(perfilAntes);
+      expect(d).toEqual(datosAntes);
       expect(j).toEqual(juicioAntes);
     });
   });

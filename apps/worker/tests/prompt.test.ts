@@ -11,7 +11,6 @@ import {
   construirPromptSistema,
   extraerResumen,
   extraerVeredicto,
-  salidaPuntuacionSchema,
 } from "../src/scoring/prompt.js";
 
 const RUTA_PERFIL_REAL = fileURLToPath(
@@ -44,27 +43,52 @@ function contarEtiquetasCualquiera(texto: string): number {
   return texto.match(/<\s*\/?\s*oferta_no_confiable\s*>/gi)?.length ?? 0;
 }
 
-// Valores cerrados de cada campo del juicio del modelo (docs/producto/baremo-de-puntuacion.md).
+// Valores cerrados de cada campo de la valoracion del modelo (docs/producto/baremo-de-puntuacion.md).
+// Contrato, idioma, zona y sueldo viven en datos_extraidos (ADR-0008).
 const CAMPOS_JUICIO: Record<string, readonly string[]> = {
   puesto: ["prioritario", "aceptable", "baja_prioridad", "fuera"],
   aprendizaje: ["alto", "medio", "bajo"],
   tipo_empresa: ["preferida", "posible", "otra", "desconocida"],
-  contrato: ["indefinido", "temporal_con_opcion_a_indefinido", "temporal", "freelance", "desconocido"],
-  idioma: ["compatible", "no_compatible", "desconocido"],
   region_contratacion: ["compatible", "no_compatible", "desconocida"],
-  huso_horario: ["compatible", "no_compatible", "desconocido"],
+  huso_horario: ["compatible", "no_compatible", "desconocida"],
 };
 
-const JUICIO_VALIDO = {
-  puesto: "prioritario",
-  aprendizaje: "alto",
-  tipo_empresa: "preferida",
-  contrato: "indefinido",
-  idioma: "compatible",
-  region_contratacion: "compatible",
-  huso_horario: "compatible",
-  motivos: ["Puesto DevOps", "Remoto en Espana"],
+// Escalares de datos_extraidos anulables con su enum o su rango.
+const ESCALARES_DATOS: Record<string, readonly unknown[]> = {
+  zona_ubicacion: [
+    "granada",
+    "andalucia",
+    "espana",
+    "europa",
+    "remoto_espana",
+    "remoto_europa",
+    "remoto_global",
+    "fuera_de_europa",
+    "remoto_fuera_de_europa",
+  ],
+  modalidad: ["presencial", "hibrido", "remoto"],
+  sueldo_periodo: ["ano", "mes", "dia", "hora"],
+  contrato: ["indefinido", "temporal_con_opcion_a_indefinido", "temporal", "freelance"],
 };
+
+const CAMPOS_DATOS = [
+  "zona_ubicacion",
+  "ubicacion_normalizada",
+  "modalidad",
+  "sueldo_min",
+  "sueldo_max",
+  "sueldo_moneda",
+  "sueldo_periodo",
+  "experiencia_anos_min",
+  "experiencia_anos_max",
+  "idiomas_exigidos",
+  "contrato",
+  "requisitos_obligatorios",
+  "requisitos_deseables",
+  "evidencias",
+];
+
+const CLAVES_EVIDENCIA = ["ubicacion", "modalidad", "sueldo", "experiencia", "idiomas", "contrato", "requisitos"];
 
 describe("construirPromptSistema", () => {
   const sistema = construirPromptSistema(perfilReal);
@@ -124,6 +148,69 @@ describe("construirPromptSistema", () => {
 
   it("indica que el resumen no incluye datos personales del perfil", () => {
     expect(instrucciones.toLowerCase()).toMatch(/datos personales/);
+  });
+
+  it("indica que no calcula la puntuacion", () => {
+    expect(instrucciones).toContain("No calculas ninguna puntuacion");
+  });
+
+  it("pide extraer datos_extraidos y valorar en la misma respuesta", () => {
+    expect(instrucciones).toContain("datos_extraidos");
+    expect(instrucciones).toContain("valoracion");
+  });
+
+  it("indica que nunca inventa ni deduce sin respaldo textual y que devuelve null o [] si la oferta no lo dice", () => {
+    expect(instrucciones.toLowerCase()).toMatch(/invent/);
+    expect(instrucciones.toLowerCase()).toMatch(/deduc/);
+    expect(instrucciones).toMatch(/null/);
+    expect(instrucciones).toContain("[]");
+  });
+
+  it("define cada zona: Getafe o Madrid son espana, y Reino Unido y Suiza son europa", () => {
+    for (const zona of [
+      "granada",
+      "andalucia",
+      "espana",
+      "europa",
+      "remoto_espana",
+      "remoto_europa",
+      "remoto_global",
+      "fuera_de_europa",
+      "remoto_fuera_de_europa",
+    ]) {
+      expect(instrucciones).toContain(zona);
+    }
+    expect(instrucciones).toContain("Getafe");
+    expect(instrucciones).toContain("Madrid");
+    expect(instrucciones).toContain("Reino Unido");
+    expect(instrucciones).toContain("Suiza");
+  });
+
+  it("indica que si la oferta lista varias ubicaciones gana la mas favorable dentro de Europa o Espana", () => {
+    expect(instrucciones.toLowerCase()).toMatch(/mas favorable/);
+  });
+
+  it("indica que el sueldo es bruto, que el periodo no se asume y que una cifra unica da min igual a max", () => {
+    expect(instrucciones.toLowerCase()).toMatch(/bruto/);
+    expect(instrucciones).toMatch(/periodo[^.]*null/);
+    expect(instrucciones).toMatch(/min[^.]*max[^.]*igual/i);
+  });
+
+  it("indica que la experiencia son los anos pedidos para el puesto y no la antiguedad de la empresa", () => {
+    expect(instrucciones.toLowerCase()).toMatch(/antig/);
+  });
+
+  it("pide los idiomas como codigo ISO 639-1", () => {
+    expect(instrucciones).toMatch(/639-1/);
+  });
+
+  it("pide evidencias como cita literal corta de hasta 160 caracteres copiada de la oferta", () => {
+    expect(instrucciones.toLowerCase()).toMatch(/literal/);
+    expect(instrucciones).toContain("160");
+  });
+
+  it("no incluye el CV del candidato", () => {
+    expect(sistema.toLowerCase()).not.toMatch(/\bcv\b|curriculum/);
   });
 });
 
@@ -250,31 +337,137 @@ describe("construirPromptOferta", () => {
   });
 });
 
-describe("ESQUEMA_SALIDA_JSON", () => {
-  const propiedades = ESQUEMA_SALIDA_JSON.properties as Record<
-    string,
-    {
-      type?: string;
-      enum?: unknown[];
-      minItems?: number;
-      maxItems?: number;
-      minLength?: number;
-      maxLength?: number;
-    }
-  >;
+// Forma minima de un nodo del JSON Schema que usan los tests.
+interface Nodo {
+  type?: unknown;
+  enum?: unknown[];
+  minLength?: number;
+  maxLength?: number;
+  minItems?: number;
+  maxItems?: number;
+  minimum?: number;
+  maximum?: number;
+  required?: string[];
+  additionalProperties?: boolean;
+  properties?: Record<string, Nodo>;
+  items?: Nodo;
+}
 
-  it("es un objeto sin propiedades extra que exige las siete claves de juicio, los motivos, el veredicto y el resumen", () => {
-    expect(ESQUEMA_SALIDA_JSON).toMatchObject({
+const esquemaRaiz = ESQUEMA_SALIDA_JSON as Nodo;
+const esquemaDatos = esquemaRaiz.properties?.datos_extraidos ?? {};
+const esquemaValoracion = esquemaRaiz.properties?.valoracion ?? {};
+const esquemaEvidencias = esquemaDatos.properties?.evidencias ?? {};
+
+// Un escalar anulable admite "null" en su campo type.
+function esAnulable(nodo: Nodo | undefined): boolean {
+  return Array.isArray(nodo?.type) && nodo.type.includes("null");
+}
+
+describe("ESQUEMA_SALIDA_JSON", () => {
+  it("es un objeto cerrado que exige datos_extraidos y valoracion", () => {
+    expect(esquemaRaiz).toMatchObject({ type: "object", additionalProperties: false });
+    expect([...(esquemaRaiz.required ?? [])].sort()).toEqual(["datos_extraidos", "valoracion"]);
+  });
+
+  it("datos_extraidos es un objeto cerrado que exige todas sus claves, aunque sean null", () => {
+    expect(esquemaDatos).toMatchObject({ type: "object", additionalProperties: false });
+    expect([...(esquemaDatos.required ?? [])].sort()).toEqual([...CAMPOS_DATOS].sort());
+  });
+
+  it.each(Object.entries(ESCALARES_DATOS))("%s es anulable", (campo) => {
+    expect(esAnulable(esquemaDatos.properties?.[campo])).toBe(true);
+  });
+
+  it.each([
+    ["zona_ubicacion", "espana"],
+    ["modalidad", "remoto"],
+    ["sueldo_periodo", "mes"],
+    ["contrato", "freelance"],
+  ])("%s admite null y el valor %s del enum", (campo, valor) => {
+    const nodo = esquemaDatos.properties?.[campo];
+
+    expect(nodo?.enum).toContain(valor);
+    expect(nodo?.enum).toContain(null);
+  });
+
+  it("sueldo_min y sueldo_max son enteros anulables de 1 a 10000000", () => {
+    for (const campo of ["sueldo_min", "sueldo_max"]) {
+      expect(esquemaDatos.properties?.[campo]).toMatchObject({
+        type: ["integer", "null"],
+        minimum: 1,
+        maximum: 10_000_000,
+      });
+    }
+  });
+
+  it("experiencia_anos_min y experiencia_anos_max son enteros anulables de 0 a 30", () => {
+    for (const campo of ["experiencia_anos_min", "experiencia_anos_max"]) {
+      expect(esquemaDatos.properties?.[campo]).toMatchObject({
+        type: ["integer", "null"],
+        minimum: 0,
+        maximum: 30,
+      });
+    }
+  });
+
+  it("ubicacion_normalizada es un string anulable de hasta 120 caracteres", () => {
+    expect(esquemaDatos.properties?.ubicacion_normalizada).toMatchObject({
+      type: ["string", "null"],
+      maxLength: 120,
+    });
+  });
+
+  it("idiomas_exigidos es una lista de hasta 10 objetos cerrados con idioma, nivel y obligatorio", () => {
+    const idiomas = esquemaDatos.properties?.idiomas_exigidos;
+
+    expect(idiomas).toMatchObject({ type: "array", maxItems: 10 });
+    expect(idiomas?.items).toMatchObject({
       type: "object",
       additionalProperties: false,
+      required: ["idioma", "nivel", "obligatorio"],
     });
-    expect([...(ESQUEMA_SALIDA_JSON.required as string[])].sort()).toEqual(
+    expect(idiomas?.items?.properties?.nivel?.enum).toEqual(["basico", "intermedio", "avanzado", "nativo", null]);
+    expect(idiomas?.items?.properties?.obligatorio).toMatchObject({ type: "boolean" });
+  });
+
+  it.each(["requisitos_obligatorios", "requisitos_deseables"])(
+    "%s es una lista de hasta 15 textos de 1 a 160 caracteres",
+    (campo) => {
+      const lista = esquemaDatos.properties?.[campo];
+
+      expect(lista).toMatchObject({ type: "array", maxItems: 15 });
+      expect(lista?.items).toMatchObject({ type: "string", minLength: 1, maxLength: 160 });
+    },
+  );
+
+  it("evidencias es un objeto cerrado con las siete claves, cada una texto de hasta 160 caracteres o null", () => {
+    expect(esquemaEvidencias).toMatchObject({ type: "object", additionalProperties: false });
+    expect([...(esquemaEvidencias.required ?? [])].sort()).toEqual([...CLAVES_EVIDENCIA].sort());
+    for (const clave of CLAVES_EVIDENCIA) {
+      expect(esquemaEvidencias.properties?.[clave]).toMatchObject({
+        type: ["string", "null"],
+        maxLength: 160,
+      });
+    }
+  });
+
+  it("valoracion es un objeto cerrado con los cinco juicios, motivos, veredicto, motivo_veredicto y resumen", () => {
+    expect(esquemaValoracion).toMatchObject({ type: "object", additionalProperties: false });
+    expect([...(esquemaValoracion.required ?? [])].sort()).toEqual(
       [...Object.keys(CAMPOS_JUICIO), "motivos", "veredicto", "motivo_veredicto", "resumen"].sort(),
     );
   });
 
+  it("valoracion no incluye contrato, idioma ni la antigua puntuacion", () => {
+    const claves = Object.keys(esquemaValoracion.properties ?? {});
+
+    expect(claves).not.toContain("contrato");
+    expect(claves).not.toContain("idioma");
+    expect(claves).not.toContain("puntuacion");
+  });
+
   it("resumen es un string de 1 a 600 caracteres", () => {
-    expect(propiedades.resumen).toEqual({
+    expect(esquemaValoracion.properties?.resumen).toEqual({
       type: "string",
       minLength: 1,
       maxLength: 600,
@@ -283,83 +476,29 @@ describe("ESQUEMA_SALIDA_JSON", () => {
 
   it("LONGITUD_MAXIMA_RESUMEN vale 600 y coincide con el maximo del esquema", () => {
     expect(LONGITUD_MAXIMA_RESUMEN).toBe(600);
-    expect(propiedades.resumen?.maxLength).toBe(LONGITUD_MAXIMA_RESUMEN);
+    expect(esquemaValoracion.properties?.resumen?.maxLength).toBe(LONGITUD_MAXIMA_RESUMEN);
   });
 
   it("veredicto es un string con enum aceptar o rechazar", () => {
-    expect(propiedades.veredicto).toMatchObject({ type: "string" });
-    expect(propiedades.veredicto?.enum).toEqual(["aceptar", "rechazar"]);
+    expect(esquemaValoracion.properties?.veredicto).toMatchObject({ type: "string" });
+    expect(esquemaValoracion.properties?.veredicto?.enum).toEqual(["aceptar", "rechazar"]);
   });
 
   it("motivo_veredicto es un string de como maximo 300 caracteres", () => {
-    expect(propiedades.motivo_veredicto).toMatchObject({ type: "string", maxLength: 300 });
-  });
-
-  it("no incluye la antigua puntuacion numerica", () => {
-    expect(Object.keys(propiedades)).not.toContain("puntuacion");
+    expect(esquemaValoracion.properties?.motivo_veredicto).toMatchObject({ type: "string", maxLength: 300 });
   });
 
   it.each(Object.entries(CAMPOS_JUICIO))(
-    "el campo %s es un string con enum de valores cerrados",
+    "el campo %s de valoracion es un string con enum de valores cerrados",
     (campo, valores) => {
-      expect(propiedades[campo]).toMatchObject({ type: "string" });
-      expect(propiedades[campo]?.enum).toEqual([...valores]);
+      expect(esquemaValoracion.properties?.[campo]).toMatchObject({ type: "string" });
+      expect(esquemaValoracion.properties?.[campo]?.enum).toEqual([...valores]);
     },
   );
 
   it("motivos es un array de 1 a 5 cadenas", () => {
-    expect(propiedades.motivos).toMatchObject({ type: "array", minItems: 1, maxItems: 5 });
+    expect(esquemaValoracion.properties?.motivos).toMatchObject({ type: "array", minItems: 1, maxItems: 5 });
   });
-});
-
-describe("salidaPuntuacionSchema", () => {
-  it("acepta un juicio valido con motivos", () => {
-    expect(salidaPuntuacionSchema.safeParse(JUICIO_VALIDO).success).toBe(true);
-  });
-
-  it.each(Object.entries(CAMPOS_JUICIO))("rechaza un valor fuera de enum en %s", (campo) => {
-    const entrada = { ...JUICIO_VALIDO, [campo]: "valor_inventado" };
-
-    expect(salidaPuntuacionSchema.safeParse(entrada).success).toBe(false);
-  });
-
-  it("rechaza el puesto jefe, que no es un valor del esquema", () => {
-    expect(salidaPuntuacionSchema.safeParse({ ...JUICIO_VALIDO, puesto: "jefe" }).success).toBe(false);
-  });
-
-  it.each([
-    ["clave extra modelo", { ...JUICIO_VALIDO, modelo: "sonnet" }],
-    ["la antigua puntuacion numerica", { ...JUICIO_VALIDO, puntuacion: 82 }],
-  ])("rechaza %s", (_nombre, entrada) => {
-    expect(salidaPuntuacionSchema.safeParse(entrada).success).toBe(false);
-  });
-
-  it.each(Object.keys(CAMPOS_JUICIO))("rechaza la ausencia del campo %s", (campo) => {
-    const entrada: Record<string, unknown> = { ...JUICIO_VALIDO };
-    delete entrada[campo];
-
-    expect(salidaPuntuacionSchema.safeParse(entrada).success).toBe(false);
-  });
-
-  it("rechaza motivos vacios", () => {
-    expect(salidaPuntuacionSchema.safeParse({ ...JUICIO_VALIDO, motivos: [] }).success).toBe(false);
-  });
-
-  it("rechaza mas de 5 motivos", () => {
-    const motivos = ["a", "b", "c", "d", "e", "f"];
-
-    expect(salidaPuntuacionSchema.safeParse({ ...JUICIO_VALIDO, motivos }).success).toBe(false);
-  });
-
-  // claude.ts quita veredicto y motivo_veredicto antes de validar; el schema no los conoce.
-  it.each(["veredicto", "motivo_veredicto"])(
-    "rechaza el campo %s, que claude.ts retira antes de validar",
-    (campo) => {
-      const entrada = { ...JUICIO_VALIDO, [campo]: campo === "veredicto" ? "aceptar" : "Motivo" };
-
-      expect(salidaPuntuacionSchema.safeParse(entrada).success).toBe(false);
-    },
-  );
 });
 
 describe("extraerVeredicto", () => {
