@@ -55,7 +55,7 @@ export interface OpcionesPuntuacion {
 }
 
 const MAX_TURNOS = 3;
-const MAX_LLAMADAS_DIA_DEFECTO = 30;
+const MAX_LLAMADAS_DIA_DEFECTO = 60;
 const TIMEOUT_MS_DEFECTO = 120000;
 const LONGITUD_DETALLE = 300;
 const VARIABLES_ENTORNO = ["PATH", "HOME", "LANG", "CLAUDE_CODE_OAUTH_TOKEN"] as const;
