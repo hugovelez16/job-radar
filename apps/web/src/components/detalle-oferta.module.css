@@ -260,6 +260,30 @@
   }
 }
 
+.columnaPrincipal {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  min-width: 0;
+}
+
+.descripcionScroll {
+  min-width: 0;
+}
+
+.descripcionScroll:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (min-width: 960px) {
+  .descripcionScroll {
+    max-height: 38rem;
+    overflow-y: auto;
+    padding-right: 0.5rem;
+  }
+}
+
 .tarjeta {
   background-color: var(--card);
   border: 1px solid var(--border);
