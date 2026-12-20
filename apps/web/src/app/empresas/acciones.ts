@@ -64,6 +64,7 @@ export async function decidirEmpresa(
 
   const actualizada = await actualizarEstadoEmpresa(obtenerDb(), empresaId, decision);
   revalidatePath("/empresas");
+  revalidatePath(`/empresas/${empresaId}`);
 
   if (!actualizada) {
     return { ok: false, error: MENSAJE_NO_DISPONIBLE };

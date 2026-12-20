@@ -129,3 +129,25 @@ export function etiquetaResultadoPasada(resultado: ResultadoUltimaPasadaEmpresa)
 export function formatearFechaPasada(fecha: Date): string {
   return FORMATEADOR_FECHA.format(fecha);
 }
+
+/**
+ * Valida que una URL externa use esquema http o https. Devuelve la URL recortada o null.
+ */
+export function urlWebSegura(url: string | null | undefined): string | null {
+  if (typeof url !== "string") {
+    return null;
+  }
+  const limpia = url.trim();
+  if (limpia === "" || !/^https?:\/\//i.test(limpia)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(limpia);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return limpia;
+  } catch {
+    return null;
+  }
+}

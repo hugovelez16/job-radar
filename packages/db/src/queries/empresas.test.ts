@@ -2,18 +2,103 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   insertarEmpresa,
   insertarOferta,
+  insertarPuntuacion,
   openTestDb,
   truncateTables,
   type Db,
   type TestDb,
 } from "../../tests/helpers";
-import { ejecuciones, empresas } from "../schema";
+import { ejecuciones, empresas, estadosOferta } from "../schema";
 import {
   actualizarEstadoEmpresa,
   contarEmpresas,
+  extraerErroresPasadasEmpresa,
   LIMITE_EMPRESAS_POR_DEFECTO,
   listarEmpresas,
+  obtenerDetalleEmpresa,
 } from "./empresas";
+
+describe("extraerErroresPasadasEmpresa", () => {
+  it("filtra por empresaId, clasifica con codigos cerrados, agrupa duplicados por pasada y sanea mensajes crudos", () => {
+    const fecha2 = new Date("2026-12-11T08:00:00Z");
+    const fecha1 = new Date("2026-12-10T20:00:00Z");
+
+    const errores = extraerErroresPasadasEmpresa(7, [
+      {
+        id: 12,
+        inicio: fecha2,
+        resultado: "parcial",
+        errores: [
+          { empresaId: 7, mensaje: "Error HTTP 502 en https://interno.local/token=secreto" },
+          { empresaId: 7, mensaje: "Timeout en /srv/app/conector.ts password=oculto" },
+          { empresaId: 7, mensaje: "[WARNING] Sin ofertas desde hace 4 dias" },
+          { empresaId: 9, mensaje: 'Sin conector para ats "workable"' },
+          { empresaId: 0, mensaje: "ECONNREFUSED 10.0.0.1:5432" },
+        ],
+      },
+      {
+        id: 11,
+        inicio: fecha1,
+        resultado: "error",
+        errores: [
+          {
+            empresaId: 7,
+            mensaje: "Oferta 44 sin puntuar: <script>alert(1)</script> /var/log/secret",
+          },
+          { empresaId: 7, mensaje: 12345 },
+        ],
+      },
+      {
+        id: 10,
+        inicio: new Date("2026-12-10T08:00:00Z"),
+        resultado: "ok",
+        errores: null,
+      },
+    ]);
+
+    expect(errores).toEqual([
+      {
+        ejecucionId: 12,
+        fecha: fecha2,
+        resultadoEjecucion: "parcial",
+        codigo: "error_conector",
+        esAviso: false,
+        ocurrencias: 2,
+      },
+      {
+        ejecucionId: 12,
+        fecha: fecha2,
+        resultadoEjecucion: "parcial",
+        codigo: "sin_ofertas",
+        esAviso: true,
+        ocurrencias: 1,
+      },
+      {
+        ejecucionId: 11,
+        fecha: fecha1,
+        resultadoEjecucion: "error",
+        codigo: "error_puntuacion",
+        esAviso: true,
+        ocurrencias: 1,
+      },
+      {
+        ejecucionId: 11,
+        fecha: fecha1,
+        resultadoEjecucion: "error",
+        codigo: "error_conector",
+        esAviso: false,
+        ocurrencias: 1,
+      },
+    ]);
+
+    const serializado = JSON.stringify(errores);
+    expect(serializado).not.toContain("secreto");
+    expect(serializado).not.toContain("password=oculto");
+    expect(serializado).not.toContain("/srv/app");
+    expect(serializado).not.toContain("<script>");
+    expect(serializado).not.toContain("10.0.0.1");
+  });
+});
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas de empresas", () => {
   let base: TestDb;
@@ -259,5 +344,143 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas de empresas", () => {
         [cand2, "descartada"],
       ]),
     );
+  });
+
+  it("obtenerDetalleEmpresa devuelve null si la empresa no existe", async () => {
+    expect(await obtenerDetalleEmpresa(db, 999_999)).toBeNull();
+  });
+
+  it("obtenerDetalleEmpresa devuelve campos, ofertas ordenadas y errores saneados de la empresa", async () => {
+    const creadaEn = new Date("2026-12-01T10:00:00Z");
+    const empresaId = await insertarEmpresa(db, {
+      nombre: "NubeSur Sistemas",
+      estado: "aprobada",
+      ats: "greenhouse",
+      atsSlug: "nubesur",
+      urlEmpleo: "https://boards.greenhouse.io/nubesur",
+      creadaEn,
+    });
+    const otraEmpresaId = await insertarEmpresa(db, {
+      nombre: "Otra SA",
+      estado: "aprobada",
+      ats: "lever",
+      atsSlug: "otra",
+    });
+
+    const ofertaActivaAlta = await insertarOferta(db, {
+      empresaId,
+      idExterno: "a1",
+      titulo: "Platform Engineer",
+      ubicacion: "Granada",
+      sueldo: "55.000 EUR",
+      desaparecida: false,
+    });
+    await insertarPuntuacion(db, {
+      ofertaId: ofertaActivaAlta,
+      puntuacion: 90,
+      motivo: "Encaje alto",
+    });
+    await db.insert(estadosOferta).values({ ofertaId: ofertaActivaAlta, estado: "interesa" });
+
+    const ofertaActivaSinPuntuar = await insertarOferta(db, {
+      empresaId,
+      idExterno: "a2",
+      titulo: "Backend Go",
+      ubicacion: null,
+      sueldo: null,
+      desaparecida: false,
+    });
+
+    const ofertaDesaparecida = await insertarOferta(db, {
+      empresaId,
+      idExterno: "d1",
+      titulo: "SRE Antigua",
+      desaparecida: true,
+    });
+    await insertarPuntuacion(db, {
+      ofertaId: ofertaDesaparecida,
+      puntuacion: 95,
+      motivo: "Muy buena",
+    });
+
+    // Oferta de otra empresa: no debe aparecer.
+    await insertarOferta(db, {
+      empresaId: otraEmpresaId,
+      ats: "lever",
+      atsSlug: "otra",
+      idExterno: "o1",
+      titulo: "Ajena",
+    });
+
+    const inicio1 = new Date("2026-12-10T08:00:00Z");
+    const inicio2 = new Date("2026-12-10T20:00:00Z");
+    const [ej1] = await db
+      .insert(ejecuciones)
+      .values({
+        inicio: inicio1,
+        fin: new Date("2026-12-10T08:01:00Z"),
+        resultado: "ok",
+        errores: [{ empresaId: otraEmpresaId, mensaje: "Error ajeno" }],
+      })
+      .returning({ id: ejecuciones.id });
+    const [ej2] = await db
+      .insert(ejecuciones)
+      .values({
+        inicio: inicio2,
+        fin: new Date("2026-12-10T20:01:00Z"),
+        resultado: "parcial",
+        errores: [
+          { empresaId, mensaje: "Error HTTP 500 en /srv/secretos/token=abc" },
+          { empresaId: otraEmpresaId, mensaje: "Error otra empresa" },
+        ],
+      })
+      .returning({ id: ejecuciones.id });
+
+    const detalle = await obtenerDetalleEmpresa(db, empresaId);
+    expect(detalle).not.toBeNull();
+    expect(detalle).toMatchObject({
+      id: empresaId,
+      nombre: "NubeSur Sistemas",
+      estado: "aprobada",
+      ats: "greenhouse",
+      atsSlug: "nubesur",
+      urlEmpleo: "https://boards.greenhouse.io/nubesur",
+      creadaEn,
+      ofertasActivas: 2,
+    });
+
+    expect(detalle?.ofertas.map((o) => o.id)).toEqual([
+      ofertaActivaAlta,
+      ofertaActivaSinPuntuar,
+      ofertaDesaparecida,
+    ]);
+    expect(detalle?.ofertas[0]).toMatchObject({
+      id: ofertaActivaAlta,
+      titulo: "Platform Engineer",
+      puntuacion: 90,
+      estado: "interesa",
+      desaparecida: false,
+    });
+    expect(detalle?.ofertas[1]).toMatchObject({
+      id: ofertaActivaSinPuntuar,
+      puntuacion: null,
+      estado: "nueva",
+      desaparecida: false,
+    });
+    expect(detalle?.ofertas[2]?.desaparecida).toBe(true);
+
+    expect(ej1?.id).toBeDefined();
+    expect(detalle?.erroresRecientes).toEqual([
+      {
+        ejecucionId: ej2?.id,
+        fecha: inicio2,
+        resultadoEjecucion: "parcial",
+        codigo: "error_conector",
+        esAviso: false,
+        ocurrencias: 1,
+      },
+    ]);
+    expect(JSON.stringify(detalle)).not.toContain("/srv/secretos");
+    expect(JSON.stringify(detalle)).not.toContain("token=abc");
   });
 });
