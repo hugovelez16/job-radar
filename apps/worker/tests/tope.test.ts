@@ -1,5 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { createDb, empresas, ofertas, puntuaciones, type Db } from "@job-radar/db";
+import {
+  asistenteMensajes,
+  createDb,
+  empresas,
+  ofertas,
+  puntuaciones,
+  type Db,
+} from "@job-radar/db";
 import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
@@ -71,7 +79,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("crearTopeDiario", () => {
 
   beforeEach(async () => {
     await db.execute(
-      sql`TRUNCATE TABLE empresas, ofertas, puntuaciones, estados_oferta, ejecuciones RESTART IDENTITY CASCADE`,
+      sql`TRUNCATE TABLE empresas, ofertas, puntuaciones, estados_oferta, ejecuciones, asistente_mensajes RESTART IDENTITY CASCADE`,
     );
     const [empresa] = await db
       .insert(empresas)
@@ -161,6 +169,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("crearTopeDiario", () => {
 
     expect(tope.restantes()).toBe(0);
     expect(tope.consumir()).toBe(false);
+  });
+
+  it("suma las llamadas del asistente del dia (cualquier resultado) y no las de otro dia", async () => {
+    const sesionId = randomUUID();
+    const mensaje = (
+      rol: "usuario" | "asistente",
+      resultado: "en_curso" | "ok" | "error" | "timeout",
+      creadoEn: Date,
+    ) => ({ sesionId, rol, texto: "", resultado, creadoEn });
+    await puntuar(new Date("2026-03-15T08:00:00Z"));
+    await db
+      .insert(asistenteMensajes)
+      .values([
+        mensaje("asistente", "ok", new Date("2026-03-15T09:00:00Z")),
+        mensaje("asistente", "error", new Date("2026-03-15T09:30:00Z")),
+        mensaje("asistente", "en_curso", new Date("2026-03-15T09:45:00Z")),
+        // El mensaje del usuario no es una llamada al CLI.
+        mensaje("usuario", "ok", new Date("2026-03-15T09:00:00Z")),
+        // Ayer UTC: no cuenta.
+        mensaje("asistente", "ok", new Date("2026-03-14T23:59:59.999Z")),
+      ]);
+
+    const tope = await crearTopeDiario({ db, maximo: 10, ahora: () => AHORA });
+
+    // 1 puntuacion + 3 llamadas del asistente de hoy.
+    expect(tope.restantes()).toBe(6);
   });
 
   it("con maximo 0 no permite consumir", async () => {

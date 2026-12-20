@@ -24,6 +24,7 @@ import { enviarCandidatas } from "./bot/enviar-candidatas.js";
 import { iniciarEscucha } from "./bot/escuchar.js";
 import { crearClienteTelegram } from "./bot/telegram.js";
 import { esPasadaDeManana } from "./bot/manana.js";
+import { iniciarAsistente } from "./asistente/iniciar.js";
 import { conectores } from "./conectores.js";
 import { crearCandado, esPrimerArranque, lanzarPasadaConCupo } from "./pasada-a-demanda.js";
 import { enviarResumenDiario } from "./resumen-diario.js";
@@ -182,6 +183,26 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
       "Falta CLAUDE_CODE_OAUTH_TOKEN: las ofertas no se puntuan",
     );
   }
+  // Asistente conversacional (ADR-0006). Un fallo se registra y el worker sigue sin el asistente.
+  let asistente: Awaited<ReturnType<typeof iniciarAsistente>> = null;
+  try {
+    if (puntuacion !== null) {
+      asistente = await iniciarAsistente({
+        env,
+        db,
+        perfil: puntuacion.perfil,
+        tope: puntuacion.opciones.tope,
+      });
+    } else if (env.ASISTENTE_ACTIVO === "1") {
+      console.warn(
+        "[WARNING] Asistente desactivado: la puntuacion con claude -p no esta disponible",
+      );
+    }
+  } catch (error) {
+    // Solo el nombre del error: el mensaje podria arrastrar valores de configuracion.
+    const nombreError = error instanceof Error ? error.name : "Error";
+    console.error(`[ERROR] No se pudo iniciar el asistente: ${nombreError}`);
+  }
   const repositorio = crearRepositorioPasada(db);
 
   // Recepcion de los botones de estado. Solo con el bot activo.
@@ -316,9 +337,15 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     cerrando = true;
     console.log(`[INFO] Senal ${senal} recibida: deteniendo el worker`);
     planificador.detener();
-    // La escucha se detiene antes de cerrar el pool: sus actualizaciones usan la BD.
+    // La escucha y el asistente se detienen antes de cerrar el pool: usan la BD.
     const parada = escucha === null ? Promise.resolve() : escucha.detener();
     parada
+      .then(() =>
+        // Un fallo al detener el asistente no debe impedir el cierre del pool.
+        asistente?.detener().catch((error: unknown) => {
+          console.error(`[ERROR] No se pudo detener el asistente: ${mensajeDe(error)}`);
+        }),
+      )
       .then(() => pool.end())
       .catch((error: unknown) => {
         console.error(`[ERROR] No se pudo cerrar el pool de base de datos: ${mensajeDe(error)}`);
