@@ -91,6 +91,9 @@ describe("ListaEjecuciones", () => {
     expect(html).toContain("General");
     expect(html).toContain("Tope diario de puntuacion alcanzado");
     expect(html).toContain("Sin errores");
+    expect(html).toContain('href="/ejecuciones/2"');
+    expect(html).toContain('href="/ejecuciones/1"');
+    expect(html).toContain('href="/ejecuciones/3"');
   });
 
   it("muestra paginacion cuando hay varias paginas", () => {

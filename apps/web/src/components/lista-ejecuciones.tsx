@@ -6,6 +6,7 @@ import {
   formatearFechaEjecucion,
   textoErrorEjecucion,
 } from "../lib/ejecuciones/listado";
+import { EnlaceFila } from "./enlace-fila";
 import styles from "./lista-ejecuciones.module.css";
 
 export interface PropsListaEjecuciones {
@@ -87,12 +88,17 @@ export function ListaEjecuciones({
                   return (
                     <tr key={fila.id}>
                       <td className={styles.celdaInicio} data-label="Inicio">
-                        <time
-                          className={styles.fechaInicio}
-                          dateTime={fila.inicio.toISOString()}
+                        <EnlaceFila
+                          className={styles.enlaceEjecucion}
+                          href={`/ejecuciones/${fila.id}`}
                         >
-                          {formatearFechaEjecucion(fila.inicio)}
-                        </time>
+                          <time
+                            className={styles.fechaInicio}
+                            dateTime={fila.inicio.toISOString()}
+                          >
+                            {formatearFechaEjecucion(fila.inicio)}
+                          </time>
+                        </EnlaceFila>
                       </td>
                       <td data-label="Duracion">
                         <span className={styles.valorNumerico}>
