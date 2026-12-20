@@ -160,6 +160,78 @@ for (const [comando, esperado] of envoltorios) {
   });
 }
 
+// Issue 88 (M7): bypasses por expansion en posicion de comando, prefijos nuevos,
+// alias/hooksPath, gh workflow run y campos @fichero de graphql.
+const bypasses88 = [
+  // expansion en posicion de comando
+  ['G=git; $G push origin main', true],
+  ['G=git && $G push origin main', true],
+  ['G=git; ${G} push origin main', true],
+  ['G=git; $G push origin fix/x', false],
+  ['G=git; $G status', false],
+  ['$G push origin feat/x', true],
+  ['$(echo git) push origin main', true],
+  ['`echo git` push origin main', true],
+  ['"$(echo git)" push origin main', true],
+  ['$(date)', true],
+  ['echo $HOME', false],
+  ['echo $(date) && git status', false],
+  ['git commit -m "x $(date)"', false],
+  ['git commit -m "x `date`"', false],
+  ['git push origin fix/x', false],
+  ['A=1 git status', false],
+  // env -S
+  ['env -S "git push origin main"', true],
+  ['env -S"git push origin main"', true],
+  ['env -S "git status"', false],
+  ['env -i git status', false],
+  // prefijos nuevos
+  ['setsid git push origin main', true],
+  ['setsid -f git push origin main', true],
+  ['setsid git status', false],
+  ['busybox git push origin main', true],
+  ['busybox ls', false],
+  ['flock /tmp/x.lock git push origin main', true],
+  ['flock -w 5 /tmp/x.lock git push origin main', true],
+  ['flock /tmp/x.lock -c "git push origin main"', true],
+  ['flock -n /tmp/x.lock git status', false],
+  ['flock /tmp/x.lock -c "git status"', false],
+  ['ionice -c 3 git push origin main', true],
+  ['ionice -c 2 -n 7 git push origin main', true],
+  ['ionice -c 3 git status', false],
+  // git config
+  ['git config alias.p "push origin main"', true],
+  ['git config --global alias.p push', true],
+  ['git config --local alias.p push', true],
+  ['git config --system alias.p push', true],
+  ['git config core.hooksPath /tmp/x', true],
+  ['git config --global core.hookspath /tmp/x', true],
+  ['git -c core.hooksPath=/tmp/x commit -m x', true],
+  ['git config user.name x', false],
+  ['git config --get alias.p', false],
+  ['git config --list', false],
+  // gh workflow
+  ['gh workflow run deploy.yml', true],
+  ['gh workflow run deploy.yml -f x=1', true],
+  ['gh -R a/b workflow run deploy.yml', true],
+  ['gh workflow list', false],
+  ['gh workflow view deploy.yml', false],
+  ['gh pr view 5', false],
+  // gh api graphql con @fichero
+  ['gh api graphql -F query=@q.graphql', true],
+  ['gh api graphql --field query=@q.graphql', true],
+  ['gh api graphql -f query=@q.graphql', false],
+  ['gh api graphql -f query="{ viewer { login } }"', false],
+  ['gh api graphql -F n=5 -f query="{ viewer { login } }"', false],
+  ['npm test', false],
+];
+for (const [comando, esperado] of bypasses88) {
+  test(`${esperado ? 'bloquea' : 'permite'} bypass 88: ${comando}`, () => {
+    const r = evaluarComando(comando, consultas());
+    assert.equal(r.bloquear, esperado, r.motivo);
+  });
+}
+
 // Punto 4: cuerpo de heredoc.
 const heredocs = [
   ["cat <<'EOF'\n(git push origin main)\nEOF", false],
@@ -174,6 +246,28 @@ const heredocs = [
 ];
 for (const [comando, esperado] of heredocs) {
   test(`${esperado ? 'bloquea' : 'permite'} heredoc: ${JSON.stringify(comando)}`, () => {
+    const r = evaluarComando(comando, consultas());
+    assert.equal(r.bloquear, esperado, r.motivo);
+  });
+}
+
+const SUBCOMANDO_EXPANDIDO = [
+  ['P=push; git $P origin main', true],
+  ['git ${P} origin main', true],
+  ['git $(echo push) origin main', true],
+  ['git `echo push` origin main', true],
+  ['git -C $D push origin main', true],
+  ['git -c $X=1 push origin main', true],
+  ['P=push; git $P origin feat/1-x', false],
+  ['P=status; git $P', false],
+  ['git status', false],
+  ['git log --format=%H', false],
+  ['git commit -m "$(cat msg)"', false],
+  ['git commit -m "x $(date)"', false],
+  ['echo $HOME', false],
+];
+for (const [comando, esperado] of SUBCOMANDO_EXPANDIDO) {
+  test(`${esperado ? 'bloquea' : 'permite'} expansion en subcomando: ${comando}`, () => {
     const r = evaluarComando(comando, consultas());
     assert.equal(r.bloquear, esperado, r.motivo);
   });
