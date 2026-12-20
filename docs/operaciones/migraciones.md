@@ -16,7 +16,9 @@ Se eligio un servicio separado en lugar de llamar a `migrate()` al arrancar cada
 - Si una migracion falla, no arranca ninguno de los dos y no entran en un bucle de reinicios (`restart: "no"` en `migrate`).
 - La imagen del worker ya trae `drizzle-orm`, `pg` y el compilado de `packages/db`; solo hay que copiar `packages/db/drizzle` (lo hace `apps/worker/Dockerfile`). La imagen de la web no cambia.
 
-Ademas, el migrador toma un bloqueo consultivo de PostgreSQL, asi que dos ejecuciones simultaneas tampoco repiten una migracion.
+Ademas, el migrador toma un bloqueo consultivo de PostgreSQL (`pg_try_advisory_lock`), asi que dos ejecuciones simultaneas tampoco repiten una migracion. La espera por el bloqueo es acotada: reintenta cada segundo durante 60 segundos como maximo y, si no lo obtiene, termina con `[ERROR] no se pudo obtener el bloqueo de migraciones ...` y codigo 1 (hay otra ejecucion del migrador activa o una sesion colgada que lo retiene; `SELECT pid, state FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE l.locktype = 'advisory';` la localiza).
+
+El servicio `migrate` corre sin capacidades de Linux (`cap_drop: [ALL]`) y con `no-new-privileges`: solo abre una conexion TCP a `postgres` y la imagen ya usa el usuario `node`.
 
 ## Que hace el migrador
 
