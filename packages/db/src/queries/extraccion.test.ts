@@ -144,6 +144,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas de extraccion", () =>
       expect(marca).toBeLessThanOrEqual(despues + 1000);
     });
 
+    it("persiste nivelPuesto y lo deja a null si no se pasa", async () => {
+      const id = await nuevaOferta();
+      await guardarExtraccion(db, id, { nivelPuesto: "senior" }, METADATOS);
+      expect((await obtenerExtraccionOferta(db, id))?.nivelPuesto).toBe("senior");
+
+      await guardarExtraccion(db, id, { zonaUbicacion: "espana" }, METADATOS);
+      expect((await obtenerExtraccionOferta(db, id))?.nivelPuesto).toBeNull();
+    });
+
     it("una segunda extraccion con menos campos deja a null los no pasados y conserva extraccionIntentos", async () => {
       const id = await nuevaOferta();
       await guardarExtraccion(

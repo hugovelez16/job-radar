@@ -1,0 +1,2 @@
+ALTER TABLE "ofertas" ADD COLUMN "nivel_puesto" text;--> statement-breakpoint
+ALTER TABLE "ofertas" ADD CONSTRAINT "ofertas_nivel_puesto_valido" CHECK ("ofertas"."nivel_puesto" IN ('junior', 'medio', 'senior', 'direccion_tecnica', 'desconocido'));

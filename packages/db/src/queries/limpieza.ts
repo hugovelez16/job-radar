@@ -16,6 +16,8 @@ export interface OfertaLimpieza {
   sueldo: string | null;
   url: string;
   estadoExtraccion: typeof ofertas.$inferSelect.estadoExtraccion;
+  experienciaAnosMin: number | null;
+  nivelPuesto: string | null;
 }
 
 // Ofertas con estado 'nueva' (incluidas las desaparecidas), en orden de id.
@@ -33,6 +35,8 @@ export async function listarOfertasNuevasParaLimpieza(db: Db): Promise<OfertaLim
       sueldo: ofertas.sueldo,
       url: ofertas.url,
       estadoExtraccion: ofertas.estadoExtraccion,
+      experienciaAnosMin: ofertas.experienciaAnosMin,
+      nivelPuesto: ofertas.nivelPuesto,
     })
     .from(ofertas)
     .innerJoin(estadosOferta, eq(estadosOferta.ofertaId, ofertas.id))
