@@ -20,6 +20,7 @@ import {
   marcarExtraccionPendiente,
   MAX_INTENTOS_EXTRACCION,
   obtenerExtraccionOferta,
+  obtenerOfertaReextraible,
   registrarFalloExtraccion,
 } from "./extraccion";
 
@@ -404,6 +405,66 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas de extraccion", () =>
       expect(extraccion?.extraidaEn).toBeNull();
       expect(extraccion?.modeloExtraccion).toBeNull();
       expect(extraccion?.versionExtraccion).toBeNull();
+    });
+  });
+
+  describe("obtenerOfertaReextraible", () => {
+    it("devuelve null si la oferta no existe", async () => {
+      await expect(obtenerOfertaReextraible(db, 999_999)).resolves.toBeNull();
+    });
+
+    it("devuelve los campos necesarios para reextraer la oferta", async () => {
+      const id = await nuevaOferta({
+        ats: "lever",
+        atsSlug: "acme-lever",
+        idExterno: "abc-123",
+        titulo: "Ingeniero backend",
+        texto: "Texto completo de la oferta",
+        ubicacion: "Getafe",
+        sueldo: "45.000 EUR",
+        url: "https://jobs.lever.co/acme-lever/abc-123",
+      });
+
+      await expect(obtenerOfertaReextraible(db, id)).resolves.toEqual({
+        id,
+        ats: "lever",
+        atsSlug: "acme-lever",
+        idExterno: "abc-123",
+        titulo: "Ingeniero backend",
+        texto: "Texto completo de la oferta",
+        ubicacion: "Getafe",
+        sueldo: "45.000 EUR",
+        url: "https://jobs.lever.co/acme-lever/abc-123",
+      });
+    });
+
+    it("devuelve ubicacion y sueldo null si la oferta no los tiene", async () => {
+      const id = await nuevaOferta({ ubicacion: null, sueldo: null });
+
+      const oferta = await obtenerOfertaReextraible(db, id);
+
+      expect(oferta?.ubicacion).toBeNull();
+      expect(oferta?.sueldo).toBeNull();
+    });
+
+    it("la devuelve aunque este desaparecida", async () => {
+      const id = await nuevaOferta({ desaparecida: true });
+
+      const oferta = await obtenerOfertaReextraible(db, id);
+
+      expect(oferta?.id).toBe(id);
+    });
+
+    it("la devuelve con cualquier estado de extraccion", async () => {
+      const pendiente = await nuevaOferta({ estadoExtraccion: "pendiente" });
+      const extraida = await nuevaOferta({ estadoExtraccion: "extraida" });
+      const fallida = await nuevaOferta({ estadoExtraccion: "fallida" });
+      const sinExtraccion = await nuevaOferta();
+
+      for (const id of [pendiente, extraida, fallida, sinExtraccion]) {
+        const oferta = await obtenerOfertaReextraible(db, id);
+        expect(oferta?.id).toBe(id);
+      }
     });
   });
 

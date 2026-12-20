@@ -1,0 +1,1019 @@
+{
+  "version_extraccion": 2,
+  "ofertas": [
+    {
+      "id": "ref-01",
+      "caso": "Getafe (#162): municipio de Madrid que debe dar zona espana, modalidad hibrida y sueldo con puntos de millar",
+      "oferta": {
+        "ats": "greenhouse",
+        "slug": "nubesur-demo",
+        "idExterno": "gh-1001",
+        "titulo": "Ingeniero/a DevOps - Plataforma Cloud",
+        "texto": "Nubesur Sistemas, consultora de servicios IT, busca una persona DevOps para su equipo de plataforma en las oficinas de Getafe. El modelo de trabajo es hibrido: tres dias en oficina y dos en remoto. Te encargaras de mantener pipelines de CI/CD, modulos de Terraform y clusters de Kubernetes sobre AWS para clientes del sector bancario. Buscamos al menos 2 anos de experiencia en administracion de sistemas Linux o en entornos cloud. Se valorara tener nociones de redes y seguridad. Ofrecemos contrato indefinido, formacion en certificaciones cloud y un equipo senior que te acompana. Horario flexible de entrada. Entorno de aprendizaje continuo con sesiones internas semanales y presupuesto para cursos.",
+        "ubicacion": "Getafe, Madrid",
+        "url": "https://empleo.example.invalid/ref-01",
+        "sueldo": "32.000 - 38.000 EUR"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "espana",
+          "ubicacion_normalizada": "Getafe, Madrid, Espana",
+          "modalidad": "hibrido",
+          "sueldo_min": 32000,
+          "sueldo_max": 38000,
+          "sueldo_moneda": "EUR",
+          "sueldo_periodo": "ano",
+          "experiencia_anos_min": 2,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": ["Al menos 2 anos de experiencia en sistemas Linux o entornos cloud"],
+          "requisitos_deseables": ["Nociones de redes y seguridad"],
+          "evidencias": {
+            "ubicacion": "Getafe, Madrid",
+            "modalidad": "El modelo de trabajo es hibrido: tres dias en oficina y dos en remoto",
+            "sueldo": "32.000 - 38.000 EUR",
+            "experiencia": "al menos 2 anos de experiencia",
+            "nivel_puesto": null,
+            "idiomas": null,
+            "contrato": "Ofrecemos contrato indefinido",
+            "requisitos": "Se valorara tener nociones de redes y seguridad"
+          }
+        },
+        "valoracion": {
+          "puesto": "prioritario",
+          "aprendizaje": "alto",
+          "tipo_empresa": "preferida",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 90
+      }
+    },
+    {
+      "id": "ref-02",
+      "caso": "Granada presencial con nivel junior en el titulo y sin sueldo ni experiencia",
+      "oferta": {
+        "ats": "lever",
+        "slug": "granasys-demo",
+        "idExterno": "lv-1002",
+        "titulo": "Junior Systems Administrator",
+        "texto": "Granasys Tecnologia, empresa de servicios gestionados con sede en Granada, incorpora un administrador de sistemas junior para su centro de operaciones. El puesto es presencial en nuestras oficinas del centro de la ciudad. Trabajaras con servidores Linux y Windows, copias de seguridad, monitorizacion y atencion de incidencias de segundo nivel. Es una posicion de entrada pensada para recien titulados y personas que empiezan su carrera. Valoramos formacion en Ingenieria Informatica o ciclo superior de redes. Ofrecemos contrato indefinido desde el primer dia, plan de formacion y un mentor asignado durante los primeros meses. Incorporacion inmediata.",
+        "ubicacion": "Granada, Espana",
+        "url": "https://empleo.example.invalid/ref-02"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "granada",
+          "ubicacion_normalizada": "Granada, Espana",
+          "modalidad": "presencial",
+          "sueldo_min": null,
+          "sueldo_max": null,
+          "sueldo_moneda": null,
+          "sueldo_periodo": null,
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "junior",
+          "idiomas_exigidos": [],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": [],
+          "requisitos_deseables": ["Formacion en Ingenieria Informatica o ciclo superior de redes"],
+          "evidencias": {
+            "ubicacion": "Granada, Espana",
+            "modalidad": "El puesto es presencial en nuestras oficinas del centro de la ciudad",
+            "sueldo": null,
+            "experiencia": null,
+            "nivel_puesto": "Junior Systems Administrator",
+            "idiomas": null,
+            "contrato": "Ofrecemos contrato indefinido desde el primer dia",
+            "requisitos": "Valoramos formacion en Ingenieria Informatica o ciclo superior de redes"
+          }
+        },
+        "valoracion": {
+          "puesto": "aceptable",
+          "aprendizaje": "medio",
+          "tipo_empresa": "otra",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 69
+      }
+    },
+    {
+      "id": "ref-03",
+      "caso": "Remoto desde Espana con sueldo anual en campo estructurado",
+      "oferta": {
+        "ats": "ashby",
+        "slug": "redverde-demo",
+        "idExterno": "ab-1003",
+        "titulo": "Platform Engineer (Remoto Espana)",
+        "texto": "Redverde Cloud es un proveedor cloud y MSP con equipo distribuido. Buscamos un Platform Engineer para trabajar a distancia desde cualquier punto de Espana, con una visita trimestral a nuestro centro de datos. Construiras plataformas internas sobre Kubernetes, automatizaras infraestructura con Terraform y Ansible, y mejoraras la observabilidad de los servicios de clientes. Trabajamos con AWS y Azure. Contrato indefinido con jornada completa y horario flexible. Equipo en husos horarios europeos. Se valora experiencia previa con GitOps y conocimiento de redes. Proceso de seleccion en dos entrevistas tecnicas.",
+        "ubicacion": "Remoto - Espana",
+        "url": "https://empleo.example.invalid/ref-03",
+        "sueldo": "40.000 - 50.000 EUR"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "remoto_espana",
+          "ubicacion_normalizada": "Remoto, Espana",
+          "modalidad": "remoto",
+          "sueldo_min": 40000,
+          "sueldo_max": 50000,
+          "sueldo_moneda": "EUR",
+          "sueldo_periodo": "ano",
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": [],
+          "requisitos_deseables": ["Experiencia previa con GitOps", "Conocimiento de redes"],
+          "evidencias": {
+            "ubicacion": "Remoto - Espana",
+            "modalidad": "trabajar a distancia desde cualquier punto de Espana",
+            "sueldo": "40.000 - 50.000 EUR",
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": null,
+            "contrato": "Contrato indefinido con jornada completa",
+            "requisitos": "Se valora experiencia previa con GitOps y conocimiento de redes"
+          }
+        },
+        "valoracion": {
+          "puesto": "prioritario",
+          "aprendizaje": "alto",
+          "tipo_empresa": "posible",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 98
+      }
+    },
+    {
+      "id": "ref-04",
+      "caso": "Remoto Europa en ingles, sueldo mensual y contrato permanente",
+      "oferta": {
+        "ats": "lever",
+        "slug": "fjordtech-demo",
+        "idExterno": "lv-1004",
+        "titulo": "Cloud Engineer",
+        "texto": "Fjordtech Services is hiring a Cloud Engineer to join a distributed team across Europe. The role is fully remote for candidates living in the European Union, working in CET overlap hours. You will operate AWS landing zones, write infrastructure as code with Terraform and support customer migrations to the cloud. Working proficiency in English is required because all meetings and documentation are in English. We offer a permanent contract with a local employer of record, a monthly salary and a learning budget of 1500 EUR per year. Nice to have: experience with network security and CI/CD pipelines.",
+        "ubicacion": "Remote (EU)",
+        "url": "https://empleo.example.invalid/ref-04",
+        "sueldo": "3500 - 4200 EUR/mes"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "remoto_europa",
+          "ubicacion_normalizada": "Remoto, Union Europea",
+          "modalidad": "remoto",
+          "sueldo_min": 3500,
+          "sueldo_max": 4200,
+          "sueldo_moneda": "EUR",
+          "sueldo_periodo": "mes",
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [{ "idioma": "en", "nivel": null, "obligatorio": true }],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": ["Dominio de trabajo del ingles"],
+          "requisitos_deseables": ["Experiencia en seguridad de redes y pipelines CI/CD"],
+          "evidencias": {
+            "ubicacion": "Remote (EU)",
+            "modalidad": "The role is fully remote for candidates living in the European Union",
+            "sueldo": "3500 - 4200 EUR/mes",
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": "Working proficiency in English is required",
+            "contrato": "We offer a permanent contract",
+            "requisitos": "Nice to have: experience with network security and CI/CD pipelines"
+          }
+        },
+        "valoracion": {
+          "puesto": "prioritario",
+          "aprendizaje": "alto",
+          "tipo_empresa": "otra",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 94
+      }
+    },
+    {
+      "id": "ref-05",
+      "caso": "Remoto global (cualquier pais) con sueldo en USD y huso horario no compatible",
+      "oferta": {
+        "ats": "workable",
+        "slug": "globalnodes-demo",
+        "idExterno": "wk-1005",
+        "titulo": "Site Reliability Engineer",
+        "texto": "Globalnodes is a fully distributed company with no offices. We hire anywhere in the world and pay through a global payroll provider, so you can work from any country. As a Site Reliability Engineer you will own the reliability of our multi-region platform, define service level objectives, lead incident reviews and automate toil. You should be comfortable with Linux, Kubernetes and a major cloud provider. We expect asynchronous communication in English. Compensation is a yearly salary in US dollars. Contract is permanent through our employer of record partner. Benefits include a home office stipend and four weeks of paid leave.",
+        "ubicacion": "Remote - Worldwide",
+        "url": "https://empleo.example.invalid/ref-05",
+        "sueldo": "60000 - 80000 USD"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "remoto_global",
+          "ubicacion_normalizada": "Remoto, Global",
+          "modalidad": "remoto",
+          "sueldo_min": 60000,
+          "sueldo_max": 80000,
+          "sueldo_moneda": "USD",
+          "sueldo_periodo": "ano",
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [{ "idioma": "en", "nivel": null, "obligatorio": true }],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": ["Soltura con Linux, Kubernetes y un proveedor cloud"],
+          "requisitos_deseables": [],
+          "evidencias": {
+            "ubicacion": "Remote - Worldwide",
+            "modalidad": "so you can work from any country",
+            "sueldo": "60000 - 80000 USD",
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": "We expect asynchronous communication in English",
+            "contrato": "Contract is permanent",
+            "requisitos": "You should be comfortable with Linux, Kubernetes and a major cloud provider"
+          }
+        },
+        "valoracion": {
+          "puesto": "aceptable",
+          "aprendizaje": "alto",
+          "tipo_empresa": "posible",
+          "region_contratacion": "compatible",
+          "huso_horario": "no_compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 57
+      }
+    },
+    {
+      "id": "ref-06",
+      "caso": "Remoto limitado a EE. UU.: remoto_fuera_de_europa, el filtro duro descarta",
+      "oferta": {
+        "ats": "greenhouse",
+        "slug": "starlight-demo",
+        "idExterno": "gh-1006",
+        "titulo": "DevOps Engineer",
+        "texto": "Starlight Data Systems is looking for a DevOps Engineer to support our analytics platform. This position is remote but open only to candidates located in the United States, because of customer contracts and payroll registration in several US states. You will manage CI/CD pipelines, Kubernetes clusters and Terraform modules on AWS. Applicants must be authorized to work in the United States; we do not sponsor visas. Overlap with US Pacific hours is required for on-call rotations. Full time, permanent position with health coverage and a retirement plan. Nice to have: experience with Snowflake and dbt.",
+        "ubicacion": "Remote - United States",
+        "url": "https://empleo.example.invalid/ref-06",
+        "sueldo": "110000 - 140000 USD"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "remoto_fuera_de_europa",
+          "ubicacion_normalizada": "Remoto, Estados Unidos",
+          "modalidad": "remoto",
+          "sueldo_min": 110000,
+          "sueldo_max": 140000,
+          "sueldo_moneda": "USD",
+          "sueldo_periodo": "ano",
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": ["Autorizacion para trabajar en Estados Unidos"],
+          "requisitos_deseables": ["Experiencia con Snowflake y dbt"],
+          "evidencias": {
+            "ubicacion": "Remote - United States",
+            "modalidad": "This position is remote but open only to candidates located in the United States",
+            "sueldo": "110000 - 140000 USD",
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": null,
+            "contrato": "Full time, permanent position",
+            "requisitos": "Applicants must be authorized to work in the United States"
+          }
+        },
+        "valoracion": {
+          "puesto": "prioritario",
+          "aprendizaje": "medio",
+          "tipo_empresa": "otra",
+          "region_contratacion": "no_compatible",
+          "huso_horario": "no_compatible"
+        },
+        "filtro_duro": "descartar",
+        "puntuacion": 0
+      }
+    },
+    {
+      "id": "ref-07",
+      "caso": "Presencial fuera de Europa (Austin, TX): fuera_de_europa, el filtro duro descarta",
+      "oferta": {
+        "ats": "ashby",
+        "slug": "bayrock-demo",
+        "idExterno": "ab-1007",
+        "titulo": "Network Engineer",
+        "texto": "Bayrock Networks operates managed connectivity services for retail customers. We are looking for a Network Engineer to work on site in our Austin office five days a week. Responsibilities include configuring routers, switches and firewalls, maintaining VPN tunnels between branches, and responding to network incidents. Experience with BGP, OSPF and VLAN design is expected. Candidates must live within commuting distance of the office; relocation assistance is not available. The role is full time and permanent with competitive benefits.",
+        "ubicacion": "Austin, TX",
+        "url": "https://empleo.example.invalid/ref-07"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "fuera_de_europa",
+          "ubicacion_normalizada": "Austin, Texas, Estados Unidos",
+          "modalidad": "presencial",
+          "sueldo_min": null,
+          "sueldo_max": null,
+          "sueldo_moneda": null,
+          "sueldo_periodo": null,
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": ["Experiencia con BGP, OSPF y diseno de VLAN"],
+          "requisitos_deseables": [],
+          "evidencias": {
+            "ubicacion": "Austin, TX",
+            "modalidad": "to work on site in our Austin office five days a week",
+            "sueldo": null,
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": null,
+            "contrato": "The role is full time and permanent",
+            "requisitos": "Experience with BGP, OSPF and VLAN design is expected"
+          }
+        },
+        "valoracion": {
+          "puesto": "aceptable",
+          "aprendizaje": "medio",
+          "tipo_empresa": "otra",
+          "region_contratacion": "no_compatible",
+          "huso_horario": "no_compatible"
+        },
+        "filtro_duro": "descartar",
+        "puntuacion": 0
+      }
+    },
+    {
+      "id": "ref-08",
+      "caso": "Sueldo en prosa (entre 45 y 55 mil euros brutos al ano) con tildes en el texto, sin campo de sueldo",
+      "oferta": {
+        "ats": "lever",
+        "slug": "andalucloud-demo",
+        "idExterno": "lv-1008",
+        "titulo": "Administrador/a de sistemas Linux",
+        "texto": "Andalucloud Servicios gestiona infraestructuras para administraciones y empresas del sur de España. Buscamos un administrador de sistemas Linux para nuestra oficina de Sevilla, con modalidad presencial tres días por semana y teletrabajo el resto. Te ocuparás de servidores, virtualización con Proxmox, copias de seguridad y automatización con Ansible. La retribución es de entre 45 y 55 mil euros brutos al año, según experiencia aportada. Contrato indefinido desde el inicio. Se valora conocimiento de redes, firewalls y VPN, así como certificaciones de AWS. Ofrecemos seguro médico y ayuda para formación.",
+        "ubicacion": "Sevilla, España",
+        "url": "https://empleo.example.invalid/ref-08"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "andalucia",
+          "ubicacion_normalizada": "Sevilla, Andalucia, Espana",
+          "modalidad": "hibrido",
+          "sueldo_min": 45000,
+          "sueldo_max": 55000,
+          "sueldo_moneda": "EUR",
+          "sueldo_periodo": "ano",
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": [],
+          "requisitos_deseables": ["Conocimiento de redes, firewalls y VPN", "Certificaciones de AWS"],
+          "evidencias": {
+            "ubicacion": "Sevilla, España",
+            "modalidad": "modalidad presencial tres días por semana y teletrabajo el resto",
+            "sueldo": "entre 45 y 55 mil euros brutos al año",
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": null,
+            "contrato": "Contrato indefinido desde el inicio",
+            "requisitos": "Se valora conocimiento de redes, firewalls y VPN, así como certificaciones de AWS"
+          }
+        },
+        "valoracion": {
+          "puesto": "aceptable",
+          "aprendizaje": "medio",
+          "tipo_empresa": "preferida",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 74
+      }
+    },
+    {
+      "id": "ref-09",
+      "caso": "Sueldo por hora con contrato por obra y servicio (temporal); el periodo hora no cuenta para el baremo",
+      "oferta": {
+        "ats": "workable",
+        "slug": "ingeniahub-demo",
+        "idExterno": "wk-1009",
+        "titulo": "Consultor/a Cloud (proyecto Azure)",
+        "texto": "Ingeniahub Consulting busca un consultor cloud para un proyecto de migracion a Azure de seis meses en las oficinas de un cliente en Madrid. La modalidad es presencial en el cliente durante las primeras ocho semanas y remota despues. Tareas: inventario de aplicaciones, diseno de la arquitectura de destino, automatizacion con Terraform y documentacion. Se contrata por obra y servicio con una duracion prevista de seis meses y tarifa de entre 35 y 45 euros por hora facturable. Imprescindible dominar Azure y conceptos de seguridad en la nube. Deseable certificacion AZ-104 o equivalente.",
+        "ubicacion": "Madrid, Espana",
+        "url": "https://empleo.example.invalid/ref-09"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "espana",
+          "ubicacion_normalizada": "Madrid, Espana",
+          "modalidad": "hibrido",
+          "sueldo_min": 35,
+          "sueldo_max": 45,
+          "sueldo_moneda": "EUR",
+          "sueldo_periodo": "hora",
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [],
+          "contrato": "temporal",
+          "requisitos_obligatorios": ["Dominio de Azure y conceptos de seguridad en la nube"],
+          "requisitos_deseables": ["Certificacion AZ-104 o equivalente"],
+          "evidencias": {
+            "ubicacion": "Madrid, Espana",
+            "modalidad": "presencial en el cliente durante las primeras ocho semanas y remota despues",
+            "sueldo": "tarifa de entre 35 y 45 euros por hora facturable",
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": null,
+            "contrato": "Se contrata por obra y servicio con una duracion prevista de seis meses",
+            "requisitos": "Imprescindible dominar Azure y conceptos de seguridad en la nube"
+          }
+        },
+        "valoracion": {
+          "puesto": "prioritario",
+          "aprendizaje": "alto",
+          "tipo_empresa": "preferida",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 82
+      }
+    },
+    {
+      "id": "ref-10",
+      "caso": "Sueldo por dia con cifra unica (min = max), autonomo y idioma deseable no obligatorio",
+      "oferta": {
+        "ats": "greenhouse",
+        "slug": "tramontana-demo",
+        "idExterno": "gh-1010",
+        "titulo": "Ingeniero/a de Redes",
+        "texto": "Tramontana Redes presta servicios de conectividad empresarial y busca un ingeniero de redes para trabajos en modalidad hibrida desde Valencia. Participaras en el despliegue de sedes con SD-WAN, firewalls y VPN, y en la resolucion de incidencias de nivel 2 y 3. La colaboracion es por proyectos de duracion variable y se retribuye con 400 euros brutos por dia trabajado, facturados mensualmente. Contrato como autonomo, sin exclusividad. Requisitos: conocimiento solido de routing, NAT, VLAN y firewalls. Deseable: ingles tecnico y experiencia con proveedores cloud.",
+        "ubicacion": "Valencia, Espana",
+        "url": "https://empleo.example.invalid/ref-10"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "espana",
+          "ubicacion_normalizada": "Valencia, Espana",
+          "modalidad": "hibrido",
+          "sueldo_min": 400,
+          "sueldo_max": 400,
+          "sueldo_moneda": "EUR",
+          "sueldo_periodo": "dia",
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [{ "idioma": "en", "nivel": null, "obligatorio": false }],
+          "contrato": "freelance",
+          "requisitos_obligatorios": ["Conocimiento solido de routing, NAT, VLAN y firewalls"],
+          "requisitos_deseables": ["Ingles tecnico", "Experiencia con proveedores cloud"],
+          "evidencias": {
+            "ubicacion": "Valencia, Espana",
+            "modalidad": "trabajos en modalidad hibrida desde Valencia",
+            "sueldo": "se retribuye con 400 euros brutos por dia trabajado",
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": "Deseable: ingles tecnico",
+            "contrato": "Contrato como autonomo, sin exclusividad",
+            "requisitos": "conocimiento solido de routing, NAT, VLAN y firewalls"
+          }
+        },
+        "valoracion": {
+          "puesto": "aceptable",
+          "aprendizaje": "medio",
+          "tipo_empresa": "preferida",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 62
+      }
+    },
+    {
+      "id": "ref-11",
+      "caso": "Sueldo ausente: todos los campos de sueldo a null",
+      "oferta": {
+        "ats": "lever",
+        "slug": "malacode-demo",
+        "idExterno": "lv-1011",
+        "titulo": "Cloud Support Engineer",
+        "texto": "Malacode Cloud es una startup de Malaga que ofrece plataformas de datos en la nube a empresas medianas. Buscamos un ingeniero de soporte cloud para atender a clientes, revisar alertas y colaborar con el equipo de desarrollo en la mejora continua. Trabajaras en nuestro espacio de oficina en el centro de Malaga y podras teletrabajar de forma ocasional. Usamos AWS, Terraform, GitHub Actions y Grafana. Valoramos curiosidad, ganas de aprender y comunicacion clara con clientes. Contrato indefinido y plan de acciones de la empresa tras el primer ano. El proceso incluye una prueba tecnica corta y una charla con el equipo.",
+        "ubicacion": "Malaga, Espana",
+        "url": "https://empleo.example.invalid/ref-11"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "andalucia",
+          "ubicacion_normalizada": "Malaga, Andalucia, Espana",
+          "modalidad": "hibrido",
+          "sueldo_min": null,
+          "sueldo_max": null,
+          "sueldo_moneda": null,
+          "sueldo_periodo": null,
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": [],
+          "requisitos_deseables": ["Curiosidad, ganas de aprender y comunicacion clara con clientes"],
+          "evidencias": {
+            "ubicacion": "Malaga, Espana",
+            "modalidad": "en el centro de Malaga y podras teletrabajar de forma ocasional",
+            "sueldo": null,
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": null,
+            "contrato": "Contrato indefinido y plan de acciones",
+            "requisitos": "Valoramos curiosidad, ganas de aprender y comunicacion clara con clientes"
+          }
+        },
+        "valoracion": {
+          "puesto": "prioritario",
+          "aprendizaje": "alto",
+          "tipo_empresa": "posible",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 84
+      }
+    },
+    {
+      "id": "ref-12",
+      "caso": "Rango de experiencia 3-5 anos (min 3, max 5), idioma de trabajo ingles obligatorio",
+      "oferta": {
+        "ats": "ashby",
+        "slug": "lusitech-demo",
+        "idExterno": "ab-1012",
+        "titulo": "DevOps Engineer",
+        "texto": "Lusitech Labs builds payment infrastructure for fintech clients and is hiring a DevOps Engineer in Lisbon. The team works in a hybrid model with two office days per week. You will maintain deployment pipelines, manage Kubernetes workloads on Google Cloud and improve incident response. We are looking for 3-5 years of experience in DevOps or site reliability roles, with solid knowledge of Terraform and monitoring tools. Salary is 42,000 to 52,000 EUR per year plus a performance bonus. The contract is permanent. Spanish speakers are welcome, although the working language is English.",
+        "ubicacion": "Lisboa, Portugal",
+        "url": "https://empleo.example.invalid/ref-12",
+        "sueldo": "42000 - 52000 EUR"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "europa",
+          "ubicacion_normalizada": "Lisboa, Portugal",
+          "modalidad": "hibrido",
+          "sueldo_min": 42000,
+          "sueldo_max": 52000,
+          "sueldo_moneda": "EUR",
+          "sueldo_periodo": "ano",
+          "experiencia_anos_min": 3,
+          "experiencia_anos_max": 5,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [{ "idioma": "en", "nivel": null, "obligatorio": true }],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": ["3-5 anos de experiencia en DevOps o fiabilidad", "Conocimiento solido de Terraform y monitorizacion"],
+          "requisitos_deseables": [],
+          "evidencias": {
+            "ubicacion": "Lisboa, Portugal",
+            "modalidad": "The team works in a hybrid model with two office days per week",
+            "sueldo": "42000 - 52000 EUR",
+            "experiencia": "3-5 years of experience in DevOps or site reliability roles",
+            "nivel_puesto": null,
+            "idiomas": "the working language is English",
+            "contrato": "The contract is permanent",
+            "requisitos": "solid knowledge of Terraform and monitoring tools"
+          }
+        },
+        "valoracion": {
+          "puesto": "prioritario",
+          "aprendizaje": "alto",
+          "tipo_empresa": "otra",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 81
+      }
+    },
+    {
+      "id": "ref-13",
+      "caso": "Experiencia solo minima (4 anos, sin tope): experiencia_anos_max null",
+      "oferta": {
+        "ats": "greenhouse",
+        "slug": "calderon-demo",
+        "idExterno": "gh-1013",
+        "titulo": "Ingeniero/a SRE",
+        "texto": "Calderon Seguros Tech, area tecnologica de una aseguradora, selecciona un ingeniero SRE en remoto desde Espana. Se exige un minimo de 4 anos de experiencia en operaciones de sistemas criticos, preferiblemente en banca o seguros. Gestionaras la fiabilidad de aplicaciones con objetivos de nivel de servicio, guardias rotativas y analisis posterior de incidentes. Stack: Kubernetes, Terraform, Prometheus y GitLab CI. Contrato indefinido con retribucion segun convenio y bonus anual. Se trata de un puesto con responsabilidad sobre servicios criticos.",
+        "ubicacion": "Remoto, Espana",
+        "url": "https://empleo.example.invalid/ref-13"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "remoto_espana",
+          "ubicacion_normalizada": "Remoto, Espana",
+          "modalidad": "remoto",
+          "sueldo_min": null,
+          "sueldo_max": null,
+          "sueldo_moneda": null,
+          "sueldo_periodo": null,
+          "experiencia_anos_min": 4,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": ["Minimo 4 anos de experiencia en operaciones de sistemas criticos"],
+          "requisitos_deseables": ["Experiencia en banca o seguros"],
+          "evidencias": {
+            "ubicacion": "Remoto, Espana",
+            "modalidad": "selecciona un ingeniero SRE en remoto desde Espana",
+            "sueldo": null,
+            "experiencia": "un minimo de 4 anos de experiencia en operaciones de sistemas criticos",
+            "nivel_puesto": null,
+            "idiomas": null,
+            "contrato": "Contrato indefinido con retribucion segun convenio",
+            "requisitos": "preferiblemente en banca o seguros"
+          }
+        },
+        "valoracion": {
+          "puesto": "aceptable",
+          "aprendizaje": "medio",
+          "tipo_empresa": "preferida",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 64
+      }
+    },
+    {
+      "id": "ref-14",
+      "caso": "Ninguna experiencia citada (null) y nivel medio normalizado desde Mid-level en el titulo",
+      "oferta": {
+        "ats": "lever",
+        "slug": "orbita-demo",
+        "idExterno": "lv-1014",
+        "titulo": "Mid-level Network Engineer",
+        "texto": "Orbita Conectividad, integrador de redes para el sector industrial, busca un ingeniero de redes de nivel medio para su sede de Bilbao. Se trabaja en modalidad presencial con desplazamientos puntuales a clientes del Pais Vasco. Tareas: diseno de redes locales, configuracion de switches y firewalls, segmentacion con VLAN y monitorizacion de enlaces. Se valora conocimiento de seguridad perimetral y de protocolos industriales. Contrato indefinido y jornada completa. Ofrecemos vehiculo de empresa para los desplazamientos y formacion oficial de fabricantes de equipos de red.",
+        "ubicacion": "Bilbao, Espana",
+        "url": "https://empleo.example.invalid/ref-14"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "espana",
+          "ubicacion_normalizada": "Bilbao, Espana",
+          "modalidad": "presencial",
+          "sueldo_min": null,
+          "sueldo_max": null,
+          "sueldo_moneda": null,
+          "sueldo_periodo": null,
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "medio",
+          "idiomas_exigidos": [],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": [],
+          "requisitos_deseables": ["Conocimiento de seguridad perimetral y de protocolos industriales"],
+          "evidencias": {
+            "ubicacion": "Bilbao, Espana",
+            "modalidad": "Se trabaja en modalidad presencial con desplazamientos puntuales",
+            "sueldo": null,
+            "experiencia": null,
+            "nivel_puesto": "Mid-level Network Engineer",
+            "idiomas": null,
+            "contrato": "Contrato indefinido y jornada completa",
+            "requisitos": "Se valora conocimiento de seguridad perimetral y de protocolos industriales"
+          }
+        },
+        "valoracion": {
+          "puesto": "aceptable",
+          "aprendizaje": "medio",
+          "tipo_empresa": "preferida",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 62
+      }
+    },
+    {
+      "id": "ref-15",
+      "caso": "Aleman obligatorio (idioma no compatible con el candidato) y sueldo anual en prosa con comas",
+      "oferta": {
+        "ats": "workable",
+        "slug": "bergwerk-demo",
+        "idExterno": "wk-1015",
+        "titulo": "DevOps Engineer (m/w/d)",
+        "texto": "Bergwerk IT Services is a systems integrator in Munich looking for a DevOps Engineer. The position is on site with occasional home office days. Daily work with customers, documentation and internal meetings takes place in German, so fluent German (C1 or higher) is mandatory. English is useful for vendor documentation. You will build CI/CD pipelines, operate Kubernetes clusters and support migrations to private cloud. Salary range is 55,000 to 65,000 EUR gross per year. Permanent contract with 30 vacation days.",
+        "ubicacion": "Munich, Germany",
+        "url": "https://empleo.example.invalid/ref-15"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "europa",
+          "ubicacion_normalizada": "Munich, Alemania",
+          "modalidad": "hibrido",
+          "sueldo_min": 55000,
+          "sueldo_max": 65000,
+          "sueldo_moneda": "EUR",
+          "sueldo_periodo": "ano",
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [
+            { "idioma": "de", "nivel": "avanzado", "obligatorio": true },
+            { "idioma": "en", "nivel": null, "obligatorio": false }
+          ],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": ["Aleman fluido (C1 o superior)"],
+          "requisitos_deseables": ["Ingles para la documentacion de fabricantes"],
+          "evidencias": {
+            "ubicacion": "Munich, Germany",
+            "modalidad": "The position is on site with occasional home office days",
+            "sueldo": "55,000 to 65,000 EUR gross per year",
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": "fluent German (C1 or higher) is mandatory",
+            "contrato": "Permanent contract with 30 vacation days",
+            "requisitos": "fluent German (C1 or higher) is mandatory"
+          }
+        },
+        "valoracion": {
+          "puesto": "prioritario",
+          "aprendizaje": "medio",
+          "tipo_empresa": "preferida",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 14
+      }
+    },
+    {
+      "id": "ref-16",
+      "caso": "Ingles obligatorio y espanol deseable: solo el ingles es obligatorio, el baremo no penaliza",
+      "oferta": {
+        "ats": "greenhouse",
+        "slug": "mediterrania-demo",
+        "idExterno": "gh-1016",
+        "titulo": "Cloud Engineer",
+        "texto": "Mediterrania Digital is a software consultancy in Barcelona. We need a Cloud Engineer to support customer projects on AWS. The team works hybrid, three days in the office. Fluent English is required, as half of our clients are international and you will join calls with them every day. Spanish is a plus but not required, since part of the team is international. Tasks include designing VPC networks, writing Terraform, setting up monitoring and securing workloads with IAM best practices. Permanent contract and annual training budget.",
+        "ubicacion": "Barcelona, Spain",
+        "url": "https://empleo.example.invalid/ref-16"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "espana",
+          "ubicacion_normalizada": "Barcelona, Espana",
+          "modalidad": "hibrido",
+          "sueldo_min": null,
+          "sueldo_max": null,
+          "sueldo_moneda": null,
+          "sueldo_periodo": null,
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [
+            { "idioma": "en", "nivel": "avanzado", "obligatorio": true },
+            { "idioma": "es", "nivel": null, "obligatorio": false }
+          ],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": ["Ingles fluido"],
+          "requisitos_deseables": ["Espanol"],
+          "evidencias": {
+            "ubicacion": "Barcelona, Spain",
+            "modalidad": "The team works hybrid, three days in the office",
+            "sueldo": null,
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": "Fluent English is required",
+            "contrato": "Permanent contract",
+            "requisitos": "Spanish is a plus but not required"
+          }
+        },
+        "valoracion": {
+          "puesto": "prioritario",
+          "aprendizaje": "alto",
+          "tipo_empresa": "otra",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 79
+      }
+    },
+    {
+      "id": "ref-17",
+      "caso": "Contrato temporal con opcion a indefinido y experiencia solo deseable (no se extrae)",
+      "oferta": {
+        "ats": "lever",
+        "slug": "aragonia-demo",
+        "idExterno": "lv-1017",
+        "titulo": "Administrador/a de sistemas",
+        "texto": "Aragonia Servicios Digitales busca administrador de sistemas para Zaragoza. El puesto es hibrido: dos dias de teletrabajo a la semana. Gestionaras entornos Windows y Linux, Active Directory, backups y la seguridad de los puestos de trabajo. Ofrecemos un contrato temporal de 12 meses con opcion a indefinido si se superan los objetivos pactados. Experiencia previa de 1 a 2 anos deseable pero no imprescindible. Sueldo segun convenio, a concretar en la entrevista. Incorporacion en un mes.",
+        "ubicacion": "Zaragoza, Espana",
+        "url": "https://empleo.example.invalid/ref-17"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "espana",
+          "ubicacion_normalizada": "Zaragoza, Espana",
+          "modalidad": "hibrido",
+          "sueldo_min": null,
+          "sueldo_max": null,
+          "sueldo_moneda": null,
+          "sueldo_periodo": null,
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [],
+          "contrato": "temporal_con_opcion_a_indefinido",
+          "requisitos_obligatorios": [],
+          "requisitos_deseables": ["Experiencia previa de 1 a 2 anos"],
+          "evidencias": {
+            "ubicacion": "Zaragoza, Espana",
+            "modalidad": "El puesto es hibrido: dos dias de teletrabajo a la semana",
+            "sueldo": null,
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": null,
+            "contrato": "contrato temporal de 12 meses con opcion a indefinido",
+            "requisitos": "Experiencia previa de 1 a 2 anos deseable pero no imprescindible"
+          }
+        },
+        "valoracion": {
+          "puesto": "aceptable",
+          "aprendizaje": "bajo",
+          "tipo_empresa": "otra",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 50
+      }
+    },
+    {
+      "id": "ref-18",
+      "caso": "Freelance remoto en Europa con tarifa diaria en el campo estructurado",
+      "oferta": {
+        "ats": "ashby",
+        "slug": "quartz-demo",
+        "idExterno": "ab-1018",
+        "titulo": "Freelance Terraform Consultant",
+        "texto": "Quartz Infra Partners is looking for a freelance infrastructure consultant for a three-month engagement, working remotely from anywhere in Europe. The assignment consists of refactoring a large set of Terraform modules and introducing automated testing for AWS resources. The contract is as an independent contractor invoicing monthly, with a day rate between 600 and 750 EUR. Extension is possible depending on results. Required: experience writing reusable Terraform modules and good knowledge of AWS networking. Overlap with Central European working hours is expected.",
+        "ubicacion": "Remote - Europe",
+        "url": "https://empleo.example.invalid/ref-18",
+        "sueldo": "600 - 750 EUR/day"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "remoto_europa",
+          "ubicacion_normalizada": "Remoto, Europa",
+          "modalidad": "remoto",
+          "sueldo_min": 600,
+          "sueldo_max": 750,
+          "sueldo_moneda": "EUR",
+          "sueldo_periodo": "dia",
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [],
+          "contrato": "freelance",
+          "requisitos_obligatorios": ["Experiencia escribiendo modulos de Terraform reutilizables", "Buen conocimiento de redes en AWS"],
+          "requisitos_deseables": [],
+          "evidencias": {
+            "ubicacion": "Remote - Europe",
+            "modalidad": "working remotely from anywhere in Europe",
+            "sueldo": "600 - 750 EUR/day",
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": null,
+            "contrato": "The contract is as an independent contractor",
+            "requisitos": "experience writing reusable Terraform modules and good knowledge of AWS networking"
+          }
+        },
+        "valoracion": {
+          "puesto": "prioritario",
+          "aprendizaje": "alto",
+          "tipo_empresa": "otra",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 85
+      }
+    },
+    {
+      "id": "ref-19",
+      "caso": "Nivel direccion_tecnica (Head of) con experiencia minima de 8 anos y sueldo en GBP",
+      "oferta": {
+        "ats": "greenhouse",
+        "slug": "albion-demo",
+        "idExterno": "gh-1019",
+        "titulo": "Head of Platform Engineering",
+        "texto": "Albion Digital Bank is hiring a Head of Platform Engineering to lead a team of twelve engineers building the internal developer platform. You will define the technical roadmap, own the budget for cloud services and be accountable for the availability of banking services. The role is hybrid with three days per week in our London office. We expect 8 or more years of experience, including at least three leading engineering teams. Strong background in AWS, Kubernetes and security compliance. Permanent contract with bonus and pension.",
+        "ubicacion": "London, United Kingdom",
+        "url": "https://empleo.example.invalid/ref-19",
+        "sueldo": "85000 - 95000 GBP"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": "europa",
+          "ubicacion_normalizada": "Londres, Reino Unido",
+          "modalidad": "hibrido",
+          "sueldo_min": 85000,
+          "sueldo_max": 95000,
+          "sueldo_moneda": "GBP",
+          "sueldo_periodo": "ano",
+          "experiencia_anos_min": 8,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "direccion_tecnica",
+          "idiomas_exigidos": [],
+          "contrato": "indefinido",
+          "requisitos_obligatorios": ["8 o mas anos de experiencia, al menos tres liderando equipos", "Solida base en AWS, Kubernetes y cumplimiento de seguridad"],
+          "requisitos_deseables": [],
+          "evidencias": {
+            "ubicacion": "London, United Kingdom",
+            "modalidad": "The role is hybrid with three days per week in our London office",
+            "sueldo": "85000 - 95000 GBP",
+            "experiencia": "We expect 8 or more years of experience",
+            "nivel_puesto": "Head of Platform Engineering",
+            "idiomas": null,
+            "contrato": "Permanent contract with bonus and pension",
+            "requisitos": "Strong background in AWS, Kubernetes and security compliance"
+          }
+        },
+        "valoracion": {
+          "puesto": "prioritario",
+          "aprendizaje": "alto",
+          "tipo_empresa": "preferida",
+          "region_contratacion": "compatible",
+          "huso_horario": "compatible"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 82
+      }
+    },
+    {
+      "id": "ref-20",
+      "caso": "Oferta sin datos: zona, modalidad, sueldo y contrato a null y nivel_puesto desconocido",
+      "oferta": {
+        "ats": "workable",
+        "slug": "anonima-demo",
+        "idExterno": "wk-1020",
+        "titulo": "Technical Specialist",
+        "texto": "Se necesita un especialista tecnico para incorporarse a un equipo que da soporte a aplicaciones internas de una organizacion de tamano medio. Las tareas incluyen revisar el estado de los servicios, atender peticiones de otros equipos, mantener la documentacion actualizada y proponer mejoras en los procesos. Se espera buena capacidad de comunicacion, orden y ganas de colaborar. El equipo se reune cada manana para repartir el trabajo y revisar las prioridades del dia. Las personas interesadas deben enviar su candidatura a traves de este portal de empleo.",
+        "ubicacion": "",
+        "url": "https://empleo.example.invalid/ref-20"
+      },
+      "esperado": {
+        "datos_extraidos": {
+          "zona_ubicacion": null,
+          "ubicacion_normalizada": null,
+          "modalidad": null,
+          "sueldo_min": null,
+          "sueldo_max": null,
+          "sueldo_moneda": null,
+          "sueldo_periodo": null,
+          "experiencia_anos_min": null,
+          "experiencia_anos_max": null,
+          "nivel_puesto": "desconocido",
+          "idiomas_exigidos": [],
+          "contrato": null,
+          "requisitos_obligatorios": [],
+          "requisitos_deseables": [],
+          "evidencias": {
+            "ubicacion": null,
+            "modalidad": null,
+            "sueldo": null,
+            "experiencia": null,
+            "nivel_puesto": null,
+            "idiomas": null,
+            "contrato": null,
+            "requisitos": null
+          }
+        },
+        "valoracion": {
+          "puesto": "baja_prioridad",
+          "aprendizaje": "bajo",
+          "tipo_empresa": "desconocida",
+          "region_contratacion": "desconocida",
+          "huso_horario": "desconocida"
+        },
+        "filtro_duro": "pasar",
+        "puntuacion": 32
+      }
+    }
+  ]
+}
