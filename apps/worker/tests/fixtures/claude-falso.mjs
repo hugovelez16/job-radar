@@ -5,7 +5,8 @@
 // Modo segun CLAUDE_FALSO_MODO: ok (def.), fuera_rango, sin_structured, no_json,
 // is_error, salida_1, lento, rechaza, sin_veredicto, veredicto_invalido,
 // sin_resumen, resumen_vacio, resumen_tipo, resumen_largo, campo_extra,
-// sueldo_invertido, sueldo_sin_moneda, contrato_en_valoracion, evidencia_inventada, getafe.
+// sueldo_invertido, sueldo_sin_moneda, contrato_en_valoracion, evidencia_inventada, getafe,
+// experiencia_seis, nivel_senior, nivel_fuera_de_enum, nivel_ausente.
 // Si CLAUDE_FALSO_REGISTRO existe, escribe en esa ruta { argv, stdin, envKeys }.
 
 import { writeFileSync } from "node:fs";
@@ -48,6 +49,7 @@ const datosOk = {
   sueldo_periodo: null,
   experiencia_anos_min: null,
   experiencia_anos_max: null,
+  nivel_puesto: "desconocido",
   idiomas_exigidos: [],
   contrato: "indefinido",
   requisitos_obligatorios: ["Kubernetes", "Terraform"],
@@ -57,6 +59,7 @@ const datosOk = {
     modalidad: null,
     sueldo: null,
     experiencia: null,
+    nivel_puesto: null,
     idiomas: null,
     contrato: null,
     requisitos: null,
@@ -170,6 +173,27 @@ switch (modo) {
         },
       }),
     );
+    break;
+  case "experiencia_seis":
+    responder(variante({ datos: { experiencia_anos_min: 6 } }));
+    break;
+  case "nivel_senior":
+    responder(variante({ datos: { nivel_puesto: "senior" } }));
+    break;
+  case "nivel_fuera_de_enum":
+    responder(variante({ datos: { nivel_puesto: "trainee" } }));
+    break;
+  case "nivel_ausente":
+    responder({
+      ...resultadoOk,
+      structured_output: {
+        datos_extraidos: {
+          ...sinClaves(datosOk, ["nivel_puesto"]),
+          evidencias: sinClaves(datosOk.evidencias, ["nivel_puesto"]),
+        },
+        valoracion: valoracionOk,
+      },
+    });
     break;
   case "getafe":
     responder(

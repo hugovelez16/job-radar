@@ -754,6 +754,7 @@ describe("ejecutarPasada", () => {
         veredicto: "aceptar",
         motivoVeredicto: null,
         resumen: null,
+        rechazoExperiencia: null,
       };
     }
 
@@ -1208,6 +1209,75 @@ describe("ejecutarPasada", () => {
       });
     });
 
+    describe("rechazo por reglas de experiencia", () => {
+      function repoConId101(): Partial<RepositorioPasada> {
+        return { guardarOferta: vi.fn(async () => ({ id: 101, creada: true })) };
+      }
+
+      // Puntuada que el modelo acepta, pero con 6 anos pedidos: claude.ts fija rechazoExperiencia.
+      function puntuadaConExperiencia(nivel: "senior" | "desconocido" = "desconocido"): ResultadoPuntuacion {
+        return {
+          ...puntuada(70),
+          datosExtraidos: datosDe({ experiencia_anos_min: 6, nivel_puesto: nivel }),
+          rechazoExperiencia: "pide 6 anos de experiencia, a partir de 5",
+        };
+      }
+
+      it("oferta con 6 anos pedidos se guarda rechazada con el motivo de experiencia aunque el veredicto sea aceptar", async () => {
+        const puntuarLote = loteSimulado(() => puntuadaConExperiencia());
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repo.guardarPuntuacion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({
+            rechazada: true,
+            motivo: expect.stringMatching(
+              /^Rechazada por reglas de experiencia: pide 6 anos de experiencia, a partir de 5; encaje con backend$/,
+            ),
+          }),
+        );
+      });
+
+      it("la oferta rechazada por experiencia cuenta en ofertasPuntuadas y en ofertasRechazadas", async () => {
+        const puntuarLote = loteSimulado(() => puntuadaConExperiencia());
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(resumen).toMatchObject({ ofertasPuntuadas: 1, ofertasRechazadas: 1, ofertasSinPuntuar: 0 });
+      });
+
+      it("la extraccion guarda nivelPuesto junto a los anos de experiencia", async () => {
+        const puntuarLote = loteSimulado(() => puntuadaConExperiencia("senior"));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repo.guardarExtraccion).toHaveBeenCalledWith(
+          101,
+          expect.objectContaining({ experienciaAnosMin: 6, nivelPuesto: "senior" }),
+          expect.anything(),
+        );
+      });
+    });
+
     describe("resumen de la oferta", () => {
       function repoConId101(): Partial<RepositorioPasada> {
         return { guardarOferta: vi.fn(async () => ({ id: 101, creada: true })) };
@@ -1578,6 +1648,7 @@ describe("ejecutarPasada", () => {
             modalidad: null,
             sueldo: null,
             experiencia: null,
+            nivel_puesto: null,
             idiomas: null,
             contrato: null,
             requisitos: "Node.js",
@@ -1685,6 +1756,7 @@ describe("ejecutarPasada", () => {
             sueldoPeriodo: "ano",
             experienciaAnosMin: 3,
             experienciaAnosMax: 5,
+            nivelPuesto: "desconocido",
             idiomasExigidos: [{ idioma: "en", nivel: "avanzado", obligatorio: true }],
             contrato: "indefinido",
             requisitosObligatorios: ["Node.js"],

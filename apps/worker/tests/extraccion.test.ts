@@ -6,6 +6,7 @@ import {
   CONTRATOS,
   MODALIDADES,
   NIVELES_IDIOMA,
+  NIVELES_PUESTO,
   PERIODOS_SUELDO,
   ZONAS,
   datosExtraidosSchema,
@@ -72,15 +73,56 @@ describe("constantes del esquema", () => {
     expect([...PERIODOS_SUELDO]).toEqual(["ano", "mes", "dia", "hora"]);
     expect([...CONTRATOS]).toEqual(["indefinido", "temporal_con_opcion_a_indefinido", "temporal", "freelance"]);
     expect([...NIVELES_IDIOMA]).toEqual(["basico", "intermedio", "avanzado", "nativo"]);
-    expect([...CLAVES_EVIDENCIA]).toEqual([
-      "ubicacion",
-      "modalidad",
-      "sueldo",
-      "experiencia",
-      "idiomas",
-      "contrato",
-      "requisitos",
-    ]);
+    expect([...CLAVES_EVIDENCIA].sort()).toEqual(
+      ["ubicacion", "modalidad", "sueldo", "experiencia", "nivel_puesto", "idiomas", "contrato", "requisitos"].sort(),
+    );
+  });
+
+  it("NIVELES_PUESTO tiene los cinco valores cerrados, con desconocido como salida segura", () => {
+    expect([...NIVELES_PUESTO]).toEqual(["junior", "medio", "senior", "direccion_tecnica", "desconocido"]);
+  });
+});
+
+describe("datosExtraidosSchema, nivel_puesto", () => {
+  it.each(["junior", "medio", "senior", "direccion_tecnica", "desconocido"])(
+    "acepta el nivel %s",
+    (nivel) => {
+      expect(datosExtraidosSchema.safeParse(datosDe({ nivel_puesto: nivel as DatosExtraidos["nivel_puesto"] })).success).toBe(
+        true,
+      );
+    },
+  );
+
+  it.each(["trainee", "tech lead", "Senior", "lead", null])("rechaza el nivel %s fuera del enum", (nivel) => {
+    expect(datosExtraidosSchema.safeParse(datosConCampo("nivel_puesto", nivel)).success).toBe(false);
+  });
+
+  it("exige la clave nivel_puesto aunque el resto de datos sea valido", () => {
+    const entrada: Record<string, unknown> = { ...datosVacios(), evidencias: { ...datosVacios().evidencias } };
+    delete (entrada.evidencias as Record<string, unknown>).nivel_puesto;
+
+    expect(datosExtraidosSchema.safeParse(entrada).success).toBe(false);
+  });
+
+  it("admite la cita de evidencias.nivel_puesto y rechaza una cita de mas de 160 caracteres", () => {
+    expect(
+      datosExtraidosSchema.safeParse(
+        datosDe({ evidencias: { ...datosVacios().evidencias, nivel_puesto: "Senior Backend Engineer" } }),
+      ).success,
+    ).toBe(true);
+    expect(
+      datosExtraidosSchema.safeParse(
+        datosDe({ evidencias: { ...datosVacios().evidencias, nivel_puesto: "x".repeat(161) } }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("exige la clave evidencias.nivel_puesto aunque el resto de datos sea valido", () => {
+    const entrada: Record<string, unknown> = { ...datosVacios(), evidencias: { ...datosVacios().evidencias } };
+    delete entrada.nivel_puesto;
+    delete (entrada.evidencias as Record<string, unknown>).nivel_puesto;
+
+    expect(datosExtraidosSchema.safeParse(entrada).success).toBe(false);
   });
 });
 
@@ -106,6 +148,7 @@ describe("datosExtraidosSchema, forma aceptada", () => {
           modalidad: "Modalidad híbrida",
           sueldo: "28.000 EUR brutos al año",
           experiencia: "2 a 5 años",
+          nivel_puesto: null,
           idiomas: "ingles avanzado",
           contrato: "contrato indefinido",
           requisitos: "Kubernetes",

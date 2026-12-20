@@ -96,6 +96,65 @@ describe("perfil", () => {
       expect(() => parsearPerfil(yaml)).toThrow(/descartes/);
     });
 
+    describe("experiencia_pedida", () => {
+      it("rechaza un perfil sin descartar_desde_anos con la ruta del campo", () => {
+        const yaml = variante((p) => {
+          delete nodo(p, "experiencia_pedida").descartar_desde_anos;
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/experiencia_pedida\.descartar_desde_anos/);
+      });
+
+      it.each([
+        ["cero", 0],
+        ["negativo", -2],
+        ["decimal", 4.5],
+        ["texto", "cinco"],
+      ])("rechaza descartar_desde_anos %s", (_descripcion, valor) => {
+        const yaml = variante((p) => {
+          nodo(p, "experiencia_pedida").descartar_desde_anos = valor;
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/experiencia_pedida\.descartar_desde_anos/);
+      });
+
+      it("rechaza un perfil sin niveles_descartados", () => {
+        const yaml = variante((p) => {
+          delete nodo(p, "experiencia_pedida").niveles_descartados;
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/experiencia_pedida\.niveles_descartados/);
+      });
+
+      it("rechaza desconocido en niveles_descartados: un nivel no sabido nunca descarta", () => {
+        const yaml = variante((p) => {
+          nodo(p, "experiencia_pedida").niveles_descartados = ["senior", "desconocido"];
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(PerfilInvalidoError);
+        expect(() => parsearPerfil(yaml)).toThrow(/experiencia_pedida\.niveles_descartados/);
+      });
+
+      it("rechaza un nivel fuera de junior, medio, senior y direccion_tecnica", () => {
+        const yaml = variante((p) => {
+          nodo(p, "experiencia_pedida").niveles_descartados = ["trainee"];
+        });
+
+        expect(() => parsearPerfil(yaml)).toThrow(/experiencia_pedida\.niveles_descartados/);
+      });
+
+      it("acepta niveles_descartados vacio", () => {
+        const yaml = variante((p) => {
+          nodo(p, "experiencia_pedida").niveles_descartados = [];
+        });
+
+        expect(() => parsearPerfil(yaml)).not.toThrow();
+      });
+    });
+
     it("rechaza una ubicacion aceptada con valor desconocido", () => {
       const yaml = variante((p) => {
         nodo(p, "ubicacion").aceptadas = ["granada", "madrid_presencial"];
