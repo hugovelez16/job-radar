@@ -10,6 +10,7 @@ import {
   formatearHoraMadrid,
   MENSAJE_ERROR_ASISTENTE,
   MENSAJE_SESION_CADUCADA,
+  TEXTOS_ACCION,
   MENSAJES_TOPE,
   TEXTO_ESCRIBIENDO,
   TEXTO_VACIO,
@@ -350,7 +351,17 @@ describe("ChatAsistente burbujas, hora y texto plano", () => {
     await esperar();
 
     expect(contenedor.textContent).toContain(RESPUESTA_MARKDOWN);
-    expect(contenedor.querySelector("img, script, a, strong, em")).toBeNull();
+    expect(listaMensajes()?.querySelector("img, script, a, strong, em")).toBeNull();
+  });
+
+  it("enlaza al historial de acciones desde la cabecera", async () => {
+    servidorSimulado();
+    await montarYEsperar();
+
+    const enlace = contenedor.querySelector<HTMLAnchorElement>("header a");
+
+    expect(enlace?.textContent).toBe("Historial de acciones");
+    expect(enlace?.getAttribute("href")).toBe("/asistente/acciones");
   });
 });
 
@@ -618,5 +629,172 @@ describe("ChatAsistente formulario", () => {
     await esperar();
 
     expect(llamadasPost(fetchFalso)).toHaveLength(0);
+  });
+});
+
+describe("ChatAsistente propuestas de accion", () => {
+  const MOTIVO_HTML = "<b>motivo</b> **negrita** [a](https://ejemplo.invalid)";
+  const TARJETA = "Cambiar la oferta #3 <i>Backend</i> de nueva a descartada";
+
+  function propuesta(id = "17") {
+    return { id, tipo: "cambiar_estado", tarjeta: TARJETA, motivo: MOTIVO_HTML, caducaEn: "2026-12-20T10:15:00.000Z" };
+  }
+
+  interface Accion {
+    url: string;
+    cuerpo: unknown;
+  }
+
+  // Servidor simulado: el turno devuelve propuestas y la resolucion de la accion se pasa por parametro.
+  function servidorConPropuestas(
+    propuestas: unknown[],
+    resolver: (url: string) => Response | Promise<Response>,
+  ) {
+    const acciones: Accion[] = [];
+    const fetchFalso = vi.fn<typeof fetch>(async (entrada, init) => {
+      const url = String(entrada);
+      const metodo = init?.method ?? "GET";
+      if (metodo === "GET" && url.startsWith(RUTA_ESTADO)) {
+        return json(200, estado);
+      }
+      if (metodo === "POST" && url === RUTA_MENSAJES) {
+        return json(200, { sesionId: sesionServidor, mensajeId: "42", respuesta: "Propongo un cambio", propuestas });
+      }
+      if (metodo === "POST" && url.startsWith("/api/asistente/acciones/")) {
+        acciones.push({ url, cuerpo: JSON.parse(String(init?.body)) });
+        return resolver(url);
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchFalso);
+    return { fetchFalso, acciones };
+  }
+
+  async function conversarYMostrar(): Promise<void> {
+    await montarYEsperar();
+    escribir("Descarta la oferta 3");
+    enviar();
+    await esperar();
+  }
+
+  function tarjetas(): HTMLElement[] {
+    return [...contenedor.querySelectorAll<HTMLElement>('li[data-tipo="propuesta"]')];
+  }
+
+  async function pulsar(texto: string): Promise<void> {
+    const boton = botonPorTexto(texto);
+    if (!boton) throw new Error(`[ERROR] no hay boton ${texto}`);
+    act(() => {
+      boton.click();
+    });
+    await esperar();
+  }
+
+  it("muestra una tarjeta por propuesta con tarjeta y motivo como texto plano y dos botones", async () => {
+    servidorConPropuestas([propuesta("1"), propuesta("2")], () => json(200, {}));
+
+    await conversarYMostrar();
+
+    const lista = tarjetas();
+    expect(lista).toHaveLength(2);
+    expect(lista[0]?.textContent).toContain(TARJETA);
+    expect(lista[0]?.textContent).toContain(`${TEXTOS_ACCION.etiquetaMotivo} ${MOTIVO_HTML}`);
+    expect(lista[0]?.querySelector("b, i, strong, a, img, script")).toBeNull();
+    expect(botonPorTexto("Confirmar")).toBeDefined();
+    expect(botonPorTexto("Cancelar")).toBeDefined();
+  });
+
+  it("sin propuestas no pinta tarjetas", async () => {
+    servidorConPropuestas([], () => json(200, {}));
+
+    await conversarYMostrar();
+
+    expect(tarjetas()).toHaveLength(0);
+  });
+
+  it("Confirmar envia POST con el sesionId y sustituye los botones por Estado cambiado.", async () => {
+    const { acciones } = servidorConPropuestas([propuesta("17")], () =>
+      json(200, { id: "17", estado: "ejecutada", resultado: "ok" }),
+    );
+    await conversarYMostrar();
+
+    await pulsar("Confirmar");
+
+    expect(acciones).toEqual([
+      { url: "/api/asistente/acciones/17/confirmar", cuerpo: { sesionId: sesionServidor } },
+    ]);
+    expect(tarjetas()[0]?.textContent).toContain("Estado cambiado.");
+    expect(botonPorTexto("Confirmar")).toBeUndefined();
+    expect(botonPorTexto("Cancelar")).toBeUndefined();
+  });
+
+  it("Cancelar envia POST a cancelar y muestra Propuesta cancelada.", async () => {
+    const { acciones } = servidorConPropuestas([propuesta("17")], () =>
+      json(200, { id: "17", estado: "cancelada" }),
+    );
+    await conversarYMostrar();
+
+    await pulsar("Cancelar");
+
+    expect(acciones[0]?.url).toBe("/api/asistente/acciones/17/cancelar");
+    expect(tarjetas()[0]?.textContent).toContain("Propuesta cancelada.");
+    expect(botonPorTexto("Confirmar")).toBeUndefined();
+  });
+
+  it("una doble pulsacion no envia dos peticiones y los botones se deshabilitan mientras tanto", async () => {
+    let liberar: (r: Response) => void = () => undefined;
+    const pendiente = new Promise<Response>((resolver) => {
+      liberar = resolver;
+    });
+    const { acciones } = servidorConPropuestas([propuesta("17")], () => pendiente);
+    await conversarYMostrar();
+
+    const confirmar = botonPorTexto("Confirmar");
+    act(() => {
+      confirmar?.click();
+      confirmar?.click();
+    });
+    await esperar();
+
+    expect(acciones).toHaveLength(1);
+    expect(botonPorTexto("Confirmar")?.disabled).toBe(true);
+    expect(botonPorTexto("Cancelar")?.disabled).toBe(true);
+
+    liberar(json(200, { id: "17", estado: "ejecutada" }));
+    await esperar();
+    expect(tarjetas()[0]?.textContent).toContain("Estado cambiado.");
+  });
+
+  it.each([
+    [409, { error: "no_pendiente" }, "Esta propuesta ya estaba resuelta."],
+    [409, { error: "obsoleta" }, "La oferta cambio desde la propuesta: no se aplico."],
+    [410, { error: "caducada" }, "La propuesta caduco (15 minutos): pidela de nuevo."],
+    [404, { error: "accion_no_encontrada" }, "No se encontro la propuesta."],
+  ])("con %i %j muestra el texto y retira los botones", async (estadoHttp, cuerpo, texto) => {
+    servidorConPropuestas([propuesta("17")], () => json(estadoHttp, cuerpo));
+    await conversarYMostrar();
+
+    await pulsar("Confirmar");
+
+    expect(tarjetas()[0]?.textContent).toContain(texto);
+    expect(botonPorTexto("Confirmar")).toBeUndefined();
+    expect(botonPorTexto("Cancelar")).toBeUndefined();
+  });
+
+  it.each([
+    ["502 fallida", () => json(502, { error: "fallida" })],
+    ["500", () => json(500, null)],
+    ["fallo de red", () => Promise.reject(new TypeError("red"))],
+  ])("con %s muestra el error generico y vuelve a habilitar los botones", async (_, resolver) => {
+    servidorConPropuestas([propuesta("17")], resolver);
+    await conversarYMostrar();
+
+    await pulsar("Confirmar");
+
+    expect(tarjetas()[0]?.textContent).toContain(
+      "No se pudo completar la accion. Vuelve a intentarlo.",
+    );
+    expect(botonPorTexto("Confirmar")?.disabled).toBe(false);
+    expect(botonPorTexto("Cancelar")?.disabled).toBe(false);
   });
 });

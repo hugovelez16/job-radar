@@ -67,7 +67,82 @@ export interface ErrorSistemaHilo {
   textoOriginal?: string;
 }
 
-export type ElementoHilo = MensajeTextoHilo | ErrorSistemaHilo;
+export interface PropuestaHilo {
+  id: number;
+  tipo: "propuesta";
+  propuestaId: string;
+  sesionId: string;
+  tarjeta: string;
+  motivo: string;
+  creadoEn: Date;
+  enviando: boolean;
+  // Texto final que sustituye a los botones; null mientras la propuesta sigue pendiente.
+  resultado: string | null;
+  // Texto del ultimo intento fallido (genericos): los botones siguen disponibles.
+  errorAccion: string | null;
+}
+
+export type ElementoHilo = MensajeTextoHilo | ErrorSistemaHilo | PropuestaHilo;
+
+export const TEXTOS_ACCION = {
+  etiquetaMotivo: "Motivo segun el asistente:",
+  ejecutada: "Estado cambiado.",
+  cancelada: "Propuesta cancelada.",
+  noPendiente: "Esta propuesta ya estaba resuelta.",
+  obsoleta: "La oferta cambio desde la propuesta: no se aplico.",
+  caducada: "La propuesta caduco (15 minutos): pidela de nuevo.",
+  noEncontrada: "No se encontro la propuesta.",
+  errorGenerico: "No se pudo completar la accion. Vuelve a intentarlo.",
+} as const;
+
+type AccionPropuesta = "confirmar" | "cancelar";
+
+const RUTA_ACCIONES = "/api/asistente/acciones";
+
+interface DatosPropuesta {
+  id: string;
+  tarjeta: string;
+  motivo: string;
+}
+
+function leerPropuestas(cuerpo: unknown): DatosPropuesta[] {
+  if (!Array.isArray(cuerpo)) {
+    return [];
+  }
+  const resultado: DatosPropuesta[] = [];
+  for (const candidata of cuerpo as unknown[]) {
+    if (typeof candidata !== "object" || candidata === null) {
+      continue;
+    }
+    const { id, tarjeta, motivo } = candidata as Record<string, unknown>;
+    if (typeof id === "string" && typeof tarjeta === "string" && typeof motivo === "string") {
+      resultado.push({ id, tarjeta, motivo });
+    }
+  }
+  return resultado;
+}
+
+// Traduce la respuesta de confirmar/cancelar al texto final; null si es un error reintentable.
+function textoResultadoAccion(estado: number, cuerpo: unknown, accion: AccionPropuesta): string | null {
+  const codigo =
+    typeof cuerpo === "object" && cuerpo !== null ? (cuerpo as Record<string, unknown>).error : undefined;
+  if (estado === 200) {
+    return accion === "confirmar" ? TEXTOS_ACCION.ejecutada : TEXTOS_ACCION.cancelada;
+  }
+  if (estado === 409 && codigo === "no_pendiente") {
+    return TEXTOS_ACCION.noPendiente;
+  }
+  if (estado === 409 && codigo === "obsoleta") {
+    return TEXTOS_ACCION.obsoleta;
+  }
+  if (estado === 410) {
+    return TEXTOS_ACCION.caducada;
+  }
+  if (estado === 404) {
+    return TEXTOS_ACCION.noEncontrada;
+  }
+  return null;
+}
 
 interface Contadores {
   sesion: number;
@@ -111,6 +186,7 @@ export function ChatAsistente() {
   const refConversacion = useRef<HTMLDivElement | null>(null);
   const refEntrada = useRef<HTMLTextAreaElement | null>(null);
   const estabaAbajoRef = useRef(true);
+  const accionesEnCurso = useRef(new Set<number>());
 
   const cargarEstado = useCallback(async (sesion: string | null): Promise<void> => {
     try {
@@ -173,6 +249,65 @@ export function ChatAsistente() {
     ]);
   }
 
+  function anadirPropuestas(sesion: string, propuestas: DatosPropuesta[]): void {
+    if (propuestas.length === 0) {
+      return;
+    }
+    setElementos((previos) => [
+      ...previos,
+      ...propuestas.map(
+        (p): PropuestaHilo => ({
+          id: nuevoId(),
+          tipo: "propuesta",
+          propuestaId: p.id,
+          sesionId: sesion,
+          tarjeta: p.tarjeta,
+          motivo: p.motivo,
+          creadoEn: new Date(),
+          enviando: false,
+          resultado: null,
+          errorAccion: null,
+        }),
+      ),
+    ]);
+  }
+
+  function actualizarPropuesta(idElemento: number, cambios: Partial<PropuestaHilo>): void {
+    setElementos((previos) =>
+      previos.map((el) => (el.tipo === "propuesta" && el.id === idElemento ? { ...el, ...cambios } : el)),
+    );
+  }
+
+  async function resolverPropuesta(propuesta: PropuestaHilo, accion: AccionPropuesta): Promise<void> {
+    // La referencia sincrona evita dos peticiones con una doble pulsacion antes de que React repinte.
+    if (propuesta.resultado !== null || accionesEnCurso.current.has(propuesta.id)) {
+      return;
+    }
+    accionesEnCurso.current.add(propuesta.id);
+    actualizarPropuesta(propuesta.id, { enviando: true, errorAccion: null });
+    let resultado: string | null;
+    try {
+      const respuesta = await fetch(
+        `${RUTA_ACCIONES}/${encodeURIComponent(propuesta.propuestaId)}/${accion}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sesionId: propuesta.sesionId }),
+        },
+      );
+      resultado = textoResultadoAccion(respuesta.status, await pedirJson(respuesta), accion);
+    } catch {
+      resultado = null;
+    } finally {
+      accionesEnCurso.current.delete(propuesta.id);
+    }
+    if (resultado === null) {
+      actualizarPropuesta(propuesta.id, { enviando: false, errorAccion: TEXTOS_ACCION.errorGenerico });
+    } else {
+      actualizarPropuesta(propuesta.id, { enviando: false, resultado, errorAccion: null });
+    }
+  }
+
   function anadirError(contenido: string, textoOriginal: string): void {
     setElementos((previos) => [
       ...previos,
@@ -227,6 +362,7 @@ export function ChatAsistente() {
         typeof cuerpo.sesionId === "string"
       ) {
         anadirMensaje("asistente", cuerpo.respuesta);
+        anadirPropuestas(cuerpo.sesionId, leerPropuestas(cuerpo.propuestas));
         setSesionId(cuerpo.sesionId);
         await cargarEstado(cuerpo.sesionId);
       } else if (respuesta.status === 429 && esRazonTope(cuerpo?.razon)) {
@@ -327,6 +463,56 @@ export function ChatAsistente() {
           </li>
         );
       }
+      case "propuesta": {
+        const claseFila = `${styles.fila} ${styles.filaAsistente} ${claseSeparacion}`.trim();
+        return (
+          <li
+            key={elemento.id}
+            data-tipo="propuesta"
+            data-mismo-emisor="false"
+            className={claseFila}
+          >
+            <div className={styles.tarjeta}>
+              <span className={styles.soloLector}>Propuesta del asistente: </span>
+              <p className={styles.tarjetaTexto}>{elemento.tarjeta}</p>
+              <p className={styles.tarjetaMotivo}>
+                {TEXTOS_ACCION.etiquetaMotivo} {elemento.motivo}
+              </p>
+              {elemento.resultado !== null ? (
+                <p className={styles.tarjetaResultado} role="status">
+                  {elemento.resultado}
+                </p>
+              ) : (
+                <>
+                  {elemento.errorAccion !== null ? (
+                    <p className={styles.tarjetaError} role="alert">
+                      {elemento.errorAccion}
+                    </p>
+                  ) : null}
+                  <div className={styles.tarjetaAcciones}>
+                    <button
+                      type="button"
+                      className={styles.boton}
+                      disabled={elemento.enviando}
+                      onClick={() => void resolverPropuesta(elemento, "confirmar")}
+                    >
+                      Confirmar
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.botonSecundario}
+                      disabled={elemento.enviando}
+                      onClick={() => void resolverPropuesta(elemento, "cancelar")}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </li>
+        );
+      }
       case "error": {
         const claseFila = `${styles.fila} ${styles.filaSistema} ${claseSeparacion}`.trim();
         return (
@@ -362,6 +548,9 @@ export function ChatAsistente() {
           <h1 id="titulo-asistente" className={styles.titulo}>
             Asistente
           </h1>
+          <a className={styles.enlaceHistorial} href="/asistente/acciones">
+            Historial de acciones
+          </a>
           <p className={styles.contadores} aria-live="polite">
             {contadores === null ? (
               "Mensajes restantes: -"

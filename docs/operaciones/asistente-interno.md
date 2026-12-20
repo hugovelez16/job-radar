@@ -2,7 +2,7 @@
 
 Guia operativa del servidor interno del worker y de las herramientas de lectura del asistente. El diseno y el modelo de amenazas estan en `docs/decisiones/ADR-0006-agente-asistente.md`; este documento recoge lo que hay que saber para activarlo y comprobarlo.
 
-Alcance de esta version: servidor interno, ejecucion aislada de `claude -p` y cinco herramientas de lectura. Las herramientas `proponer_*`, la confirmacion de acciones y la interfaz web llegan en las issues 144, 145 y 146.
+Alcance de esta version: servidor interno, ejecucion aislada de `claude -p`, cinco herramientas de lectura y `proponer_cambio_estado` con su confirmacion (issue 145). `proponer_recalculo` llega en la issue 146.
 
 ## Activacion
 
@@ -38,7 +38,13 @@ Todas bajo `/interno/asistente/`, con las cabeceras `X-Asistente-Marca`, `X-Asis
 |---|---|
 | `GET estado` (`?sesion=<uuid>` opcional) | Mensajes restantes de la sesion y del dia |
 | `POST mensajes` | Cuerpo `{ sesionId \| null, texto }`. Lanza el agente o responde `429` con `tope_sesion`, `tope_dia`, `tope_global` u `ocupado` sin lanzarlo |
-| `GET sesiones/:id` | Mensajes de la sesion y propuestas pendientes |
+| `GET sesiones/:id` | Mensajes de la sesion y propuestas pendientes (con su `tarjeta`) |
+| `POST acciones/:id/confirmar` | Cuerpo `{ sesionId }`. Pasa la propuesta a `confirmada` de forma atomica y aplica el cambio de estado de la fila: `200` ejecutada; `404` inexistente o de otra sesion; `410` caducada; `409` `no_pendiente` u `obsoleta` (el estado de la oferta cambio); `502` fallida. No lanza el modelo |
+| `POST acciones/:id/cancelar` | Cuerpo `{ sesionId }`. `200` cancelada; mismos `404`, `410` y `409` |
+
+## Herramientas de propuesta
+
+Ademas de las cinco de lectura, el agente tiene `proponer_cambio_estado` (`oferta_id`, `estado` en `nueva`, `interesa` o `descartada`, `motivo` de hasta 300 caracteres). Solo guarda una fila `propuesta` (caduca a los 15 minutos) y devuelve `{ propuestaId }`; rechaza una oferta inexistente, un estado igual al actual, una propuesta duplicada y mas de 5 pendientes por sesion. Nada cambia hasta que el propietario confirma en la web. La tarjeta que se muestra se compone en el worker desde la fila, no con el motivo del modelo. Cada ejecucion escribe `[INFO] Asistente: accion tipo=... oferta=<id> resultado=...` sin titulo ni motivo. El CLI se lanza con `--allowedTools` de exactamente seis herramientas y el arranque comprueba que el servidor MCP anuncia esas seis.
 
 ## Contador del tope diario
 

@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, gte, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, lt, lte, sql } from "drizzle-orm";
 import type { Db } from "../client.js";
 import {
   asistenteAcciones,
@@ -109,6 +109,122 @@ export async function transicionarPropuesta(
     )
     .returning();
   return fila ?? null;
+}
+
+export interface ResolucionAccionAsistente {
+  id: number;
+  a: "ejecutada" | "fallida" | "obsoleta";
+  resultado: string;
+  valoresAnteriores?: unknown;
+  ahora?: Date;
+}
+
+export interface CaducidadPropuestaAsistente {
+  id: number;
+  sesionId: string;
+  ahora?: Date;
+}
+
+export interface ConsultaPropuestaPendiente {
+  sesionId: string;
+  ofertaId: number;
+  tipo: TipoAccionAsistente;
+  ahora?: Date;
+}
+
+/** Devuelve la accion con ese id o null si no existe. */
+export async function obtenerAccion(db: Db, id: number): Promise<AsistenteAccion | null> {
+  const [fila] = await db
+    .select()
+    .from(asistenteAcciones)
+    .where(eq(asistenteAcciones.id, id))
+    .limit(1);
+  return fila ?? null;
+}
+
+/**
+ * Cierra una accion `confirmada` como `ejecutada`, `fallida` u `obsoleta` en una unica
+ * sentencia. Devuelve null si la accion no estaba confirmada, de modo que dos
+ * resoluciones simultaneas dejan una sola.
+ */
+export async function resolverAccion(
+  db: Db,
+  { id, a, resultado, valoresAnteriores, ahora = new Date() }: ResolucionAccionAsistente,
+): Promise<AsistenteAccion | null> {
+  const [fila] = await db
+    .update(asistenteAcciones)
+    .set({
+      estado: a,
+      resultado,
+      resueltaEn: ahora,
+      ...(valoresAnteriores === undefined ? {} : { valoresAnteriores }),
+    })
+    .where(and(eq(asistenteAcciones.id, id), eq(asistenteAcciones.estado, "confirmada")))
+    .returning();
+  return fila ?? null;
+}
+
+/**
+ * Pasa a `caducada` una propuesta vencida (caducaEn <= ahora) de esa sesion, en una unica
+ * sentencia. Devuelve null si no cumple alguna condicion.
+ */
+export async function caducarPropuesta(
+  db: Db,
+  { id, sesionId, ahora = new Date() }: CaducidadPropuestaAsistente,
+): Promise<AsistenteAccion | null> {
+  const [fila] = await db
+    .update(asistenteAcciones)
+    .set({ estado: "caducada", resueltaEn: ahora })
+    .where(
+      and(
+        eq(asistenteAcciones.id, id),
+        eq(asistenteAcciones.sesionId, sesionId),
+        eq(asistenteAcciones.estado, "propuesta"),
+        lte(asistenteAcciones.caducaEn, ahora),
+      ),
+    )
+    .returning();
+  return fila ?? null;
+}
+
+/** Cuenta las propuestas de la sesion que siguen en estado `propuesta` y sin caducar. */
+export async function contarPropuestasPendientes(
+  db: Db,
+  sesionId: string,
+  ahora: Date = new Date(),
+): Promise<number> {
+  const [conteo] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(asistenteAcciones)
+    .where(
+      and(
+        eq(asistenteAcciones.sesionId, sesionId),
+        eq(asistenteAcciones.estado, "propuesta"),
+        gt(asistenteAcciones.caducaEn, ahora),
+      ),
+    );
+  return conteo?.total ?? 0;
+}
+
+/** Indica si la sesion tiene una propuesta pendiente (sin caducar) de ese tipo para esa oferta. */
+export async function existePropuestaPendiente(
+  db: Db,
+  { sesionId, ofertaId, tipo, ahora = new Date() }: ConsultaPropuestaPendiente,
+): Promise<boolean> {
+  const [fila] = await db
+    .select({ id: asistenteAcciones.id })
+    .from(asistenteAcciones)
+    .where(
+      and(
+        eq(asistenteAcciones.sesionId, sesionId),
+        eq(asistenteAcciones.ofertaId, ofertaId),
+        eq(asistenteAcciones.tipo, tipo),
+        eq(asistenteAcciones.estado, "propuesta"),
+        gt(asistenteAcciones.caducaEn, ahora),
+      ),
+    )
+    .limit(1);
+  return fila !== undefined;
 }
 
 /** Lista las acciones del asistente, de la mas reciente a la mas antigua, con paginacion. */

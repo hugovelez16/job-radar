@@ -1,18 +1,21 @@
 import type { DesglosePuntuacion, DetalleOferta } from "@job-radar/db";
 import type { Perfil } from "../scoring/perfil.js";
+import type { GestorAcciones } from "./acciones.js";
 import { envolver } from "./delimitador.js";
 import {
   buscarOfertasSchema,
   contarOfertasSchema,
+  proponerCambioEstadoSchema,
   verOfertaSchema,
   verPerfilSchema,
   verPuntuacionSchema,
   DEFINICIONES_HERRAMIENTAS,
 } from "./definiciones.js";
 import {
-  HERRAMIENTAS_LECTURA,
+  HERRAMIENTAS_ASISTENTE,
   MAX_CARACTERES_DESCRIPCION,
   MAX_CARACTERES_RESPUESTA_HERRAMIENTA,
+  type NombreHerramienta,
   type ResultadoHerramienta,
 } from "./tipos.js";
 
@@ -63,9 +66,18 @@ export interface LecturasAsistente {
   perfilBusqueda(): Record<string, unknown>;
 }
 
+// Contexto de un mensaje para las herramientas de propuesta: las filas que cree el gestor quedan
+// ligadas a la sesion y al mensaje del asistente en curso.
+export interface ContextoPropuestas {
+  sesionId: string;
+  mensajeId: number;
+  gestor: Pick<GestorAcciones, "proponerCambioEstado">;
+}
+
 export interface DepsHerramientas {
   lecturas: LecturasAsistente;
   delimitador: string;
+  propuestas?: ContextoPropuestas;
 }
 
 const SUFIJO_RECORTE = "\n[respuesta recortada]";
@@ -88,11 +100,29 @@ function envolverNulo(campo: string, valor: string | null, d: string): string | 
 }
 
 async function ejecutarInterna(
-  nombre: (typeof HERRAMIENTAS_LECTURA)[number],
+  nombre: NombreHerramienta,
   argumentos: unknown,
-  { lecturas, delimitador: d }: DepsHerramientas,
+  { lecturas, delimitador: d, propuestas }: DepsHerramientas,
 ): Promise<unknown> {
   switch (nombre) {
+    case "proponer_cambio_estado": {
+      if (!propuestas) {
+        throw new ErrorHerramienta("las propuestas no estan disponibles");
+      }
+      const a = proponerCambioEstadoSchema.parse(argumentos);
+      // Sin delimitador: la respuesta solo lleva un id numerico, no texto de terceros.
+      const r = await propuestas.gestor.proponerCambioEstado({
+        sesionId: propuestas.sesionId,
+        mensajeId: propuestas.mensajeId,
+        ofertaId: a.oferta_id,
+        estado: a.estado,
+        motivo: a.motivo,
+      });
+      if (!r.ok) {
+        throw new ErrorHerramienta(r.error);
+      }
+      return { propuestaId: r.propuestaId };
+    }
     case "buscar_ofertas": {
       const a = buscarOfertasSchema.parse(argumentos);
       const filtros: FiltrosBusqueda = { orden: a.orden, limite: a.limite };
@@ -186,7 +216,7 @@ export async function ejecutarHerramienta(
   argumentos: unknown,
   deps: DepsHerramientas,
 ): Promise<ResultadoHerramienta> {
-  const conocida = HERRAMIENTAS_LECTURA.find((h) => h === nombre);
+  const conocida = HERRAMIENTAS_ASISTENTE.find((h) => h === nombre);
   if (!conocida) {
     return { ok: false, error: "herramienta desconocida" };
   }
