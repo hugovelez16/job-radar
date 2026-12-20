@@ -14,6 +14,8 @@ function servicioFalso(): { [K in keyof ServicioAsistente]: ReturnType<typeof vi
     procesarMensaje: vi.fn(async () => ({ estado: 200, cuerpo: { respuesta: "hola" } })),
     obtenerSesion: vi.fn(async (id: string) => ({ estado: 200, cuerpo: { sesionId: id } })),
     obtenerEstado: vi.fn(async () => ({ estado: 200, cuerpo: { activo: true } })),
+    confirmarAccion: vi.fn(async () => ({ estado: 200, cuerpo: { estado: "ejecutada" } })),
+    cancelarAccion: vi.fn(async () => ({ estado: 200, cuerpo: { estado: "cancelada" } })),
   };
 }
 
@@ -209,6 +211,78 @@ describe("iniciarServidorInterno: rutas", () => {
     expect(r.estado).toBe(200);
     expect(JSON.parse(r.texto)).toEqual({ sesionId: id });
     expect(servicio.obtenerSesion).toHaveBeenCalledWith(id);
+  });
+
+  it.each(["confirmar", "cancelar"] as const)(
+    "POST acciones/:id/%s reenvia id y cuerpo al servicio",
+    async (accion) => {
+      const servicio = servicioFalso();
+      const metodo = accion === "confirmar" ? servicio.confirmarAccion : servicio.cancelarAccion;
+      metodo.mockResolvedValueOnce({ estado: 409, cuerpo: { error: "no_pendiente" } });
+      const { puerto } = await levantar(servicio);
+      const cuerpo = { sesionId: randomUUID() };
+
+      const r = await pedir(puerto, "POST", `${BASE}/acciones/12/${accion}`, {
+        cuerpo: JSON.stringify(cuerpo),
+      });
+
+      expect(r.estado).toBe(409);
+      expect(JSON.parse(r.texto)).toEqual({ error: "no_pendiente" });
+      expect(metodo).toHaveBeenCalledWith("12", cuerpo);
+    },
+  );
+
+  it.each(["confirmar", "cancelar"])("acciones/:id/%s en otro metodo: 405 con Allow POST", async (accion) => {
+    const servicio = servicioFalso();
+    const { puerto } = await levantar(servicio);
+
+    for (const metodo of ["GET", "PUT", "DELETE"]) {
+      const r = await pedir(puerto, metodo, `${BASE}/acciones/12/${accion}`);
+      expect(r.estado).toBe(405);
+      expect(r.respuesta.headers.get("allow")).toBe("POST");
+    }
+    expect(servicio.confirmarAccion).not.toHaveBeenCalled();
+    expect(servicio.cancelarAccion).not.toHaveBeenCalled();
+  });
+
+  it.each(["confirmar", "cancelar"])("acciones/:id/%s con JSON roto: 400", async (accion) => {
+    const servicio = servicioFalso();
+    const { puerto } = await levantar(servicio);
+
+    const r = await pedir(puerto, "POST", `${BASE}/acciones/12/${accion}`, { cuerpo: "{roto" });
+
+    expect(r.estado).toBe(400);
+    expect(JSON.parse(r.texto)).toEqual({ error: "peticion_invalida" });
+    expect(servicio.confirmarAccion).not.toHaveBeenCalled();
+    expect(servicio.cancelarAccion).not.toHaveBeenCalled();
+  });
+
+  it.each(["confirmar", "cancelar"])("acciones/:id/%s sin firma: 401 y no llega al servicio", async (accion) => {
+    const servicio = servicioFalso();
+    const { puerto } = await levantar(servicio);
+
+    const r = await pedir(puerto, "POST", `${BASE}/acciones/12/${accion}`, {
+      cuerpo: JSON.stringify({ sesionId: randomUUID() }),
+      cabeceras: null,
+    });
+
+    expect(r.estado).toBe(401);
+    expect(r.texto).toBe("");
+    expect(servicio.confirmarAccion).not.toHaveBeenCalled();
+    expect(servicio.cancelarAccion).not.toHaveBeenCalled();
+  });
+
+  it("no existe GET acciones ni otras acciones bajo acciones: 404", async () => {
+    const { puerto } = await levantar();
+
+    for (const ruta of [
+      `${BASE}/acciones`,
+      `${BASE}/acciones/12`,
+      `${BASE}/acciones/12/otra`,
+      `${BASE}/acciones/12/confirmar/x`,
+    ]) {
+      expect((await pedir(puerto, "GET", ruta)).estado).toBe(404);
+    }
   });
 
   it("ruta desconocida firmada: 404", async () => {

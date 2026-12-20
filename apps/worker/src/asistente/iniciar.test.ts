@@ -34,7 +34,7 @@ import {
 } from "./iniciar.js";
 import { iniciarServidorInterno, type ServidorInterno } from "./servidor.js";
 import { rutaServidorHerramientas } from "./servicio.js";
-import { HERRAMIENTAS_LECTURA, VERSION_CLI_PROBADA } from "./tipos.js";
+import { HERRAMIENTAS_ASISTENTE, VERSION_CLI_PROBADA } from "./tipos.js";
 
 vi.mock("@job-radar/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@job-radar/db")>()),
@@ -139,26 +139,26 @@ describe("comprobarArgumentosCli", () => {
 });
 
 describe("verificarHerramientasMcp", () => {
-  it("el servidor real anuncia exactamente las herramientas de lectura", async () => {
+  it("el servidor real anuncia exactamente las seis herramientas", async () => {
     const r = await verificarHerramientasMcp(rutaServidorHerramientas());
 
     expect(r).toEqual({ ok: true });
   });
 
   it("un servidor falso con las mismas herramientas pasa", async () => {
-    const r = await verificarHerramientasMcp(servidorFalso([...HERRAMIENTAS_LECTURA]));
+    const r = await verificarHerramientasMcp(servidorFalso([...HERRAMIENTAS_ASISTENTE]));
 
     expect(r).toEqual({ ok: true });
   });
 
   it("falla si el servidor anuncia una herramienta de mas", async () => {
-    const r = await verificarHerramientasMcp(servidorFalso([...HERRAMIENTAS_LECTURA, "ejecutar_sql"]));
+    const r = await verificarHerramientasMcp(servidorFalso([...HERRAMIENTAS_ASISTENTE, "ejecutar_sql"]));
 
     expect(r.ok).toBe(false);
   });
 
   it("falla si falta una herramienta", async () => {
-    const r = await verificarHerramientasMcp(servidorFalso(HERRAMIENTAS_LECTURA.slice(1)));
+    const r = await verificarHerramientasMcp(servidorFalso(HERRAMIENTAS_ASISTENTE.slice(1)));
 
     expect(r.ok).toBe(false);
   });

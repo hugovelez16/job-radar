@@ -1,5 +1,5 @@
 import { z, type ZodType } from "zod";
-import { HERRAMIENTAS_LECTURA, type NombreHerramienta } from "./tipos.js";
+import { HERRAMIENTAS_ASISTENTE, type NombreHerramienta } from "./tipos.js";
 
 // Definiciones de las herramientas de lectura del asistente (ADR-0006, punto 2). Este modulo lo
 // carga tambien el servidor MCP (proceso hijo): no debe importar `@job-radar/db` ni nada que
@@ -38,6 +38,16 @@ export const contarOfertasSchema = z.strictObject({
 });
 
 export const verPerfilSchema = z.strictObject({});
+
+// Debe coincidir con `ESTADOS_ASISTENTE` de la base de datos (lo comprueba un test). `aplicada`,
+// `entrevista` y `rechazada_por_agente` quedan fuera: reflejan acciones reales o del pipeline.
+export const ESTADOS_PROPUESTA = ["nueva", "interesa", "descartada"] as const;
+
+export const proponerCambioEstadoSchema = z.strictObject({
+  oferta_id: id,
+  estado: z.enum(ESTADOS_PROPUESTA),
+  motivo: z.string().trim().min(1).max(300),
+});
 
 export interface DefinicionHerramienta {
   nombre: NombreHerramienta;
@@ -85,8 +95,13 @@ const POR_NOMBRE: Record<NombreHerramienta, DefinicionHerramienta> = {
     "Devuelve el perfil de busqueda del propietario (ubicacion, sueldo, prioridades, ambitos y baremo).",
     verPerfilSchema,
   ),
+  proponer_cambio_estado: definir(
+    "proponer_cambio_estado",
+    "Propone cambiar el estado de una oferta a nueva, interesa o descartada, con un motivo breve. No cambia nada: el propietario debe confirmarlo en la web. Rechaza una oferta inexistente, un estado igual al actual y una propuesta duplicada.",
+    proponerCambioEstadoSchema,
+  ),
 };
 
-export const DEFINICIONES_HERRAMIENTAS: DefinicionHerramienta[] = HERRAMIENTAS_LECTURA.map(
+export const DEFINICIONES_HERRAMIENTAS: DefinicionHerramienta[] = HERRAMIENTAS_ASISTENTE.map(
   (nombre) => POR_NOMBRE[nombre],
 );

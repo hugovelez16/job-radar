@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { crearManejadorMcp } from "./servidor-herramientas.js";
 import { crearServidorSocket } from "./socket.js";
-import { HERRAMIENTAS_LECTURA, type ResultadoHerramienta } from "./tipos.js";
+import { HERRAMIENTAS_ASISTENTE, type ResultadoHerramienta } from "./tipos.js";
 
 describe("crearManejadorMcp", () => {
   const llamar = vi.fn(
@@ -44,12 +44,12 @@ describe("crearManejadorMcp", () => {
     });
   });
 
-  it("tools/list devuelve exactamente cinco herramientas", async () => {
+  it("tools/list devuelve exactamente seis herramientas", async () => {
     const r = await manejar({ jsonrpc: "2.0", id: 4, method: "tools/list" });
     const tools = (r?.result as { tools: { name: string; description: string; inputSchema: object }[] })
       .tools;
-    expect(tools.map((t) => t.name)).toEqual([...HERRAMIENTAS_LECTURA]);
-    expect(tools).toHaveLength(5);
+    expect(tools.map((t) => t.name)).toEqual([...HERRAMIENTAS_ASISTENTE]);
+    expect(tools).toHaveLength(6);
     expect(tools[0]?.inputSchema).toBeTypeOf("object");
   });
 
@@ -142,7 +142,7 @@ describe("servidor-herramientas como proceso hijo", () => {
       hijo.kill();
 
       expect(respuestas.get(1)?.result).toMatchObject({ serverInfo: { name: "asistente" } });
-      expect((respuestas.get(2)?.result as { tools: unknown[] }).tools).toHaveLength(5);
+      expect((respuestas.get(2)?.result as { tools: unknown[] }).tools).toHaveLength(6);
       expect(respuestas.get(3)?.result).toEqual({
         content: [{ type: "text", text: "desde-worker" }],
         isError: false,

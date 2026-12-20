@@ -14,7 +14,7 @@ import { MAX_CARACTERES_RESPUESTA } from "./tipos.js";
 
 const ESPERADOS_ALLOWED =
   "mcp__asistente__buscar_ofertas,mcp__asistente__ver_oferta,mcp__asistente__ver_puntuacion," +
-  "mcp__asistente__contar_ofertas,mcp__asistente__ver_perfil";
+  "mcp__asistente__contar_ofertas,mcp__asistente__ver_perfil,mcp__asistente__proponer_cambio_estado";
 
 describe("construirConfigMcp", () => {
   it("genera el unico servidor stdio", () => {
@@ -71,7 +71,7 @@ describe("construirArgumentosCli", () => {
   it("no usa comodines en allowedTools ni opciones prohibidas", () => {
     const permitidas = args[args.indexOf("--allowedTools") + 1] ?? "";
     expect(permitidas).not.toContain("*");
-    expect(permitidas.split(",")).toHaveLength(5);
+    expect(permitidas.split(",")).toHaveLength(6);
     expect(args).not.toContain("--dangerously-skip-permissions");
     expect(args).not.toContain("--bare");
   });

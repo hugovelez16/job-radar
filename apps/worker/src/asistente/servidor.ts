@@ -11,6 +11,7 @@ import type { ConfigAsistente } from "./tipos.js";
 const MAX_BYTES_CUERPO = 16 * 1024;
 const PREFIJO = "/interno/asistente/";
 const ID_SESION = /^sesiones\/([^/]+)$/;
+const ID_ACCION = /^acciones\/([^/]+)\/(confirmar|cancelar)$/;
 
 export interface ServidorInterno {
   puerto: number;
@@ -124,6 +125,30 @@ async function enrutar(
       return;
     }
     responderServicio(res, await servicio.procesarMensaje(datos));
+    return;
+  }
+
+  const accion = ID_ACCION.exec(ruta);
+  if (accion?.[1] !== undefined && accion[2] !== undefined) {
+    if (metodo !== "POST") {
+      noPermitido("POST");
+      return;
+    }
+    let id: string;
+    let datos: unknown;
+    try {
+      id = decodeURIComponent(accion[1]);
+      datos = JSON.parse(cuerpo.toString("utf8"));
+    } catch {
+      enviarJson(res, 400, { error: "peticion_invalida" });
+      return;
+    }
+    responderServicio(
+      res,
+      accion[2] === "confirmar"
+        ? await servicio.confirmarAccion(id, datos)
+        : await servicio.cancelarAccion(id, datos),
+    );
     return;
   }
 
