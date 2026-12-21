@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "Id": "300000100000102",
+      "ExternalDescriptionStr": "<ul><li>SQL</li><li>Power BI</li></ul>",
+      "ExternalResponsibilitiesStr": "<p>Analisis de <i>cuadros</i> de mando.</p>",
+      "PrimaryLocation": "Valencia, Espana",
+      "WorkplaceTypeCode": "ORA_HYBRID",
+      "ContractType": "Temporal"
+    }
+  ],
+  "hasMore": false
+}

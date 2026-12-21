@@ -1,0 +1,17 @@
+{
+  "items": [
+    {
+      "Id": "300000100000101",
+      "Title": "Ingeniero/a de backend",
+      "ExternalPostedStartDate": "2026-03-02",
+      "ExternalDescriptionStr": "<div><p>Somos <b>acme</b>, servicios para pymes.</p><p>Stack: Python &amp; SQL.</p></div>",
+      "ExternalResponsibilitiesStr": "<ul><li>Desarrollo de APIs REST.</li></ul>",
+      "ExternalQualificationsStr": "<ul><li>Experiencia en mantenimiento de bases de datos.</li></ul>",
+      "PrimaryLocation": "Madrid, Espana",
+      "WorkplaceTypeCode": "ORA_REMOTE",
+      "ContractType": "Indefinido",
+      "JobSchedule": "Jornada completa"
+    }
+  ],
+  "hasMore": false
+}

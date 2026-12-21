@@ -17,4 +17,8 @@ describe("conectores", () => {
   it("registra el conector teamtailor", () => {
     expect(typeof conectores.teamtailor).toBe("function");
   });
+
+  it("registra el conector oraclehcm", () => {
+    expect(typeof conectores.oraclehcm).toBe("function");
+  });
 });
