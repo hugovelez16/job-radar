@@ -1,5 +1,6 @@
 import { fetchJson, HttpError, type FetchJsonOptions } from "../http.js";
 import type { OfertaNormalizada } from "./types.js";
+import { reemplazarEtiquetas } from "./html.js";
 
 const BASE_URL = "https://boards-api.greenhouse.io/v1/boards";
 
@@ -83,9 +84,10 @@ export function decodificarEntidades(texto: string): string {
   );
 }
 
-const ETIQUETAS_DE_BLOQUE =
-  /<\/?(?:p|br|li|ul|ol|div|h[1-6]|tr|td|th|table|section|article|header|footer|blockquote)\b[^>]*>/gi;
-const ETIQUETA = /<[^>]*>/g;
+const APERTURA_DE_BLOQUE =
+  /^<\/?(?:p|br|li|ul|ol|div|h[1-6]|tr|td|th|table|section|article|header|footer|blockquote)\b/i;
+// "</blockquote" y el caracter siguiente, que decide el limite de palabra.
+const LARGO_APERTURA = 13;
 
 /**
  * Greenhouse sirve el contenido como HTML escapado dentro de JSON:
@@ -94,7 +96,14 @@ const ETIQUETA = /<[^>]*>/g;
  * y se colapsan los espacios.
  */
 export function htmlATexto(html: string): string {
-  const sinEtiquetas = decodificarEntidades(html).replace(ETIQUETAS_DE_BLOQUE, " ").replace(ETIQUETA, "");
+  const decodificado = decodificarEntidades(html);
+  // Dos pasadas: primero las de bloque (cuentan como espacio), despues el resto.
+  const sinBloques = reemplazarEtiquetas(
+    decodificado,
+    (inicio) => (APERTURA_DE_BLOQUE.test(decodificado.slice(inicio, inicio + LARGO_APERTURA)) ? " " : undefined),
+    "conservar",
+  );
+  const sinEtiquetas = reemplazarEtiquetas(sinBloques, () => "", "conservar");
   return decodificarEntidades(sinEtiquetas).replace(/\s+/g, " ").trim();
 }
 
