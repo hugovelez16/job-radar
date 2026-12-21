@@ -2306,5 +2306,188 @@ describe("ejecutarPasada", () => {
         });
       });
     });
+
+    describe("cribado previo por lotes", () => {
+      type Cribar = NonNullable<DependenciasPuntuacion["cribar"]>;
+
+      // Cribado simulado: marca no relevantes los ids indicados y deja el resto decidido como relevante.
+      function cribadoSimulado(noRelevantes: number[]) {
+        return vi.fn<Cribar>(async (entradas) => ({
+          decisiones: new Map(entradas.map((e) => [e.id, !noRelevantes.includes(e.id)])),
+          llamadas: 1,
+          fallos: 0,
+        }));
+      }
+
+      function conCribado(puntuarLote: DependenciasPuntuacion["puntuarLote"], cribar: Cribar) {
+        return { ...dependencias(puntuarLote), cribar };
+      }
+
+      const cinco = () => [1, 2, 3, 4, 5].map((n) => ofertaPuntuable(String(n)));
+
+      it("descarta las no relevantes con el motivo y solo extrae el resto", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const cribar = cribadoSimulado([2, 4]);
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => cinco()) },
+          puntuacion: conCribado(puntuarLote, cribar),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(repo.descartarPrevio).toHaveBeenCalledTimes(2);
+        expect(repo.descartarPrevio).toHaveBeenCalledWith(2, "Cribado previo: puesto no relacionado");
+        expect(repo.descartarPrevio).toHaveBeenCalledWith(4, "Cribado previo: puesto no relacionado");
+        expect(puntuarLote.mock.calls[0]?.[0]).toHaveLength(3);
+        expect(resumen).toMatchObject({ ofertasDescartadas: 2, ofertasDescartadasPrevio: 2, ofertasPuntuadas: 3 });
+      });
+
+      it("el cribado recibe id, titulo, empresa y ubicacion, sin el texto de la oferta", async () => {
+        const cribar = cribadoSimulado([]);
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1")]) },
+          puntuacion: conCribado(loteSimulado(() => puntuada(70)), cribar),
+        });
+
+        await ejecutar();
+
+        expect(cribar).toHaveBeenCalledTimes(1);
+        expect(cribar.mock.calls[0]?.[0]).toEqual([
+          { id: 1, titulo: "Ingeniero/a de backend", empresa: "Empresa 1", ubicacion: "Remoto" },
+        ]);
+      });
+
+      it("solo cribar las que pasan el filtro previo por palabras", async () => {
+        const cribar = cribadoSimulado([]);
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: {
+            greenhouse: vi.fn<Conector>(async () => [
+              ofertaPuntuable("1", { titulo: "Desarrollador frontend" }),
+              ofertaPuntuable("2"),
+            ]),
+          },
+          puntuacion: conCribado(loteSimulado(() => puntuada(70)), cribar),
+        });
+
+        await ejecutar();
+
+        expect(cribar.mock.calls[0]?.[0].map((e) => e.id)).toEqual([2]);
+      });
+
+      it("sin decision para una oferta, la oferta sigue a la extraccion", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const cribar = vi.fn<Cribar>(async () => ({ decisiones: new Map([[1, false]]), llamadas: 1, fallos: 0 }));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1"), ofertaPuntuable("2")]) },
+          puntuacion: conCribado(puntuarLote, cribar),
+        });
+
+        await ejecutar();
+
+        expect(repo.descartarPrevio).toHaveBeenCalledTimes(1);
+        expect(puntuarLote.mock.calls[0]?.[0]).toHaveLength(1);
+      });
+
+      it("fallo del cribado (lanza): todas siguen a la extraccion y no se descarta nada", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const cribar = vi.fn<Cribar>(async () => {
+          throw new Error("cribado roto");
+        });
+        const { ejecutar, repo, log } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => cinco()) },
+          puntuacion: conCribado(puntuarLote, cribar),
+        });
+
+        const resumen = await ejecutar();
+
+        expect(repo.descartarPrevio).not.toHaveBeenCalled();
+        expect(puntuarLote.mock.calls[0]?.[0]).toHaveLength(5);
+        expect(resumen.ofertasPuntuadas).toBe(5);
+        expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("Cribado previo sin ejecutar"));
+      });
+
+      it("fallo de la llamada (sin decisiones): todas siguen a la extraccion", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const cribar = vi.fn<Cribar>(async () => ({ decisiones: new Map(), llamadas: 1, fallos: 1 }));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => cinco()) },
+          puntuacion: conCribado(puntuarLote, cribar),
+        });
+
+        await ejecutar();
+
+        expect(repo.descartarPrevio).not.toHaveBeenCalled();
+        expect(puntuarLote.mock.calls[0]?.[0]).toHaveLength(5);
+      });
+
+      it("si falla el descarte de una oferta, esa oferta sigue a la extraccion", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => cinco()) },
+          repo: {
+            descartarPrevio: vi.fn(async () => {
+              throw new Error("bd caida");
+            }),
+          },
+          puntuacion: conCribado(puntuarLote, cribadoSimulado([1, 2])),
+        });
+
+        await ejecutar();
+
+        expect(puntuarLote.mock.calls[0]?.[0]).toHaveLength(5);
+      });
+
+      it("sin cribar configurado no se descarta nada por cribado", async () => {
+        const puntuarLote = loteSimulado(() => puntuada(70));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => cinco()) },
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        expect(repo.descartarPrevio).not.toHaveBeenCalled();
+      });
+
+      it("compara las extracciones de una pasada de ejemplo antes y despues del cribado", async () => {
+        const titulos = ["Cajero", "Teller", "Ingeniero/a de backend", "Cajero", "Ingeniero/a de plataforma", "Teller"];
+        const ofertas = () => titulos.map((titulo, i) => ofertaPuntuable(String(i + 1), { titulo }));
+        // Mismo criterio que el modelo del cribado: lo que no es de informatica no es relevante.
+        const cribar = vi.fn<Cribar>(async (entradas) => ({
+          decisiones: new Map(entradas.map((e) => [e.id, !/Cajero|Teller/.test(e.titulo)])),
+          llamadas: 1,
+          fallos: 0,
+        }));
+
+        const antes = loteSimulado(() => puntuada(70));
+        await montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => ofertas()) },
+          puntuacion: dependencias(antes),
+        }).ejecutar();
+
+        const despues = loteSimulado(() => puntuada(70));
+        await montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => ofertas()) },
+          puntuacion: conCribado(despues, cribar),
+        }).ejecutar();
+
+        // Cada oferta del lote de extraccion es una llamada completa a claude -p.
+        const extraccionesAntes = antes.mock.calls[0]?.[0].length ?? 0;
+        const extraccionesDespues = despues.mock.calls[0]?.[0].length ?? 0;
+        expect(extraccionesAntes).toBe(6);
+        expect(extraccionesDespues).toBe(2);
+        expect(cribar).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 });
