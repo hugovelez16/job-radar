@@ -1,6 +1,8 @@
 import type { ResultadoBusqueda } from "./himalayas.js";
 import { normalizarNombre, slugsCandidatos } from "./normalizar.js";
 import type { AtsEncontrado } from "./sondear-ats.js";
+import { describirError } from "../incidencias/paquete.js";
+import { secretosDeEntorno } from "../incidencias/sanear.js";
 
 export interface CandidataNueva {
   nombre: string;
@@ -27,6 +29,8 @@ export interface DependenciasDescubrimiento {
   repositorio: RepositorioDescubrimiento;
   maxNuevas?: number;
   logger?: Logger;
+  // Valores a ocultar en los errores impresos. Por defecto, los del entorno del proceso.
+  secretos?: readonly string[];
 }
 
 export interface ResumenDescubrimiento {
@@ -43,15 +47,12 @@ const loggerPorDefecto: Logger = {
   error: (m) => console.error(`[ERROR] ${m}`),
 };
 
-function mensajeDe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** Busca empresas nuevas, detecta su ATS y las inserta como candidatas. */
 export async function descubrirEmpresas(
   deps: DependenciasDescubrimiento,
 ): Promise<ResumenDescubrimiento> {
   const logger = deps.logger ?? loggerPorDefecto;
+  const secretos = deps.secretos ?? secretosDeEntorno(process.env);
   const maxNuevas = deps.maxNuevas ?? 30;
   const resumen: ResumenDescubrimiento = {
     encontradas: 0,
@@ -109,7 +110,9 @@ export async function descubrirEmpresas(
         resumen.omitidas++;
       }
     } catch (error) {
-      logger.error(`No se pudo procesar la empresa "${empresa.nombre}": ${mensajeDe(error)}`);
+      logger.error(
+        `No se pudo procesar la empresa "${empresa.nombre}": ${describirError(error, secretos)}`,
+      );
       resumen.errores++;
     }
   }

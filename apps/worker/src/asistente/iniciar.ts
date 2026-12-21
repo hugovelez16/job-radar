@@ -32,6 +32,8 @@ import {
 } from "@job-radar/db";
 import type { ServicioEjecuciones } from "../ejecuciones-manuales.js";
 import { pendienteAOferta } from "../run.js";
+import { describirError } from "../incidencias/paquete.js";
+import { secretosDeEntorno } from "../incidencias/sanear.js";
 import { puntuarOferta, type OpcionesPuntuacion, type TopeDiario } from "../scoring/claude.js";
 import type { Perfil } from "../scoring/perfil.js";
 import { inicioDiaUtc } from "../scoring/tope.js";
@@ -347,10 +349,6 @@ export interface AsistenteIniciado {
   detener(): Promise<void>;
 }
 
-function mensajeDe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 async function iniciar(opciones: OpcionesIniciarAsistente): Promise<AsistenteIniciado | null> {
   const { env, db, perfil, tope } = opciones;
   const ahora = opciones.ahora ?? (() => new Date());
@@ -422,7 +420,9 @@ async function iniciar(opciones: OpcionesIniciarAsistente): Promise<AsistenteIni
     try {
       await borrar(new Date(ahora().getTime() - RETENCION_MENSAJES_MS));
     } catch (error) {
-      console.error(`[ERROR] Asistente: no se pudieron borrar los mensajes antiguos: ${mensajeDe(error)}`);
+      console.error(
+        `[ERROR] Asistente: no se pudieron borrar los mensajes antiguos: ${describirError(error, secretosDeEntorno(env))}`,
+      );
     }
   };
   await limpiar();
@@ -453,15 +453,7 @@ export async function iniciarAsistente(
   try {
     return await iniciar(opciones);
   } catch (error) {
-    let mensaje = mensajeDe(error);
-    for (const secreto of [
-      opciones.env.ASISTENTE_SECRETO_INTERNO,
-      opciones.env.CLAUDE_CODE_OAUTH_TOKEN,
-    ]) {
-      if (secreto) {
-        mensaje = mensaje.split(secreto).join("[redactado]");
-      }
-    }
+    const mensaje = describirError(error, secretosDeEntorno(opciones.env));
     console.error(`[ERROR] Asistente desactivado: ${mensaje}`);
     return null;
   }

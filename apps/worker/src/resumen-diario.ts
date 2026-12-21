@@ -5,6 +5,8 @@ import type { ConfigBot } from "./bot/config.js";
 import { enviarResumen } from "./bot/enviar-resumen.js";
 import type { OfertaResumen } from "./bot/resumen.js";
 import { crearClienteTelegram, type ClienteTelegram } from "./bot/telegram.js";
+import { describirError } from "./incidencias/paquete.js";
+import { secretosDeEntorno } from "./incidencias/sanear.js";
 
 /**
  * Completa las ofertas del resumen con `puedeCandidatar`: la funcion de candidaturas esta
@@ -35,11 +37,6 @@ export interface DependenciasResumenDiario {
   log?: { error(mensaje: string): void };
 }
 
-// Oculta el token del bot si aparece en un mensaje de error.
-function sanearToken(mensaje: string, token: string): string {
-  return token === "" ? mensaje : mensaje.split(token).join("***");
-}
-
 /**
  * Envia el resumen de las ofertas nuevas desde `inicio`. Nunca lanza: un fallo se
  * registra con el token saneado y no interrumpe al llamador.
@@ -63,9 +60,9 @@ export async function enviarResumenDiario(
       umbral: configBot.umbralDestacada,
     });
   } catch (error) {
-    const mensaje = error instanceof Error ? error.message : String(error);
+    const secretos = [...secretosDeEntorno(process.env), configBot.token];
     log.error(
-      `[ERROR] No se pudo enviar el resumen de Telegram: ${sanearToken(mensaje, configBot.token)}`,
+      `[ERROR] No se pudo enviar el resumen de Telegram: ${describirError(error, secretos)}`,
     );
   }
 }

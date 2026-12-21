@@ -1,5 +1,8 @@
-import { beforeAll, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeAll, describe, it, expect, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { ejecutarPasada } from "../src/run.js";
+import { secretoGenerado } from "./helpers/secretos-generados.js";
 import type {
   Conector,
   DependenciasPasada,
@@ -80,6 +83,7 @@ function montar(
     diasCeroOfertas?: number;
     diasPendientes?: number;
     puntuacion?: DependenciasPuntuacion;
+    secretos?: readonly string[];
   } = {},
 ) {
   let actual = INICIO;
@@ -99,6 +103,7 @@ function montar(
   if (opciones.diasCeroOfertas !== undefined) deps.diasCeroOfertas = opciones.diasCeroOfertas;
   if (opciones.diasPendientes !== undefined) deps.diasPendientes = opciones.diasPendientes;
   if (opciones.puntuacion !== undefined) deps.puntuacion = opciones.puntuacion;
+  if (opciones.secretos !== undefined) deps.secretos = opciones.secretos;
   return { deps, repo, sleep, log, ejecutar: () => ejecutarPasada(deps) };
 }
 
@@ -414,7 +419,7 @@ describe("ejecutarPasada", () => {
       const resumen = await ejecutar();
 
       expect(resumen.errores).toEqual([
-        expect.objectContaining({ empresaId: 1, mensaje: "Board caido" }),
+        expect.objectContaining({ empresaId: 1, mensaje: "Error: Board caido" }),
       ]);
       expect(repo.guardarOferta).toHaveBeenCalledWith(2, expect.anything(), INICIO);
     });
@@ -793,7 +798,7 @@ describe("ejecutarPasada", () => {
       expect(repo.iniciarEjecucion).toHaveBeenCalledTimes(1);
       expect(repo.finalizarEjecucion).toHaveBeenCalledTimes(1);
       expect(repo.finalizarEjecucion).toHaveBeenCalledWith(ID_EJECUCION, INICIO, "error", [
-        { empresaId: 0, mensaje: "BD no disponible" },
+        { empresaId: 0, mensaje: "Error: BD no disponible" },
       ]);
     });
   });
@@ -2488,6 +2493,181 @@ describe("ejecutarPasada", () => {
         expect(extraccionesDespues).toBe(2);
         expect(cribar).toHaveBeenCalledTimes(1);
       });
+    });
+  });
+
+  // Los errores que se imprimen o se persisten en la ejecucion no llevan la consulta, sus
+  // parametros ni secretos (regla 8). Los textos de oferta son generados en cada ejecucion.
+  describe("saneado de errores impresos y persistidos", () => {
+    const SQL = "insert into ofertas (titulo, descripcion) values ($1, $2)";
+    let PERFIL: Perfil;
+
+    beforeAll(() => {
+      PERFIL = cargarPerfil(fileURLToPath(new URL("../../../config/perfil.yaml", import.meta.url)));
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    // Error con la forma de drizzle: el mensaje lleva la consulta y sus parametros.
+    function errorDeConsulta(texto: string): DrizzleQueryError {
+      const causa = Object.assign(new Error(`duplicate key: ${texto}`), { code: "23505" });
+      return new DrizzleQueryError(SQL, [texto, "https://portal.invalid/oferta/1"], causa);
+    }
+
+    function textoOferta(): string {
+      return `Oferta ${randomUUID()} - Ingeniero de datos`;
+    }
+
+    function salidaDeLogs(log: {
+      info: { mock: { calls: unknown[][] } };
+      warn: { mock: { calls: unknown[][] } };
+      error: { mock: { calls: unknown[][] } };
+    }): string {
+      return [...log.info.mock.calls, ...log.warn.mock.calls, ...log.error.mock.calls]
+        .map((llamada) => String(llamada[0]))
+        .join("\n");
+    }
+
+    function expectSinConsulta(salida: string, texto: string): void {
+      expect(salida).not.toContain("Failed query");
+      expect(salida).not.toContain(SQL);
+      expect(salida).not.toContain(texto);
+    }
+
+    function puntuacion(puntuarLote: DependenciasPuntuacion["puntuarLote"]): DependenciasPuntuacion {
+      return {
+        perfil: PERFIL,
+        opciones: {
+          config: {
+            ejecutable: "no-usar",
+            modelo: "sonnet",
+            maxLlamadasDia: 10,
+            timeoutMs: 1000,
+            maxTurnos: 3,
+          },
+          tope: new TopeDiario(10),
+        },
+        puntuarLote,
+      };
+    }
+
+    it("un fallo al listar empresas persiste y relanza el error sin la consulta ni los parametros", async () => {
+      const texto = textoOferta();
+      const error = errorDeConsulta(texto);
+      const { ejecutar, repo } = montar({
+        repo: {
+          listarEmpresasAprobadas: vi.fn(async () => {
+            throw error;
+          }),
+        },
+      });
+
+      await expect(ejecutar()).rejects.toBe(error);
+
+      const persistido = JSON.stringify(repo.finalizarEjecucion.mock.calls);
+      expectSinConsulta(persistido, texto);
+      expect(persistido).toContain("DrizzleQueryError");
+    });
+
+    it("un fallo al listar pendientes registra el error sin la consulta ni los parametros", async () => {
+      const texto = textoOferta();
+      const { ejecutar, log } = montar({
+        empresas: [],
+        puntuacion: puntuacion(vi.fn(async () => [])),
+        repo: {
+          listarPendientesPuntuar: vi.fn(async () => {
+            throw errorDeConsulta(texto);
+          }),
+        },
+      });
+
+      const resumen = await ejecutar();
+
+      expect(JSON.stringify(resumen.errores)).toContain("Pendientes sin consultar");
+      expectSinConsulta(JSON.stringify(resumen.errores), texto);
+      expectSinConsulta(salidaDeLogs(log), texto);
+    });
+
+    it("un fallo de puntuacion con error de base de datos no registra la consulta", async () => {
+      const texto = textoOferta();
+      const { ejecutar, log } = montar({
+        empresas: [empresa(1)],
+        conectores: {
+          greenhouse: vi.fn<Conector>(async () => [
+            oferta("1", { titulo: "Ingeniero/a de backend", ubicacion: "Remoto" }),
+          ]),
+        },
+        puntuacion: puntuacion(
+          vi.fn(async () => {
+            throw errorDeConsulta(texto);
+          }),
+        ),
+      });
+
+      const resumen = await ejecutar();
+
+      expect(JSON.stringify(resumen.errores)).toContain("sin puntuar");
+      expectSinConsulta(JSON.stringify(resumen.errores), texto);
+      expectSinConsulta(salidaDeLogs(log), texto);
+    });
+
+    it("un fallo al marcar desaparecidas no registra la consulta ni los parametros", async () => {
+      const texto = textoOferta();
+      const { ejecutar, log } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: vi.fn<Conector>(async () => [oferta("1")]) },
+        repo: {
+          marcarDesaparecidas: vi.fn(async () => {
+            throw errorDeConsulta(texto);
+          }),
+        },
+      });
+
+      const resumen = await ejecutar();
+
+      expect(resumen.errores).toHaveLength(1);
+      expectSinConsulta(JSON.stringify(resumen.errores), texto);
+      expectSinConsulta(salidaDeLogs(log), texto);
+    });
+
+    it("un error del conector con un secreto recibido no lo registra en errores, logs ni persistencia", async () => {
+      const secreto = secretoGenerado();
+      const { ejecutar, log, repo } = montar({
+        empresas: [empresa(1)],
+        conectores: {
+          greenhouse: vi.fn<Conector>(async () => {
+            throw new Error(`respuesta rechazada con ${secreto}`);
+          }),
+        },
+        secretos: [secreto],
+      });
+
+      const resumen = await ejecutar();
+
+      expect(resumen.errores[0]?.mensaje).toContain("respuesta rechazada");
+      expect(JSON.stringify(resumen.errores)).not.toContain(secreto);
+      expect(salidaDeLogs(log)).not.toContain(secreto);
+      expect(JSON.stringify(repo.finalizarEjecucion.mock.calls)).not.toContain(secreto);
+    });
+
+    it("sin secretos explicitos usa los del entorno del proceso", async () => {
+      const secreto = secretoGenerado();
+      vi.stubEnv("INCIDENCIAS_API_TOKEN", secreto);
+      const { ejecutar, log } = montar({
+        empresas: [empresa(1)],
+        conectores: {
+          greenhouse: vi.fn<Conector>(async () => {
+            throw new Error(`respuesta rechazada con ${secreto}`);
+          }),
+        },
+      });
+
+      const resumen = await ejecutar();
+
+      expect(JSON.stringify(resumen.errores)).not.toContain(secreto);
+      expect(salidaDeLogs(log)).not.toContain(secreto);
     });
   });
 });

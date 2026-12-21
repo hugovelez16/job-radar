@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -533,6 +534,63 @@ describe("iniciarAsistente", () => {
 
     expect(r).not.toBeNull();
     expect(error.mock.calls.map((c) => String(c[0])).join("\n")).toMatch(/\[ERROR\]/);
+    await r?.detener();
+  });
+
+  // Los errores impresos no llevan la consulta, sus parametros ni secretos (regla 8).
+  const CONSULTA = "insert into mensajes_asistente (texto) values ($1)";
+
+  function errorDeConsulta(texto: string): DrizzleQueryError {
+    return new DrizzleQueryError(CONSULTA, [texto], new Error("fallo de insercion"));
+  }
+
+  it("un fallo al arrancar con error de base de datos no imprime la consulta ni los parametros", async () => {
+    const texto = `Mensaje ${randomBytes(8).toString("hex")}`;
+    const { sustituir } = sustitutos({
+      iniciarServidor: vi.fn(async () => {
+        throw errorDeConsulta(texto);
+      }),
+    });
+
+    const r = await llamar(entornoActivo(), sustituir);
+
+    expect(r).toBeNull();
+    expect(salida()).toMatch(/\[ERROR\] Asistente desactivado/);
+    expect(salida()).not.toContain("Failed query");
+    expect(salida()).not.toContain(CONSULTA);
+    expect(salida()).not.toContain(texto);
+  });
+
+  it("la contrasena de DATABASE_URL no sale aunque el error la cite", async () => {
+    const contrasena = randomBytes(12).toString("hex");
+    const url = `postgres://job_radar:${contrasena}@db.invalid:5432/job_radar_prueba`;
+    const { sustituir } = sustitutos({
+      iniciarServidor: vi.fn(async () => {
+        throw new Error(`conexion a ${url} rechazada`);
+      }),
+    });
+
+    const r = await llamar(entornoActivo({ DATABASE_URL: url }), sustituir);
+
+    expect(r).toBeNull();
+    expect(salida()).not.toContain(contrasena);
+  });
+
+  it("un fallo al borrar mensajes antiguos con error de base de datos no imprime la consulta", async () => {
+    const texto = `Mensaje ${randomBytes(8).toString("hex")}`;
+    const { sustituir } = sustitutos({
+      borrarMensajesAntiguos: vi.fn(async () => {
+        throw errorDeConsulta(texto);
+      }),
+    });
+
+    const r = await llamar(entornoActivo(), sustituir);
+
+    expect(r).not.toBeNull();
+    expect(salida()).toContain("no se pudieron borrar los mensajes antiguos");
+    expect(salida()).not.toContain("Failed query");
+    expect(salida()).not.toContain(CONSULTA);
+    expect(salida()).not.toContain(texto);
     await r?.detener();
   });
 });
