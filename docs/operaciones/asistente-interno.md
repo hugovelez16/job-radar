@@ -2,7 +2,7 @@
 
 Guia operativa del servidor interno del worker y de las herramientas de lectura del asistente. El diseno y el modelo de amenazas estan en `docs/decisiones/ADR-0006-agente-asistente.md`; este documento recoge lo que hay que saber para activarlo y comprobarlo.
 
-Alcance de esta version: servidor interno, ejecucion aislada de `claude -p`, cinco herramientas de lectura y `proponer_cambio_estado` con su confirmacion (issue 145). `proponer_recalculo` llega en la issue 146.
+Alcance de esta version: servidor interno, ejecucion aislada de `claude -p`, cinco herramientas de lectura y las dos herramientas de propuesta, `proponer_cambio_estado` (issue 145) y `proponer_recalculo` (issue 146), ambas con confirmacion en la web.
 
 ## Activacion
 
@@ -55,11 +55,13 @@ Las pasadas programadas y las manuales comparten un candado en memoria: solo hay
 
 ## Herramientas de propuesta
 
-Ademas de las cinco de lectura, el agente tiene `proponer_cambio_estado` (`oferta_id`, `estado` en `nueva`, `interesa` o `descartada`, `motivo` de hasta 300 caracteres). Solo guarda una fila `propuesta` (caduca a los 15 minutos) y devuelve `{ propuestaId }`; rechaza una oferta inexistente, un estado igual al actual, una propuesta duplicada y mas de 5 pendientes por sesion. Nada cambia hasta que el propietario confirma en la web. La tarjeta que se muestra se compone en el worker desde la fila, no con el motivo del modelo. Cada ejecucion escribe `[INFO] Asistente: accion tipo=... oferta=<id> resultado=...` sin titulo ni motivo. El CLI se lanza con `--allowedTools` de exactamente seis herramientas y el arranque comprueba que el servidor MCP anuncia esas seis.
+Ademas de las cinco de lectura, el agente tiene `proponer_cambio_estado` (`oferta_id`, `estado` en `nueva`, `interesa` o `descartada`, `motivo` de hasta 300 caracteres). Solo guarda una fila `propuesta` (caduca a los 15 minutos) y devuelve `{ propuestaId }`; rechaza una oferta inexistente, un estado igual al actual, una propuesta duplicada y mas de 5 pendientes por sesion. Nada cambia hasta que el propietario confirma en la web. La tarjeta que se muestra se compone en el worker desde la fila, no con el motivo del modelo. Cada ejecucion escribe `[INFO] Asistente: accion tipo=... oferta=<id> resultado=...` sin titulo ni motivo. `proponer_recalculo` (`oferta_id`, `motivo` de hasta 300 caracteres) solo guarda una fila `propuesta` de tipo `recalcular_puntuacion`, con las mismas reglas de caducidad y de limite de pendientes, y rechaza ademas una oferta sin puntuacion. Al confirmarla, el worker vuelve a puntuar la oferta con el mismo puntuador y sustituye la puntuacion y el desglose, guardando los valores anteriores en la accion; `creada_en` no cambia y el estado de la oferta no se toca. Con el tope diario agotado la propuesta queda pendiente y la web responde `tope_global`.
+
+El CLI se lanza con `--allowedTools` de exactamente siete herramientas y el arranque comprueba que el servidor MCP anuncia esas siete.
 
 ## Contador del tope diario
 
-`CLAUDE_MAX_LLAMADAS_DIA` cuenta las puntuaciones del dia UTC y tambien las llamadas del asistente (filas de `asistente_mensajes` con rol `asistente`, de cualquier resultado). La fila se registra antes de lanzar el CLI, de modo que un bucle de fallos no supera el tope. El asistente deja de responder con `tope_global` cuando quedan `ASISTENTE_RESERVA_PUNTUACION` llamadas o menos. Los recalculos desde el asistente se sumaran en la issue 146.
+`CLAUDE_MAX_LLAMADAS_DIA` cuenta las puntuaciones del dia UTC y tambien las llamadas del asistente (filas de `asistente_mensajes` con rol `asistente`, de cualquier resultado). La fila se registra antes de lanzar el CLI, de modo que un bucle de fallos no supera el tope. El asistente deja de responder con `tope_global` cuando quedan `ASISTENTE_RESERVA_PUNTUACION` llamadas o menos. Cada recalculo de puntuacion confirmado desde el asistente cuenta tambien contra el tope diario global, sin reserva: consume una llamada al ejecutarse y, tras un reinicio, se recuenta desde las acciones `recalcular_puntuacion` ejecutadas hoy. La reserva `ASISTENTE_RESERVA_PUNTUACION` no se aplica a los recalculos, que se permiten mientras quede una llamada.
 
 ## Aislamiento
 
