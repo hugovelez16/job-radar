@@ -199,6 +199,7 @@ function montar(
 function crearGestorFalso(): GestorAcciones {
   return {
     proponerCambioEstado: vi.fn(async () => ({ ok: true as const, propuestaId: 1 })),
+    proponerRecalculo: vi.fn(async () => ({ ok: true as const, propuestaId: 1 })),
     confirmar: vi.fn(async (id: number) => ({
       estado: 200,
       cuerpo: { id: String(id), estado: "ejecutada" },

@@ -2,6 +2,7 @@ import type {
   DatosExtraccion,
   DesglosePuntuacion,
   MetadatosExtraccion,
+  OfertaParaRecalculo,
   ResultadoFalloExtraccion,
 } from "@job-radar/db";
 import type { Ats, OfertaNormalizada } from "./connectors/types.js";
@@ -224,7 +225,12 @@ function mapearOferta(ats: string, atsSlug: string, oferta: OfertaNormalizada): 
 }
 
 // Convierte una pendiente de la base de datos en la oferta normalizada que usa el scoring.
-function pendienteAOferta(pendiente: PendientePuntuar): OfertaNormalizada {
+export function pendienteAOferta(
+  pendiente: Pick<
+    OfertaParaRecalculo,
+    "ats" | "atsSlug" | "idExterno" | "titulo" | "texto" | "ubicacion" | "sueldo" | "url"
+  >,
+): OfertaNormalizada {
   return {
     // El ats se guardo desde un conector, asi que es uno de los valores de Ats.
     ats: pendiente.ats as Ats,

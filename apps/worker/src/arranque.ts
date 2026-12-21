@@ -324,6 +324,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
         db,
         perfil: puntuacion.perfil,
         tope: puntuacion.opciones.tope,
+        puntuacion: puntuacion.opciones,
         ejecuciones,
       });
     } else if (env.ASISTENTE_ACTIVO === "1") {

@@ -230,6 +230,15 @@ export class TopeDiario {
     return true;
   }
 
+  // Indica si consumir() tendria exito (llamadas y tokens), sin gastar nada.
+  disponible(): boolean {
+    this.actualizarDia();
+    if (this.usadas >= this.maximo) {
+      return false;
+    }
+    return this.maximoTokens === undefined || this.tokens < this.maximoTokens;
+  }
+
   // Suma tokens (entrada mas salida) consumidos por una llamada ya realizada.
   registrarTokens(cantidad: number): void {
     this.actualizarDia();

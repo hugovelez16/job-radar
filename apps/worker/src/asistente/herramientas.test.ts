@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { DesglosePuntuacion, DetalleOferta } from "@job-radar/db";
 import { describe, expect, it, vi } from "vitest";
@@ -10,6 +11,9 @@ import {
   type LecturasAsistente,
 } from "./herramientas.js";
 import { MAX_CARACTERES_DESCRIPCION, MAX_CARACTERES_RESPUESTA_HERRAMIENTA } from "./tipos.js";
+
+// Secreto falso generado en cada ejecucion: el test comprueba que nunca llega a la respuesta.
+const SECRETO_FALSO = `password=${randomUUID()}`;
 
 const desglose: DesglosePuntuacion = {
   version: 1,
@@ -352,13 +356,102 @@ describe("ejecutarHerramienta: proponer_cambio_estado", () => {
   it("un fallo inesperado del gestor no filtra su mensaje", async () => {
     const { propuestas } = contexto({
       proponerCambioEstado: vi.fn(async () => {
-        throw new Error("password=hunter2");
+        throw new Error(SECRETO_FALSO);
       }),
     });
 
     const r = await ejecutarHerramienta(
       "proponer_cambio_estado",
       { oferta_id: 7, estado: "interesa", motivo: "x" },
+      { lecturas: lecturasFalsas(), delimitador, propuestas },
+    );
+
+    expect(r).toEqual({ ok: false, error: "error interno al consultar" });
+  });
+});
+
+describe("ejecutarHerramienta: proponer_recalculo", () => {
+  const delimitador = generarDelimitador();
+  const sesionId = "7d444840-9dc0-41a1-8b6d-0a7f1c1d2e3f";
+
+  function contexto(sobre: Partial<GestorAcciones> = {}) {
+    const gestor = {
+      proponerRecalculo: vi.fn(async () => ({ ok: true as const, propuestaId: 21 })),
+      ...sobre,
+    } as unknown as GestorAcciones;
+    return { propuestas: { sesionId, mensajeId: 5, gestor }, gestor };
+  }
+
+  it("valida, delega en el gestor y devuelve solo el id de la propuesta", async () => {
+    const { propuestas, gestor } = contexto();
+
+    const r = await ejecutarHerramienta(
+      "proponer_recalculo",
+      { oferta_id: 7, motivo: "  la oferta cambio  " },
+      { lecturas: lecturasFalsas(), delimitador, propuestas },
+    );
+
+    expect(r).toEqual({ ok: true, texto: JSON.stringify({ propuestaId: 21 }) });
+    expect(gestor.proponerRecalculo).toHaveBeenCalledWith({
+      sesionId,
+      mensajeId: 5,
+      ofertaId: 7,
+      motivo: "la oferta cambio",
+    });
+    expect(gestor.proponerCambioEstado).toBeUndefined();
+  });
+
+  it.each([
+    ["argumentos extra", { oferta_id: 7, motivo: "x", estado: "interesa" }],
+    ["motivo vacio", { oferta_id: 7, motivo: "   " }],
+    ["oferta invalida", { oferta_id: "7", motivo: "x" }],
+  ])("rechaza %s sin llamar al gestor", async (_nombre, argumentos) => {
+    const { propuestas, gestor } = contexto();
+
+    const r = await ejecutarHerramienta("proponer_recalculo", argumentos, {
+      lecturas: lecturasFalsas(),
+      delimitador,
+      propuestas,
+    });
+
+    expect(r.ok).toBe(false);
+    expect(gestor.proponerRecalculo).not.toHaveBeenCalled();
+  });
+
+  it("devuelve el motivo del rechazo del gestor como error de herramienta", async () => {
+    const { propuestas } = contexto({
+      proponerRecalculo: vi.fn(async () => ({ ok: false as const, error: "la oferta no tiene puntuacion" })),
+    });
+
+    const r = await ejecutarHerramienta(
+      "proponer_recalculo",
+      { oferta_id: 7, motivo: "x" },
+      { lecturas: lecturasFalsas(), delimitador, propuestas },
+    );
+
+    expect(r).toEqual({ ok: false, error: "la oferta no tiene puntuacion" });
+  });
+
+  it("sin contexto de propuestas responde error", async () => {
+    const r = await ejecutarHerramienta(
+      "proponer_recalculo",
+      { oferta_id: 7, motivo: "x" },
+      { lecturas: lecturasFalsas(), delimitador },
+    );
+
+    expect(r.ok).toBe(false);
+  });
+
+  it("un fallo inesperado del gestor no filtra su mensaje", async () => {
+    const { propuestas } = contexto({
+      proponerRecalculo: vi.fn(async () => {
+        throw new Error(SECRETO_FALSO);
+      }),
+    });
+
+    const r = await ejecutarHerramienta(
+      "proponer_recalculo",
+      { oferta_id: 7, motivo: "x" },
       { lecturas: lecturasFalsas(), delimitador, propuestas },
     );
 

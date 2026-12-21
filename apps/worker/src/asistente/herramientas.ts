@@ -6,6 +6,7 @@ import {
   buscarOfertasSchema,
   contarOfertasSchema,
   proponerCambioEstadoSchema,
+  proponerRecalculoSchema,
   verOfertaSchema,
   verPerfilSchema,
   verPuntuacionSchema,
@@ -71,7 +72,7 @@ export interface LecturasAsistente {
 export interface ContextoPropuestas {
   sesionId: string;
   mensajeId: number;
-  gestor: Pick<GestorAcciones, "proponerCambioEstado">;
+  gestor: Pick<GestorAcciones, "proponerCambioEstado" | "proponerRecalculo">;
 }
 
 export interface DepsHerramientas {
@@ -116,6 +117,23 @@ async function ejecutarInterna(
         mensajeId: propuestas.mensajeId,
         ofertaId: a.oferta_id,
         estado: a.estado,
+        motivo: a.motivo,
+      });
+      if (!r.ok) {
+        throw new ErrorHerramienta(r.error);
+      }
+      return { propuestaId: r.propuestaId };
+    }
+    case "proponer_recalculo": {
+      if (!propuestas) {
+        throw new ErrorHerramienta("las propuestas no estan disponibles");
+      }
+      const a = proponerRecalculoSchema.parse(argumentos);
+      // Sin delimitador: la respuesta solo lleva un id numerico, no texto de terceros.
+      const r = await propuestas.gestor.proponerRecalculo({
+        sesionId: propuestas.sesionId,
+        mensajeId: propuestas.mensajeId,
+        ofertaId: a.oferta_id,
         motivo: a.motivo,
       });
       if (!r.ok) {

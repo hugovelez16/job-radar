@@ -49,6 +49,11 @@ export const proponerCambioEstadoSchema = z.strictObject({
   motivo: z.string().trim().min(1).max(300),
 });
 
+export const proponerRecalculoSchema = z.strictObject({
+  oferta_id: id,
+  motivo: z.string().trim().min(1).max(300),
+});
+
 export interface DefinicionHerramienta {
   nombre: NombreHerramienta;
   descripcion: string;
@@ -99,6 +104,11 @@ const POR_NOMBRE: Record<NombreHerramienta, DefinicionHerramienta> = {
     "proponer_cambio_estado",
     "Propone cambiar el estado de una oferta a nueva, interesa o descartada, con un motivo breve. No cambia nada: el propietario debe confirmarlo en la web. Rechaza una oferta inexistente, un estado igual al actual y una propuesta duplicada.",
     proponerCambioEstadoSchema,
+  ),
+  proponer_recalculo: definir(
+    "proponer_recalculo",
+    "Propone volver a puntuar una oferta que ya tiene puntuacion, con un motivo breve. No cambia nada: el propietario debe confirmarlo en la web. Rechaza una oferta inexistente, una oferta sin puntuacion y una propuesta de recalculo duplicada.",
+    proponerRecalculoSchema,
   ),
 };
 
