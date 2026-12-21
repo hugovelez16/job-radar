@@ -12,6 +12,7 @@ import {
   decodificarEntidades,
 } from "./greenhouse.js";
 import { crearReglasRobots } from "./successfactors.js";
+import { reemplazarEtiquetas } from "./html.js";
 import { ubicacionConModalidad } from "./modalidad.js";
 
 const ATS = "Factorial";
@@ -89,34 +90,18 @@ function errorDeOrigen(error: unknown): unknown {
 }
 
 /**
- * Quita etiquetas con un recorrido lineal (indexOf hacia delante, sin regex sobre contenido no confiable):
- * cada etiqueta cuenta como un espacio y un "<" sin ">" posterior descarta el resto. Despues decodifica
- * entidades una sola vez (asi "&lt;b&gt;" queda como texto) y colapsa espacios.
+ * Quita etiquetas con reemplazarEtiquetas (recorrido lineal con indexOf, sin regex sobre contenido no
+ * confiable): cada etiqueta cuenta como un espacio y un "<" sin ">" posterior descarta el resto. Un "<"
+ * que no abre etiqueta (no seguido de letra, "/" o "!") se conserva. Despues decodifica entidades una
+ * sola vez (asi "&lt;b&gt;" queda como texto) y colapsa espacios.
  */
 export function htmlATextoLineal(html: string): string {
-  const partes: string[] = [];
-  let posicion = 0;
-  for (;;) {
-    const inicio = html.indexOf("<", posicion);
-    if (inicio === -1) {
-      partes.push(html.slice(posicion));
-      break;
-    }
-    const siguiente = html.charAt(inicio + 1);
-    const esEtiqueta = /[A-Za-z/!]/.test(siguiente);
-    if (!esEtiqueta) {
-      partes.push(html.slice(posicion, inicio + 1));
-      posicion = inicio + 1;
-      continue;
-    }
-    partes.push(html.slice(posicion, inicio), " ");
-    const fin = html.indexOf(">", inicio);
-    if (fin === -1) {
-      break;
-    }
-    posicion = fin + 1;
-  }
-  return decodificarEntidades(partes.join("")).replace(/\s+/g, " ").trim();
+  const sinEtiquetas = reemplazarEtiquetas(
+    html,
+    (inicio) => (/[A-Za-z/!]/.test(html.charAt(inicio + 1)) ? " " : undefined),
+    "descartar",
+  );
+  return decodificarEntidades(sinEtiquetas).replace(/\s+/g, " ").trim();
 }
 
 function esEspacio(caracter: string): boolean {
