@@ -1,0 +1,30 @@
+{
+  "offset": 0,
+  "limit": 100,
+  "totalFound": 4,
+  "content": [
+    {
+      "id": "743999000000001",
+      "name": "Ingeniero de backend",
+      "releasedDate": "2026-03-02T10:00:00.000Z",
+      "location": { "city": "Madrid", "region": "Comunidad de Madrid", "country": "es", "remote": false, "hybrid": false }
+    },
+    {
+      "id": "743999000000002",
+      "name": "Analista de datos",
+      "releasedDate": "2026-03-03T09:30:00.000Z",
+      "location": { "city": "Valencia", "region": "", "country": "es", "remote": true, "hybrid": false }
+    },
+    {
+      "id": "743999000000003",
+      "name": "Coordinador de operaciones",
+      "releasedDate": "2026-03-04T08:15:00.000Z",
+      "location": { "city": "Sevilla", "region": "Andalucia", "country": "es", "remote": false, "hybrid": true }
+    },
+    {
+      "id": "743999000000004",
+      "name": "Tecnico de soporte",
+      "releasedDate": "2026-03-05T12:00:00.000Z"
+    }
+  ]
+}

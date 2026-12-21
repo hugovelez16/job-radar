@@ -1,0 +1,15 @@
+{
+  "id": "743999000000001",
+  "name": "Ingeniero de backend",
+  "postingUrl": "https://jobs.smartrecruiters.com/acme/743999000000001-ingeniero-de-backend",
+  "releasedDate": "2026-03-02T10:00:00.000Z",
+  "location": { "city": "Madrid", "region": "Comunidad de Madrid", "country": "es", "remote": false, "hybrid": false },
+  "jobAd": {
+    "sections": {
+      "companyDescription": { "title": "Sobre Acme", "text": "<p>Acme es una empresa ficticia.</p>" },
+      "jobDescription": { "title": "Descripcion", "text": "<p>Buscamos un ingeniero de backend.</p>" },
+      "qualifications": { "title": "Requisitos", "text": "<ul><li>Node.js</li><li>Java &amp; Kotlin</li></ul>" },
+      "additionalInformation": { "title": "Informacion adicional", "text": "<p>Horario flexible.</p>" }
+    }
+  }
+}

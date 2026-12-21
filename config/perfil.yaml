@@ -314,7 +314,10 @@ empresas_semilla:
     ats: successfactors
     ats_slug: careers.indragroup.com
     url_empleo: https://careers.indragroup.com
-  - T-Systems
+  - nombre: T-Systems   # SmartRecruiters (#227)
+    ats: smartrecruiters
+    ats_slug: T-SystemsIberia
+    url_empleo: https://careers.smartrecruiters.com/T-SystemsIberia
   - nombre: Airbus   # Workday (conector de Workday, #18)
     ats: workday
     ats_slug: ag.wd3/Airbus

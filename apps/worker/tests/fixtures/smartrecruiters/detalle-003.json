@@ -1,0 +1,13 @@
+{
+  "id": "743999000000003",
+  "name": "Coordinador de operaciones",
+  "postingUrl": "https://jobs.smartrecruiters.com/acme/743999000000003-coordinador-de-operaciones",
+  "releasedDate": "2026-03-04T08:15:00.000Z",
+  "location": { "city": "Sevilla", "region": "Andalucia", "country": "es", "remote": false, "hybrid": true },
+  "jobAd": {
+    "sections": {
+      "jobDescription": { "title": "Descripcion", "text": "<p>Coordinacion de operaciones internas.</p>" },
+      "qualifications": { "title": "Requisitos", "text": "<p>Experiencia previa en operaciones.</p>" }
+    }
+  }
+}

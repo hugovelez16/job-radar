@@ -4,6 +4,7 @@ import { fetchGreenhouse } from "./connectors/greenhouse.js";
 import { fetchLever } from "./connectors/lever.js";
 import { fetchWorkdayConOmitidas } from "./connectors/workday.js";
 import { fetchSuccessFactorsConOmitidas } from "./connectors/successfactors.js";
+import { fetchSmartRecruitersConOmitidas } from "./connectors/smartrecruiters.js";
 
 // Conectores disponibles por ATS. Un ATS sin entrada se registra como "Sin conector" en la pasada.
 export const conectores: Partial<Record<string, Conector>> = {
@@ -12,4 +13,5 @@ export const conectores: Partial<Record<string, Conector>> = {
   ashby: (slug) => fetchAshby(slug),
   workday: (slug) => fetchWorkdayConOmitidas(slug),
   successfactors: (slug) => fetchSuccessFactorsConOmitidas(slug),
+  smartrecruiters: (slug) => fetchSmartRecruitersConOmitidas(slug),
 };

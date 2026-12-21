@@ -1,0 +1,10 @@
+{
+  "id": "743999000000004",
+  "name": "Tecnico de soporte",
+  "releasedDate": "2026-03-05T12:00:00.000Z",
+  "jobAd": {
+    "sections": {
+      "jobDescription": { "title": "Descripcion", "text": "<p>Soporte tecnico a usuarios ficticios.</p>" }
+    }
+  }
+}
