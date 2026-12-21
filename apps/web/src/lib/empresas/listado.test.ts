@@ -62,6 +62,7 @@ describe("tieneConectorAts", () => {
     expect(tieneConectorAts("workday", "acme.wd3/empleo")).toBe(true);
     expect(tieneConectorAts("successfactors", "jobs.acme.example")).toBe(true);
     expect(tieneConectorAts("smartrecruiters", "acme")).toBe(true);
+    expect(tieneConectorAts("teamtailor", "careers.acme.example")).toBe(true);
   });
 
   it("devuelve false para ATS sin conector o sin slug", () => {
@@ -117,6 +118,7 @@ describe("etiquetas y formato de empresas", () => {
     expect(etiquetaAts("workday")).toBe("Workday");
     expect(etiquetaAts("successfactors")).toBe("SuccessFactors");
     expect(etiquetaAts("smartrecruiters")).toBe("SmartRecruiters");
+    expect(etiquetaAts("teamtailor")).toBe("Teamtailor");
     expect(etiquetaAts("workable")).toBe("Workable");
     expect(etiquetaAts("otro")).toBe("otro");
     expect(etiquetaAts(null)).toBe("Sin detectar");
