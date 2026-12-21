@@ -15,11 +15,13 @@ import {
   contarIntentosCausa,
   ESTADOS_INCIDENCIA,
   guardarAjuste,
+  guardarInformeIncidencia,
   listarEventosIncidencia,
   listarIncidenciasPorEstado,
   normalizarMensaje,
   obtenerAjuste,
   obtenerIncidencia,
+  registrarArregloLanzado,
   registrarEventoIncidencia,
   registrarIncidencia,
   registrarIntento,
@@ -318,6 +320,58 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas del registro de incid
       expect(fila?.intentos).toBe(2);
       expect(fila?.apariciones).toBe(2);
     });
+
+    it("con de igual al estado actual transiciona e inserta el evento con creadoEn = ahora", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+
+      const fila = await transicionarIncidencia(db, {
+        id: incidencia.id,
+        a: "diagnosticando",
+        de: "nuevo",
+        evento: { tipo: "diagnostico", texto: "estado nuevo -> diagnosticando" },
+        ahora: AHORA,
+      });
+
+      expect(fila.estado).toBe("diagnosticando");
+      const eventos = await listarEventosIncidencia(db, incidencia.id);
+      expect(eventos).toHaveLength(1);
+      expect(eventos[0]).toMatchObject({
+        tipo: "diagnostico",
+        texto: "estado nuevo -> diagnosticando",
+        creadoEn: AHORA,
+      });
+    });
+
+    it("con de distinto del estado actual rechaza con motivo concurrencia sin cambiar nada", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+
+      await expect(
+        transicionarIncidencia(db, {
+          id: incidencia.id,
+          a: "escalada",
+          de: "explicado",
+          evento: { tipo: "escalada", texto: "no debe guardarse" },
+          ahora: AHORA,
+        }),
+      ).rejects.toMatchObject({ motivo: "concurrencia" });
+      expect((await obtenerIncidencia(db, incidencia.id))?.estado).toBe("nuevo");
+      expect(await listarEventosIncidencia(db, incidencia.id)).toHaveLength(0);
+    });
+
+    it("si el evento no se puede insertar la transicion se deshace", async () => {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+
+      await expect(
+        transicionarIncidencia(db, {
+          id: incidencia.id,
+          a: "diagnosticando",
+          evento: { tipo: "diagnostico", texto: "x".repeat(501) },
+          ahora: AHORA,
+        }),
+      ).rejects.toThrow();
+      expect((await obtenerIncidencia(db, incidencia.id))?.estado).toBe("nuevo");
+      expect(await listarEventosIncidencia(db, incidencia.id)).toHaveLength(0);
+    });
   });
 
   describe("intentos y conteo por causa", () => {
@@ -479,6 +533,226 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas del registro de incid
         sql`SELECT count(*)::int AS total FROM incidencias_eventos WHERE incidencia_id = ${incidencia.id}`,
       );
       expect((rows[0] as { total: number }).total).toBe(0);
+    });
+  });
+
+  describe("informe y arreglo lanzado de la API", () => {
+    type EstadoPrevio = "nuevo" | "diagnosticando" | "explicado" | "issue_creada" | "en_pr" | "escalada";
+
+    // Lleva una incidencia nueva al estado indicado usando solo transiciones validas.
+    async function crearEn(estado: EstadoPrevio): Promise<number> {
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+      const id = incidencia.id;
+      if (estado === "nuevo") {
+        return id;
+      }
+      if (estado === "escalada") {
+        await transicionarIncidencia(db, { id, a: "escalada", ahora: AHORA });
+        return id;
+      }
+      await transicionarIncidencia(db, { id, a: "diagnosticando", ahora: AHORA });
+      if (estado === "diagnosticando") {
+        return id;
+      }
+      await transicionarIncidencia(db, {
+        id,
+        a: "explicado",
+        causaProbable: "Causa previa",
+        clasificacion: "codigo",
+        ahora: AHORA,
+      });
+      if (estado === "explicado") {
+        return id;
+      }
+      await transicionarIncidencia(db, { id, a: "issue_creada", issueNumero: 10, ahora: AHORA });
+      if (estado === "issue_creada") {
+        return id;
+      }
+      await transicionarIncidencia(db, { id, a: "en_pr", prNumero: 11, ahora: AHORA });
+      return id;
+    }
+
+    async function leer(id: number) {
+      const fila = await obtenerIncidencia(db, id);
+      if (!fila) {
+        throw new Error(`[ERROR] la incidencia ${id} no existe en el test`);
+      }
+      return fila;
+    }
+
+    // Devuelve el motivo del error de transicion, o undefined si la promesa se resuelve.
+    async function motivoDe(promesa: Promise<unknown>): Promise<string | undefined> {
+      try {
+        await promesa;
+        return undefined;
+      } catch (error) {
+        return error instanceof TransicionIncidenciaInvalidaError
+          ? error.motivo
+          : `otro error: ${String(error)}`;
+      }
+    }
+
+    describe("guardarInformeIncidencia", () => {
+      it("en nuevo guarda clasificacion, causa, resultado JSON y aviso pendiente sin cambiar el estado", async () => {
+        const id = await crearEn("nuevo");
+
+        await guardarInformeIncidencia(db, {
+          id,
+          clasificacion: "codigo",
+          causaProbable: "Parseo incompleto",
+          explicacion: "Detalle del fallo",
+          ahora: AHORA,
+        });
+
+        const fila = await leer(id);
+        expect(fila).toMatchObject({
+          estado: "nuevo",
+          clasificacion: "codigo",
+          causaProbable: "Parseo incompleto",
+          avisoPendiente: true,
+        });
+        expect(JSON.parse(fila.resultado ?? "null")).toEqual({
+          explicacion: "Detalle del fallo",
+          accionPropietario: null,
+        });
+        expect(fila.actualizadaEn).toEqual(AHORA);
+      });
+
+      it("en diagnosticando tambien se admite y guarda la accion del propietario", async () => {
+        const id = await crearEn("diagnosticando");
+
+        await guardarInformeIncidencia(db, {
+          id,
+          clasificacion: "externo",
+          causaProbable: "Portal caido",
+          explicacion: "El portal responde 503 desde hace horas.",
+          accionPropietario: "Esperar a que el portal se recupere",
+          ahora: AHORA,
+        });
+
+        const fila = await leer(id);
+        expect(fila.estado).toBe("diagnosticando");
+        expect(JSON.parse(fila.resultado ?? "null")).toEqual({
+          explicacion: "El portal responde 503 desde hace horas.",
+          accionPropietario: "Esperar a que el portal se recupere",
+        });
+      });
+
+      it("anade un evento diagnostico cuyo texto es la causa probable", async () => {
+        const id = await crearEn("nuevo");
+
+        await guardarInformeIncidencia(db, {
+          id,
+          clasificacion: "codigo",
+          causaProbable: "Parseo incompleto",
+          explicacion: "Detalle",
+          ahora: AHORA,
+        });
+
+        const diagnosticos = (await listarEventosIncidencia(db, id)).filter(
+          (evento) => evento.tipo === "diagnostico",
+        );
+        expect(diagnosticos).toHaveLength(1);
+        expect(diagnosticos[0]?.texto).toBe("Parseo incompleto");
+      });
+
+      it.each(["explicado", "issue_creada", "en_pr", "escalada"] as const)(
+        "desde %s rechaza con motivo transicion y no cambia la fila ni añade eventos",
+        async (estado) => {
+          const id = await crearEn(estado);
+          const antes = await leer(id);
+          const eventosAntes = await listarEventosIncidencia(db, id);
+
+          const motivo = await motivoDe(
+            guardarInformeIncidencia(db, {
+              id,
+              clasificacion: "codigo",
+              causaProbable: "Intento tardio",
+              explicacion: "No debe guardarse",
+              ahora: AHORA,
+            }),
+          );
+
+          expect(motivo).toBe("transicion");
+          const despues = await leer(id);
+          expect(despues.estado).toBe(estado);
+          expect(despues.causaProbable).toBe(antes.causaProbable);
+          expect(despues.resultado).toBe(antes.resultado);
+          expect(despues.avisoPendiente).toBe(false);
+          expect(await listarEventosIncidencia(db, id)).toHaveLength(eventosAntes.length);
+        },
+      );
+
+      it("un id inexistente rechaza con motivo inexistente", async () => {
+        const motivo = await motivoDe(
+          guardarInformeIncidencia(db, {
+            id: 2_147_000_000,
+            clasificacion: "codigo",
+            causaProbable: "Sin incidencia",
+            explicacion: "Sin incidencia",
+            ahora: AHORA,
+          }),
+        );
+
+        expect(motivo).toBe("inexistente");
+      });
+    });
+
+    describe("registrarArregloLanzado", () => {
+      it("desde issue_creada incrementa intentos en 1, anade el evento y conserva el estado", async () => {
+        const id = await crearEn("issue_creada");
+
+        await registrarArregloLanzado(db, { id, ahora: AHORA });
+
+        const fila = await leer(id);
+        expect(fila.intentos).toBe(1);
+        expect(fila.estado).toBe("issue_creada");
+        const eventos = await listarEventosIncidencia(db, id);
+        expect(eventos.filter((evento) => evento.tipo === "arreglo_lanzado")).toHaveLength(1);
+      });
+
+      it("no modifica apariciones", async () => {
+        const id = await crearEn("issue_creada");
+
+        await registrarArregloLanzado(db, { id, ahora: AHORA });
+
+        expect((await leer(id)).apariciones).toBe(1);
+      });
+
+      it("dos llamadas simultaneas suman dos intentos y dos eventos", async () => {
+        const id = await crearEn("issue_creada");
+
+        await Promise.all([
+          registrarArregloLanzado(db, { id, ahora: AHORA }),
+          registrarArregloLanzado(db, { id, ahora: AHORA }),
+        ]);
+
+        expect((await leer(id)).intentos).toBe(2);
+        const eventos = await listarEventosIncidencia(db, id);
+        expect(eventos.filter((evento) => evento.tipo === "arreglo_lanzado")).toHaveLength(2);
+      });
+
+      it.each(["nuevo", "diagnosticando", "explicado", "en_pr", "escalada"] as const)(
+        "desde %s rechaza con motivo transicion sin tocar intentos ni eventos",
+        async (estado) => {
+          const id = await crearEn(estado);
+          const eventosAntes = await listarEventosIncidencia(db, id);
+
+          const motivo = await motivoDe(registrarArregloLanzado(db, { id, ahora: AHORA }));
+
+          expect(motivo).toBe("transicion");
+          expect((await leer(id)).intentos).toBe(0);
+          expect(await listarEventosIncidencia(db, id)).toHaveLength(eventosAntes.length);
+        },
+      );
+
+      it("un id inexistente rechaza con motivo inexistente", async () => {
+        const motivo = await motivoDe(
+          registrarArregloLanzado(db, { id: 2_147_000_000, ahora: AHORA }),
+        );
+
+        expect(motivo).toBe("inexistente");
+      });
     });
   });
 
