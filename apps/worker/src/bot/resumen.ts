@@ -14,6 +14,8 @@ export interface OfertaResumen {
   sueldo: string | null;
   // Ultima puntuacion de la oferta o null si aun no tiene.
   puntuacion: number | null;
+  // La oferta publica un unico correo de contacto y el envio de candidaturas esta activo.
+  puedeCandidatar: boolean;
 }
 
 function truncar(texto: string): string {

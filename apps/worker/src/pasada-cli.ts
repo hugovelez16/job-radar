@@ -23,7 +23,7 @@ export async function pasadaADemanda(env: NodeJS.ProcessEnv = process.env): Prom
   const { conectores } = await import("./conectores.js");
   const { lanzarPasadaConCupo } = await import("./pasada-a-demanda.js");
   const { prepararPuntuacion } = await import("./preparar-puntuacion.js");
-  const { enviarResumenDiario } = await import("./resumen-diario.js");
+  const { conPuedeCandidatar, enviarResumenDiario } = await import("./resumen-diario.js");
   const { ejecutarPasada } = await import("./run.js");
   const { ZONA_POR_DEFECTO } = await import("./scheduler.js");
 
@@ -49,7 +49,13 @@ export async function pasadaADemanda(env: NodeJS.ProcessEnv = process.env): Prom
           await enviarResumenDiario(
             {
               configBot,
-              listarOfertasNuevasDesde: (desde) => listarOfertasNuevasDesde(db, desde),
+              // Este proceso no atiende los botones: el envio de candidaturas queda inactivo.
+              listarOfertasNuevasDesde: async (desde) =>
+                conPuedeCandidatar(
+                  await listarOfertasNuevasDesde(db, desde),
+                  false,
+                  async () => null,
+                ),
             },
             inicio,
           );

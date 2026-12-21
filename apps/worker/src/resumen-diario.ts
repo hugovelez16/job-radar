@@ -1,9 +1,32 @@
 // Envio del resumen de ofertas nuevas por Telegram.
 
+import { extraerCorreoContacto } from "./applications/contacto.js";
 import type { ConfigBot } from "./bot/config.js";
 import { enviarResumen } from "./bot/enviar-resumen.js";
 import type { OfertaResumen } from "./bot/resumen.js";
 import { crearClienteTelegram, type ClienteTelegram } from "./bot/telegram.js";
+
+/**
+ * Completa las ofertas del resumen con `puedeCandidatar`: la funcion de candidaturas esta
+ * activa y el texto de la oferta publica un unico correo de contacto. Con la funcion
+ * desactivada no consulta ningun texto.
+ */
+export async function conPuedeCandidatar(
+  ofertas: Omit<OfertaResumen, "puedeCandidatar">[],
+  activa: boolean,
+  obtenerTexto: (ofertaId: number) => Promise<string | null>,
+): Promise<OfertaResumen[]> {
+  const resultado: OfertaResumen[] = [];
+  for (const oferta of ofertas) {
+    let puedeCandidatar = false;
+    if (activa) {
+      const texto = await obtenerTexto(oferta.id);
+      puedeCandidatar = texto !== null && extraerCorreoContacto(texto) !== null;
+    }
+    resultado.push({ ...oferta, puedeCandidatar });
+  }
+  return resultado;
+}
 
 export interface DependenciasResumenDiario {
   configBot: ConfigBot;

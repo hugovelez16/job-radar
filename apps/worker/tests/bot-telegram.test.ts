@@ -74,6 +74,24 @@ describe("crearClienteTelegram", () => {
     await expect(cliente.enviarMensaje(CHAT_ID, "Hola")).resolves.toBeUndefined();
   });
 
+  it("devuelve el message_id del mensaje enviado cuando la respuesta lo incluye", async () => {
+    const fetchFalso = vi.fn<FetchLike>(async () =>
+      respuesta(200, '{"ok":true,"result":{"message_id":321}}'),
+    );
+    const cliente = crearClienteTelegram({ token: TOKEN, fetch: fetchFalso });
+
+    await expect(cliente.enviarMensaje(CHAT_ID, "Hola")).resolves.toBe(321);
+  });
+
+  it("devuelve undefined si la respuesta no trae un message_id valido", async () => {
+    const fetchFalso = vi.fn<FetchLike>(async () =>
+      respuesta(200, '{"ok":true,"result":{"message_id":"no-numero"}}'),
+    );
+    const cliente = crearClienteTelegram({ token: TOKEN, fetch: fetchFalso });
+
+    await expect(cliente.enviarMensaje(CHAT_ID, "Hola")).resolves.toBeUndefined();
+  });
+
   it.each([400, 401, 404, 429, 500, 503])(
     "rechaza con mensaje de error que incluye el status %i y no incluye el token",
     async (status) => {
@@ -155,7 +173,7 @@ describe("crearClienteTelegram", () => {
   });
 
   describe("obtenerActualizaciones", () => {
-    it("envia POST a getUpdates con offset, timeout y allowed_updates de callback_query", async () => {
+    it("envia POST a getUpdates con offset, timeout y allowed_updates de callback_query y message", async () => {
       const fetchFalso = vi.fn<FetchLike>(async () => respuesta(200, '{"ok":true,"result":[]}'));
       const cliente = crearClienteTelegram({ token: TOKEN, fetch: fetchFalso });
 
@@ -168,7 +186,7 @@ describe("crearClienteTelegram", () => {
       expect(JSON.parse(init.body)).toEqual({
         offset: 5,
         timeout: 30,
-        allowed_updates: ["callback_query"],
+        allowed_updates: ["callback_query", "message"],
       });
     });
 

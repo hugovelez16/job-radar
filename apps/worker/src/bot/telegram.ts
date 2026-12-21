@@ -31,7 +31,12 @@ export interface BotonTelegram {
 }
 
 export interface ClienteTelegram {
-  enviarMensaje(chatId: string, texto: string, botones?: BotonTelegram[]): Promise<void>;
+  // Devuelve el message_id del mensaje enviado, o undefined si la respuesta no lo trae.
+  enviarMensaje(
+    chatId: string,
+    texto: string,
+    botones?: BotonTelegram[],
+  ): Promise<number | undefined>;
   obtenerActualizaciones(
     offset: number,
     timeoutSegundos: number,
@@ -66,6 +71,25 @@ function mensajeDe(error: unknown): string {
 // original: su mensaje puede contener la URL con el token.
 function errorSaneado(prefijo: string, error: unknown, token: string): Error {
   return new Error(`${prefijo} ${sanear(mensajeDe(error), token)}`);
+}
+
+// message_id de la respuesta de sendMessage. Un cuerpo inesperado no es un error: el
+// mensaje ya se envio, solo se pierde el identificador.
+function idDeMensaje(cuerpo: string): number | undefined {
+  try {
+    const datos: unknown = JSON.parse(cuerpo);
+    if (typeof datos !== "object" || datos === null || !("result" in datos)) {
+      return undefined;
+    }
+    const resultado = datos.result;
+    if (typeof resultado !== "object" || resultado === null || !("message_id" in resultado)) {
+      return undefined;
+    }
+    const id = resultado.message_id;
+    return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function crearClienteTelegram(opciones: OpcionesClienteTelegram): ClienteTelegram {
@@ -118,13 +142,14 @@ export function crearClienteTelegram(opciones: OpcionesClienteTelegram): Cliente
           ],
         };
       }
-      await llamarApi("sendMessage", cuerpo, TIMEOUT_MS);
+      const respuesta = await llamarApi("sendMessage", cuerpo, TIMEOUT_MS);
+      return idDeMensaje(respuesta);
     },
 
     async obtenerActualizaciones(offset, timeoutSegundos) {
       const texto = await llamarApi(
         "getUpdates",
-        { offset, timeout: timeoutSegundos, allowed_updates: ["callback_query"] },
+        { offset, timeout: timeoutSegundos, allowed_updates: ["callback_query", "message"] },
         timeoutSegundos * 1000 + MARGEN_SONDEO_MS,
       );
       const prefijo = "[ERROR] Telegram getUpdates fallo:";

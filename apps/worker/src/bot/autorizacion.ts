@@ -7,7 +7,7 @@ export interface ChatTelegram {
 
 export interface ActualizacionTelegram {
   update_id: number;
-  message?: { chat: ChatTelegram };
+  message?: { message_id?: number; chat: ChatTelegram; text?: string };
   edited_message?: { chat: ChatTelegram };
   channel_post?: { chat: ChatTelegram };
   callback_query?: {
