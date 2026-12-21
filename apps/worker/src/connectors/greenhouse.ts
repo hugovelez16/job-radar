@@ -68,7 +68,7 @@ function codigoAcaracter(codigo: number, original: string): string {
 }
 
 /** Decodifica entidades HTML en una sola pasada. */
-function decodificarEntidades(texto: string): string {
+export function decodificarEntidades(texto: string): string {
   return texto.replace(
     /&(#[xX][0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);/g,
     (completa, cuerpo: string) => {

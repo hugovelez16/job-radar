@@ -5,4 +5,8 @@ describe("conectores", () => {
   it("registra el conector workday", () => {
     expect(typeof conectores.workday).toBe("function");
   });
+
+  it("registra el conector successfactors", () => {
+    expect(typeof conectores.successfactors).toBe("function");
+  });
 });
