@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:tt="https://teamtailor.com/locations">
+  <channel>
+    <title>Acme</title>
+    <description>Explore Open Positions</description>
+    <link>https://careers.acme.example/jobs</link>
+    <item>
+      <title>Junior IT/Site Reliability Engineer</title>
+      <description>&lt;p&gt;Gestion de &lt;strong&gt;Linux&lt;/strong&gt; RHEL&lt;/p&gt;</description>
+      <pubDate>Wed, 16 Dec 2026 09:18:17 +0100</pubDate>
+      <link>https://careers.acme.example/jobs/8892844-junior-it-site-reliability-engineer</link>
+      <remoteStatus>hybrid</remoteStatus>
+      <guid>7db8d7c4-bb9d-4e35-9cfe-5b91cf13afc7</guid>
+      <tt:locations>
+        <tt:location>
+          <tt:city>Barc

@@ -107,7 +107,7 @@ function coincideRegla(patron: string, ruta: string): boolean {
  * Parser minimo y lineal de robots.txt. Devuelve una funcion que dice si una ruta esta permitida para
  * "job-radar" (o para "*" si no hay grupo propio). Gana la regla mas larga; en empate gana Allow.
  */
-function crearReglasRobots(texto: string): (ruta: string) => boolean {
+export function crearReglasRobots(texto: string): (ruta: string) => boolean {
   const grupos: { agentes: string[]; reglas: ReglaRobots[] }[] = [];
   let ultimoEsAgente = false;
   for (const lineaCruda of texto.split("\n")) {
@@ -170,7 +170,7 @@ function urlOferta(host: string, entrada: EntradaSitemap): string {
   return `https://${host}/job/${entrada.slugOferta}/${entrada.id}/`;
 }
 
-function slugAceptable(slug: string): boolean {
+export function slugAceptable(slug: string): boolean {
   if (slug.length > SLUG_LONGITUD_MAXIMA || !SLUG_FORMA.test(slug)) {
     return false;
   }

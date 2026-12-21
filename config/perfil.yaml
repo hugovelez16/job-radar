@@ -318,6 +318,10 @@ empresas_semilla:
     ats: smartrecruiters
     ats_slug: T-SystemsIberia
     url_empleo: https://careers.smartrecruiters.com/T-SystemsIberia
+  - nombre: Semidynamics   # Teamtailor (#241)
+    ats: teamtailor
+    ats_slug: careers.semidynamics.com
+    url_empleo: https://careers.semidynamics.com/jobs
   - nombre: Airbus   # Workday (conector de Workday, #18)
     ats: workday
     ats_slug: ag.wd3/Airbus

@@ -13,4 +13,8 @@ describe("conectores", () => {
   it("registra el conector smartrecruiters", () => {
     expect(typeof conectores.smartrecruiters).toBe("function");
   });
+
+  it("registra el conector teamtailor", () => {
+    expect(typeof conectores.teamtailor).toBe("function");
+  });
 });

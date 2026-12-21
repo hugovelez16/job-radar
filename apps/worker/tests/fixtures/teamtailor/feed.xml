@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:tt="https://teamtailor.com/locations">
+  <channel>
+    <title>Acme</title>
+    <description>Explore Open Positions</description>
+    <link>https://careers.acme.example/jobs</link>
+    <item>
+      <title>Junior IT/Site Reliability Engineer</title>
+      <description>&lt;p&gt;Gestion de &lt;strong&gt;Linux&lt;/strong&gt; RHEL, Ansible y Docker &amp;amp; Podman.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Prometheus&lt;/li&gt;&lt;/ul&gt;</description>
+      <pubDate>Wed, 16 Dec 2026 09:18:17 +0100</pubDate>
+      <link>https://careers.acme.example/jobs/8892844-junior-it-site-reliability-engineer</link>
+      <remoteStatus>hybrid</remoteStatus>
+      <guid>7db8d7c4-bb9d-4e35-9cfe-5b91cf13afc7</guid>
+      <tt:locations>
+        <tt:location>
+          <tt:name/>
+          <tt:address>Calle Falsa 1</tt:address>
+          <tt:zip>08029</tt:zip>
+          <tt:city>Barcelona</tt:city>
+          <tt:country>Spain</tt:country>
+        </tt:location>
+      </tt:locations>
+      <tt:department>IT</tt:department>
+      <tt:role/>
+    </item>
+    <item>
+      <title>Ingeniero de datos &amp; BI</title>
+      <description>&lt;p&gt;Diseno de pipelines de datos y cuadros de mando.&lt;/p&gt;</description>
+      <pubDate>Mon, 14 Dec 2026 10:00:00 +0100</pubDate>
+      <link>https://careers.acme.example/jobs/8892845-ingeniero-de-datos-bi</link>
+      <remoteStatus>fully</remoteStatus>
+      <guid>3f1a2b4c-0d9e-4a7b-8c6d-2e5f1a9b8c7d</guid>
+      <tt:locations>
+        <tt:location>
+          <tt:name/>
+          <tt:address>Calle Ejemplo 10</tt:address>
+          <tt:zip>28001</tt:zip>
+          <tt:city>Madrid</tt:city>
+          <tt:country>Spain</tt:country>
+        </tt:location>
+      </tt:locations>
+      <tt:department/>
+      <tt:role/>
+    </item>
+    <item>
+      <title>Agente de soporte a usuarios</title>
+      <description>&lt;p&gt;Soporte a usuarios internos.&lt;/p&gt;</description>
+      <pubDate>Fri, 11 Dec 2026 12:30:00 +0100</pubDate>
+      <link>https://careers.acme.example/jobs/8892846-agente-de-soporte</link>
+      <remoteStatus>none</remoteStatus>
+      <guid>9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6e</guid>
+      <tt:locations>
+      </tt:locations>
+      <tt:department/>
+      <tt:role/>
+    </item>
+    <item>
+      <title>Comercial en Valencia</title>
+      <link>https://careers.acme.example/jobs/8892847-comercial-valencia</link>
+      <guid>0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f</guid>
+      <tt:locations>
+        <tt:location>
+          <tt:name/>
+          <tt:address>Calle Ejemplo 20</tt:address>
+          <tt:zip>46001</tt:zip>
+          <tt:city>Valencia</tt:city>
+          <tt:country>Spain</tt:country>
+        </tt:location>
+      </tt:locations>
+      <tt:role/>
+    </item>
+  </channel>
+</rss>
