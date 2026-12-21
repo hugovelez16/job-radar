@@ -419,7 +419,8 @@ describe("redactarCarta: consumo de tokens", () => {
     expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
   });
 
-  it("agotar el tiempo de espera no suma tokens ni registra", async () => {
+  it("agotar el tiempo de espera sin usage suma la estimacion y no registra", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
     const { opciones, tope } = opcionesConConsumo("lento", {
       registrarConsumo,
@@ -429,13 +430,52 @@ describe("redactarCarta: consumo de tokens", () => {
     const resultado = await redactarCarta(entrada(), opciones);
 
     expect(razonDe(resultado)).toBe("timeout");
-    expect(tope.tokensUsados()).toBe(0);
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
     expect(registrarConsumo).not.toHaveBeenCalled();
   });
 
-  it("un codigo de salida distinto de cero no suma tokens ni registra", async () => {
+  it("agotar el tiempo con usage en la salida suma el usage real y registra la finalidad redaccion", async () => {
+    // El fixture escribe el sobre con usage antes de quedarse colgado; 1500 ms da margen para que llegue.
+    const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
+    const { opciones, tope } = opcionesConConsumo("lento_con_usage", {
+      registrarConsumo,
+      config: { timeoutMs: 1500 },
+    });
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(razonDe(resultado)).toBe("timeout");
+    expect(tope.tokensUsados()).toBe(2250);
+    expect(registrarConsumo).toHaveBeenCalledWith("redaccion", CONSUMO_ESPERADO);
+  });
+
+  it("un codigo de salida distinto de cero sin usage suma la estimacion y no registra", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
     const { opciones, tope } = opcionesConConsumo("salida_1", { registrarConsumo });
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(razonDe(resultado)).toBe("fallo_ejecucion");
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("un codigo de salida distinto de cero con usage suma el usage y registra", async () => {
+    const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
+    const { opciones, tope } = opcionesConConsumo("salida_1_con_usage", { registrarConsumo });
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(razonDe(resultado)).toBe("fallo_ejecucion");
+    expect(tope.tokensUsados()).toBe(2250);
+    expect(registrarConsumo).toHaveBeenCalledWith("redaccion", CONSUMO_ESPERADO);
+  });
+
+  it("un ejecutable inexistente devuelve fallo_ejecucion y no suma tokens ni registra", async () => {
+    const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
+    const { opciones, tope } = opcionesConConsumo("ok", { registrarConsumo });
+    opciones.config = { ...opciones.config, ejecutable: join(dirTemporal, "no-existe", "claude") };
 
     const resultado = await redactarCarta(entrada(), opciones);
 

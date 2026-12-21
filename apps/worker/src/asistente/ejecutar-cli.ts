@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Ejecucion } from "../scoring/claude.js";
 import { leerConsumoCli, type ConsumoLlamada } from "../scoring/consumo.js";
 import {
   HERRAMIENTAS_ASISTENTE,
@@ -86,10 +87,7 @@ export async function crearEspacioTemporal(): Promise<EspacioTemporal> {
   };
 }
 
-export type EjecucionCli =
-  | { estado: "terminada"; stdout: string }
-  | { estado: "timeout" }
-  | { estado: "fallo"; detalle: string };
+export type EjecucionCli = Ejecucion;
 
 function mensajeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -114,7 +112,7 @@ export function ejecutarCli(opciones: {
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (error) {
-      resolver({ estado: "fallo", detalle: mensajeError(error) });
+      resolver({ estado: "fallo", detalle: mensajeError(error), stdout: "", sinProceso: true });
       return;
     }
 
@@ -135,7 +133,7 @@ export function ejecutarCli(opciones: {
 
     const temporizador = setTimeout(() => {
       hijo.kill("SIGKILL");
-      terminar({ estado: "timeout" });
+      terminar({ estado: "timeout", stdout });
     }, opciones.timeoutMs);
 
     // EPIPE: el hijo cerro stdin antes de leer. El resultado lo decide la salida.
@@ -150,7 +148,12 @@ export function ejecutarCli(opciones: {
       bytesStdout += Buffer.byteLength(trozo, "utf8");
       if (bytesStdout > MAX_BYTES_SALIDA) {
         hijo.kill("SIGKILL");
-        terminar({ estado: "fallo", detalle: "Salida del CLI demasiado grande" });
+        terminar({
+          estado: "fallo",
+          detalle: "Salida del CLI demasiado grande",
+          stdout,
+          sinProceso: false,
+        });
         return;
       }
       stdout += trozo;
@@ -164,8 +167,14 @@ export function ejecutarCli(opciones: {
       stderr += trozo;
     });
 
+    // Sin pid, el sistema no llego a crear el proceso (p. ej. ENOENT).
     hijo.on("error", (error) => {
-      terminar({ estado: "fallo", detalle: mensajeError(error) });
+      terminar({
+        estado: "fallo",
+        detalle: mensajeError(error),
+        stdout,
+        sinProceso: hijo.pid === undefined,
+      });
     });
     hijo.on("close", (codigo) => {
       if (codigo === 0) {
@@ -174,6 +183,8 @@ export function ejecutarCli(opciones: {
         terminar({
           estado: "fallo",
           detalle: `Codigo de salida ${String(codigo)}. ${stderr.trim()}`,
+          stdout,
+          sinProceso: false,
         });
       }
     });

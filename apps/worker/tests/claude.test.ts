@@ -8,6 +8,8 @@ import type { OfertaNormalizada } from "../src/connectors/types.js";
 import {
   construirArgumentos,
   contabilizarConsumo,
+  contabilizarEjecucion,
+  ejecutar,
   entornoMinimo,
   leerConfigClaude,
   puntuarLote,
@@ -615,10 +617,11 @@ describe("puntuarOferta y consumo de tokens", () => {
     expect(aviso).not.toContain(token);
   });
 
-  it("agotar el tiempo de espera no suma tokens ni registra consumo", async () => {
+  it("agotar el tiempo de espera sin usage suma la estimacion y no registra consumo", async () => {
     const { entorno } = entornoFalso("lento");
     const tope = new TopeDiario(30, AHORA);
     const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
     const resultado = await puntuarOferta(
       oferta(),
@@ -627,12 +630,46 @@ describe("puntuarOferta y consumo de tokens", () => {
     );
 
     expect(resultado).toMatchObject({ estado: "sin_puntuar", razon: "timeout" });
-    expect(tope.tokensUsados()).toBe(0);
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
     expect(registrarConsumo).not.toHaveBeenCalled();
   });
 
-  it("un codigo de salida distinto de cero no suma tokens ni registra consumo", async () => {
+  it("agotar el tiempo con usage en la salida suma el usage real y registra el consumo", async () => {
+    // El fixture escribe el sobre con usage antes de quedarse colgado; 1500 ms da margen para que llegue.
+    const { entorno } = entornoFalso("lento_con_usage");
+    const tope = new TopeDiario(30, AHORA);
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+
+    const resultado = await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entorno, { tope, registrarConsumo, config: configFalsa({ timeoutMs: 1500 }) }),
+    );
+
+    expect(resultado).toMatchObject({ estado: "sin_puntuar", razon: "timeout" });
+    expect(tope.tokensUsados()).toBe(2250);
+    expect(registrarConsumo).toHaveBeenCalledWith("extraccion", CONSUMO_ESPERADO);
+  });
+
+  it("un codigo de salida distinto de cero sin usage suma la estimacion y no registra consumo", async () => {
     const { entorno } = entornoFalso("salida_1");
+    const tope = new TopeDiario(30, AHORA);
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const resultado = await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entorno, { tope, registrarConsumo }),
+    );
+
+    expect(resultado).toMatchObject({ estado: "sin_puntuar", razon: "fallo_ejecucion" });
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("un codigo de salida distinto de cero con usage en la salida suma el usage y registra", async () => {
+    const { entorno } = entornoFalso("salida_1_con_usage");
     const tope = new TopeDiario(30, AHORA);
     const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
 
@@ -640,6 +677,25 @@ describe("puntuarOferta y consumo de tokens", () => {
       oferta(),
       perfilReal,
       opcionesConConsumo(entorno, { tope, registrarConsumo }),
+    );
+
+    expect(resultado).toMatchObject({ estado: "sin_puntuar", razon: "fallo_ejecucion" });
+    expect(tope.tokensUsados()).toBe(2250);
+    expect(registrarConsumo).toHaveBeenCalledWith("extraccion", CONSUMO_ESPERADO);
+  });
+
+  it("un ejecutable inexistente no suma tokens ni registra consumo", async () => {
+    const tope = new TopeDiario(30, AHORA);
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+
+    const resultado = await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entornoFalso("ok").entorno, {
+        tope,
+        registrarConsumo,
+        config: configFalsa({ ejecutable: join(dirTemporal, "no-existe", "claude") }),
+      }),
     );
 
     expect(resultado).toMatchObject({ estado: "sin_puntuar", razon: "fallo_ejecucion" });
@@ -778,6 +834,171 @@ describe("contabilizarConsumo", () => {
       contabilizarConsumo(sumar, "limpieza", { tokensEntrada: 10, tokensSalida: 5, costeUsd: null }, registrar),
     ).resolves.toBeUndefined();
     expect(sumar).toHaveBeenCalledWith(15);
+  });
+});
+
+describe("ejecutar: estado, stdout y sinProceso", () => {
+  it("una salida con codigo 0 devuelve terminada con el stdout completo", async () => {
+    const { entorno } = entornoFalso("ok");
+
+    const r = await ejecutar(RUTA_FALSO, [], "", entorno, 5000);
+
+    expect(r.estado).toBe("terminada");
+    if (r.estado === "terminada") {
+      expect(JSON.parse(r.stdout)).toMatchObject({ is_error: false });
+    }
+  });
+
+  it("un ejecutable inexistente devuelve fallo con sinProceso true y stdout vacio", async () => {
+    const r = await ejecutar(join(dirTemporal, "no-existe", "claude"), [], "", {}, 5000);
+
+    expect(r).toMatchObject({ estado: "fallo", sinProceso: true, stdout: "" });
+  });
+
+  it("un codigo de salida distinto de cero devuelve fallo con sinProceso false y conserva el stdout", async () => {
+    const { entorno } = entornoFalso("salida_1_con_usage");
+
+    const r = await ejecutar(RUTA_FALSO, [], "", entorno, 5000);
+
+    expect(r.estado).toBe("fallo");
+    if (r.estado === "fallo") {
+      expect(r.sinProceso).toBe(false);
+      expect(JSON.parse(r.stdout)).toMatchObject({ usage: { output_tokens: 250 } });
+    }
+  });
+
+  it("el timeout devuelve timeout con el stdout recibido hasta ese momento", async () => {
+    const { entorno } = entornoFalso("lento_con_usage");
+
+    const r = await ejecutar(RUTA_FALSO, [], "", entorno, 1500);
+
+    expect(r.estado).toBe("timeout");
+    if (r.estado === "timeout") {
+      expect(JSON.parse(r.stdout)).toMatchObject({ usage: { output_tokens: 250 } });
+    }
+  });
+
+  it("el timeout sin salida devuelve timeout con stdout vacio", async () => {
+    const { entorno } = entornoFalso("lento");
+
+    const r = await ejecutar(RUTA_FALSO, [], "", entorno, 200);
+
+    expect(r).toEqual({ estado: "timeout", stdout: "" });
+  });
+});
+
+describe("contabilizarEjecucion", () => {
+  const SOBRE_CON_USAGE = JSON.stringify({
+    result: "",
+    is_error: false,
+    usage: { input_tokens: 1200, cache_creation_input_tokens: 300, cache_read_input_tokens: 500, output_tokens: 250 },
+    total_cost_usd: 0.0123,
+  });
+  const CONSUMO_ESPERADO = { tokensEntrada: 2000, tokensSalida: 250, costeUsd: "0.0123" };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("terminada con usage suma entrada mas salida y registra con la finalidad indicada", async () => {
+    const sumar = vi.fn();
+    const registrar = vi.fn(async () => undefined);
+
+    await contabilizarEjecucion(sumar, "asistente", { estado: "terminada", stdout: SOBRE_CON_USAGE }, registrar);
+
+    expect(sumar).toHaveBeenCalledWith(2250);
+    expect(registrar).toHaveBeenCalledWith("asistente", CONSUMO_ESPERADO);
+  });
+
+  it("timeout con usage en el stdout suma el usage real y registra", async () => {
+    const sumar = vi.fn();
+    const registrar = vi.fn(async () => undefined);
+
+    await contabilizarEjecucion(sumar, "cribado", { estado: "timeout", stdout: SOBRE_CON_USAGE }, registrar);
+
+    expect(sumar).toHaveBeenCalledWith(2250);
+    expect(registrar).toHaveBeenCalledWith("cribado", CONSUMO_ESPERADO);
+  });
+
+  it("fallo con proceso lanzado y usage en el stdout suma y registra", async () => {
+    const sumar = vi.fn();
+    const registrar = vi.fn(async () => undefined);
+
+    await contabilizarEjecucion(
+      sumar,
+      "redaccion",
+      { estado: "fallo", detalle: "Codigo de salida 1.", stdout: SOBRE_CON_USAGE, sinProceso: false },
+      registrar,
+    );
+
+    expect(sumar).toHaveBeenCalledWith(2250);
+    expect(registrar).toHaveBeenCalledWith("redaccion", CONSUMO_ESPERADO);
+  });
+
+  it("timeout sin usage suma la estimacion, no registra y avisa con [WARNING]", async () => {
+    const avisos = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const sumar = vi.fn();
+    const registrar = vi.fn(async () => undefined);
+
+    await contabilizarEjecucion(sumar, "extraccion", { estado: "timeout", stdout: "" }, registrar);
+
+    expect(sumar).toHaveBeenCalledWith(TOKENS_ESTIMADOS_SIN_USAGE);
+    expect(registrar).not.toHaveBeenCalled();
+    expect(String(avisos.mock.calls[0]?.[0]).startsWith("[WARNING]")).toBe(true);
+  });
+
+  it("fallo con proceso lanzado sin usage suma la estimacion y no registra", async () => {
+    const sumar = vi.fn();
+    const registrar = vi.fn(async () => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await contabilizarEjecucion(
+      sumar,
+      "cribado",
+      { estado: "fallo", detalle: "Codigo de salida 1.", stdout: "", sinProceso: false },
+      registrar,
+    );
+
+    expect(sumar).toHaveBeenCalledWith(TOKENS_ESTIMADOS_SIN_USAGE);
+    expect(registrar).not.toHaveBeenCalled();
+  });
+
+  it("fallo con sinProceso true no suma, no registra y no avisa, aunque el stdout traiga usage", async () => {
+    const sumar = vi.fn();
+    const registrar = vi.fn(async () => undefined);
+    const avisos = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await contabilizarEjecucion(
+      sumar,
+      "asistente",
+      { estado: "fallo", detalle: "spawn claude ENOENT", stdout: SOBRE_CON_USAGE, sinProceso: true },
+      registrar,
+    );
+
+    expect(sumar).not.toHaveBeenCalled();
+    expect(registrar).not.toHaveBeenCalled();
+    expect(avisos).not.toHaveBeenCalled();
+  });
+
+  it("sin registrar suma igualmente el usage", async () => {
+    const sumar = vi.fn();
+
+    await contabilizarEjecucion(sumar, "extraccion", { estado: "timeout", stdout: SOBRE_CON_USAGE });
+
+    expect(sumar).toHaveBeenCalledWith(2250);
+  });
+
+  it("un registrar que rechaza no lanza y los tokens se suman igual", async () => {
+    const sumar = vi.fn();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const registrar = vi.fn(async () => {
+      throw new Error("base de datos no disponible");
+    });
+
+    await expect(
+      contabilizarEjecucion(sumar, "extraccion", { estado: "timeout", stdout: SOBRE_CON_USAGE }, registrar),
+    ).resolves.toBeUndefined();
+    expect(sumar).toHaveBeenCalledWith(2250);
   });
 });
 

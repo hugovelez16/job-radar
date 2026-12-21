@@ -372,8 +372,8 @@ describe("procesarMensaje: topes", () => {
   it("libera el tope al terminar bien, con fallo y con timeout", async () => {
     for (const ejecucion of [
       salida(),
-      { estado: "fallo", detalle: "x" } as EjecucionCli,
-      { estado: "timeout" } as EjecucionCli,
+      { estado: "fallo", detalle: "x", stdout: "", sinProceso: false } as EjecucionCli,
+      { estado: "timeout", stdout: "" } as EjecucionCli,
     ]) {
       const { servicio, liberar } = montar({ ejecutarCli: vi.fn(async () => ejecucion) });
       await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
@@ -458,7 +458,9 @@ describe("procesarMensaje: registro y resultado", () => {
     const repo = crearRepositorio();
     const { servicio } = montar({
       repo,
-      ejecutarCli: vi.fn(async () => ({ estado: "fallo", detalle: secretoCli }) as EjecucionCli),
+      ejecutarCli: vi.fn(
+        async () => ({ estado: "fallo", detalle: secretoCli, stdout: "", sinProceso: false }) as EjecucionCli,
+      ),
     });
 
     const r = await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
@@ -480,7 +482,7 @@ describe("procesarMensaje: registro y resultado", () => {
     const repo = crearRepositorio();
     const { servicio } = montar({
       repo,
-      ejecutarCli: vi.fn(async () => ({ estado: "timeout" }) as EjecucionCli),
+      ejecutarCli: vi.fn(async () => ({ estado: "timeout", stdout: "" }) as EjecucionCli),
     });
 
     const r = await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
@@ -602,8 +604,8 @@ describe("procesarMensaje: aislamiento del CLI", () => {
   it("borra siempre el espacio temporal: con exito, fallo, timeout y excepcion", async () => {
     const ejecuciones: EjecutarCli[] = [
       async () => salida(),
-      async () => ({ estado: "fallo", detalle: "x" }),
-      async () => ({ estado: "timeout" }),
+      async () => ({ estado: "fallo", detalle: "x", stdout: "", sinProceso: false }),
+      async () => ({ estado: "timeout", stdout: "" }),
       async () => {
         throw new Error("boom");
       },
@@ -794,19 +796,114 @@ describe("procesarMensaje: consumo de tokens", () => {
     expect(registrarTokens).toHaveBeenCalledWith(15);
   });
 
-  it("si el CLI hace timeout, falla o responde is_error no registra consumo", async () => {
+  // Sobre con usage de 10 de entrada y 5 de salida: 15 tokens, sin coste.
+  const SOBRE_CON_USAGE = JSON.stringify({
+    result: "parcial",
+    is_error: false,
+    usage: { input_tokens: 10, output_tokens: 5 },
+  });
+  const CONSUMO_ESPERADO = { tokensEntrada: 10, tokensSalida: 5, costeUsd: null };
+
+  function topesConTokens(registrarTokens: ReturnType<typeof vi.fn>): ControlTopes {
+    const { topes: base } = topesFalsos({ ok: true, liberar: () => undefined });
+    return { ...base, registrarTokens } as ControlTopes;
+  }
+
+  it("timeout con usage en el stdout suma el usage real y registra como asistente", async () => {
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    const registrarTokens = vi.fn();
+    const ejecutarCli = vi.fn(async () => ({ estado: "timeout", stdout: SOBRE_CON_USAGE }) as EjecucionCli) as EjecutarCli;
+    const { servicio } = montar({ ejecutarCli, registrarConsumo, topes: topesConTokens(registrarTokens) });
+
+    const r = await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
+
+    expect(r).toEqual({ estado: 504, cuerpo: { error: "timeout" } });
+    expect(registrarTokens).toHaveBeenCalledWith(15);
+    expect(registrarConsumo).toHaveBeenCalledWith("asistente", CONSUMO_ESPERADO);
+  });
+
+  it("fallo con proceso lanzado y usage en el stdout suma y registra como asistente", async () => {
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    const registrarTokens = vi.fn();
+    const ejecutarCli = vi.fn(
+      async () => ({ estado: "fallo", detalle: "Codigo de salida 1.", stdout: SOBRE_CON_USAGE, sinProceso: false }) as EjecucionCli,
+    ) as EjecutarCli;
+    const { servicio } = montar({ ejecutarCli, registrarConsumo, topes: topesConTokens(registrarTokens) });
+
+    const r = await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
+
+    expect(r).toEqual({ estado: 502, cuerpo: { error: "error_asistente" } });
+    expect(registrarTokens).toHaveBeenCalledWith(15);
+    expect(registrarConsumo).toHaveBeenCalledWith("asistente", CONSUMO_ESPERADO);
+  });
+
+  it("fallo sin proceso (sinProceso true) no suma tokens ni registra consumo", async () => {
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    const registrarTokens = vi.fn();
+    const ejecutarCli = vi.fn(
+      async () => ({ estado: "fallo", detalle: "spawn ENOENT", stdout: SOBRE_CON_USAGE, sinProceso: true }) as EjecucionCli,
+    ) as EjecutarCli;
+    const { servicio } = montar({ ejecutarCli, registrarConsumo, topes: topesConTokens(registrarTokens) });
+
+    const r = await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
+
+    expect(r).toEqual({ estado: 502, cuerpo: { error: "error_asistente" } });
+    expect(registrarTokens).not.toHaveBeenCalled();
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("timeout y fallo con proceso sin usage suman la estimacion y no registran consumo", async () => {
     const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
     const porFallo: EjecutarCli[] = [
-      vi.fn(async () => ({ estado: "timeout" }) as EjecucionCli) as EjecutarCli,
-      vi.fn(async () => ({ estado: "fallo", detalle: "x" }) as EjecucionCli) as EjecutarCli,
-      vi.fn(async () => salida("error", { is_error: true })) as EjecutarCli,
+      vi.fn(async () => ({ estado: "timeout", stdout: "" }) as EjecucionCli) as EjecutarCli,
+      vi.fn(async () => ({ estado: "fallo", detalle: "x", stdout: "", sinProceso: false }) as EjecucionCli) as EjecutarCli,
     ];
 
     for (const ejecutarCli of porFallo) {
-      const { servicio } = montar({ ejecutarCli, registrarConsumo });
+      const registrarTokens = vi.fn();
+      const { servicio } = montar({ ejecutarCli, registrarConsumo, topes: topesConTokens(registrarTokens) });
       await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
+      expect(registrarTokens).toHaveBeenCalledWith(50000);
     }
 
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("una respuesta is_error con usage suma y registra; sin usage suma la estimacion", async () => {
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    const conUsage = vi.fn(
+      async () => ({
+        estado: "terminada",
+        stdout: JSON.stringify({ result: "error", is_error: true, usage: { input_tokens: 10, output_tokens: 5 } }),
+      }) as EjecucionCli,
+    ) as EjecutarCli;
+    const registrarTokensConUsage = vi.fn();
+    const { servicio: conUso } = montar({ ejecutarCli: conUsage, registrarConsumo, topes: topesConTokens(registrarTokensConUsage) });
+    await conUso.procesarMensaje({ sesionId: null, texto: "hola" });
+
+    expect(registrarTokensConUsage).toHaveBeenCalledWith(15);
+    expect(registrarConsumo).toHaveBeenCalledWith("asistente", CONSUMO_ESPERADO);
+
+    const sinUsage = vi.fn(
+      async () => ({ estado: "terminada", stdout: JSON.stringify({ result: "error", is_error: true }) }) as EjecucionCli,
+    ) as EjecutarCli;
+    const registrarTokensSinUsage = vi.fn();
+    const { servicio: sinUso } = montar({ ejecutarCli: sinUsage, registrarConsumo: vi.fn(), topes: topesConTokens(registrarTokensSinUsage) });
+    await sinUso.procesarMensaje({ sesionId: null, texto: "hola" });
+
+    expect(registrarTokensSinUsage).toHaveBeenCalledWith(50000);
+  });
+
+  it("una salida no valida sin usage suma la estimacion y no registra consumo", async () => {
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    const registrarTokens = vi.fn();
+    const ejecutarCli = vi.fn(async () => ({ estado: "terminada", stdout: "no es json" }) as EjecucionCli) as EjecutarCli;
+    const { servicio } = montar({ ejecutarCli, registrarConsumo, topes: topesConTokens(registrarTokens) });
+
+    const r = await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
+
+    expect(r).toEqual({ estado: 502, cuerpo: { error: "error_asistente" } });
+    expect(registrarTokens).toHaveBeenCalledWith(50000);
     expect(registrarConsumo).not.toHaveBeenCalled();
   });
 });
