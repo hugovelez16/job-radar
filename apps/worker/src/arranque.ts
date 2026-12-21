@@ -14,6 +14,7 @@ import {
   listarNombresEmpresas,
   listarOfertasNuevasDesde,
   obtenerOfertaParaCandidatura,
+  registrarIncidencia,
 } from "@job-radar/db";
 import { parse } from "yaml";
 import { descubrirEmpresas } from "./discovery/descubrir.js";
@@ -23,6 +24,9 @@ import { esPasadaDeDescubrimiento } from "./discovery/semanal.js";
 import { sondearAts } from "./discovery/sondear-ats.js";
 import { avisarResultadoPasada, causaDeErrorPasada } from "./avisos-pasada.js";
 import { crearAvisador, ventanaAvisosMs, type Avisador } from "./bot/avisar-error.js";
+import { avisadorConContexto, contextoDeResumen } from "./incidencias/contexto.js";
+import { crearAvisadorConIncidencias, type AvisadorIncidencias } from "./incidencias/emisor.js";
+import { secretosDeEntorno } from "./incidencias/sanear.js";
 import { leerConfigBot, type ConfigBot } from "./bot/config.js";
 import { enviarCandidatas } from "./bot/enviar-candidatas.js";
 import { iniciarEscucha } from "./bot/escuchar.js";
@@ -159,8 +163,8 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     );
   }
 
-  // Avisos de errores bloqueantes por Telegram. Sin bot no hay avisador.
-  const avisador: Avisador | null =
+  // Avisos de errores bloqueantes por Telegram. Sin bot no hay aviso, pero la incidencia se registra igual.
+  const avisadorTelegram: Avisador | null =
     configBot === null
       ? null
       : crearAvisador({
@@ -178,19 +182,29 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
         });
 
   const { db, pool } = createDb(url);
+  // Todo fallo pasa por aqui: avisa por Telegram si hay bot y registra la incidencia (ADR-0007).
+  const avisador: AvisadorIncidencias = crearAvisadorConIncidencias({
+    avisador: avisadorTelegram,
+    registrar: (datos) => registrarIncidencia(db, datos),
+    secretos: secretosDeEntorno(env),
+    shaImagen: env.BUILD_SHA ?? null,
+    ahora: () => new Date(),
+    log: { error: (mensaje) => console.error(mensaje) },
+  });
   // Un error en un cliente inactivo del pool no debe tumbar el proceso.
   pool.on("error", (error: Error) => {
     console.error(`[ERROR] Error en el pool de base de datos: ${error.message}`);
-    void avisador?.fallo("bd_inaccesible", "Error en el pool de conexiones de la base de datos");
+    void avisador.fallo(
+      "bd_inaccesible",
+      "Error en el pool de conexiones de la base de datos",
+      { error },
+    );
   });
   await sembrarDesdePerfil(db, env, configBot);
   const puntuacion = await prepararPuntuacion(env, db);
   // Sin token solo se arregla reiniciando el worker, asi que no hay "recuperada" en este proceso.
   if (puntuacion === null && !env.CLAUDE_CODE_OAUTH_TOKEN) {
-    void avisador?.fallo(
-      "claude_sin_token",
-      "Falta CLAUDE_CODE_OAUTH_TOKEN: las ofertas no se puntuan",
-    );
+    void avisador.fallo("claude_sin_token", "Falta CLAUDE_CODE_OAUTH_TOKEN: las ofertas no se puntuan");
   }
   const repositorio = crearRepositorioPasada(db);
 
@@ -228,10 +242,10 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
             }
           },
           onFalloPersistente: () => {
-            void avisador?.fallo("bot", "La escucha de botones de Telegram falla");
+            void avisador.fallo("bot", "La escucha de botones de Telegram falla");
           },
           onRecuperada: () => {
-            void avisador?.recuperada("bot");
+            void avisador.recuperada("bot");
           },
         });
 
@@ -247,19 +261,18 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
         ahora: () => new Date(),
         ...(puntuacion ? { puntuacion } : {}),
       });
-      if (avisador !== null) {
-        // Una pasada que llega a terminar prueba que la base de datos responde.
-        await avisador.recuperada("bd_inaccesible");
-        await avisarResultadoPasada(avisador, resumen);
-      }
+      // Una pasada que llega a terminar prueba que la base de datos responde.
+      await avisador.recuperada("bd_inaccesible");
+      await avisarResultadoPasada(avisadorConContexto(avisador, contextoDeResumen(resumen)), resumen);
       return resumen;
     } catch (error) {
       if (typeof error === "object" && error !== null) {
         erroresAvisados.add(error);
       }
-      void avisador?.fallo(
+      void avisador.fallo(
         causaDeErrorPasada(error),
         "La pasada termino con una excepcion; consulta los registros del worker",
+        { error },
       );
       throw error;
     }
@@ -286,7 +299,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     const inicio = new Date();
     await pasada();
     // Solo una pasada ejecutada de verdad (no omitida por el cupo) da por recuperado el planificador.
-    void avisador?.recuperada("scheduler");
+    void avisador.recuperada("scheduler");
     if (configBot && esPasadaDeManana(inicio, horas, ZONA_POR_DEFECTO)) {
       await enviarResumenDiario(resumenDe(configBot), inicio);
     }
@@ -358,7 +371,9 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
       console.error(`[ERROR] Fallo en la pasada programada: ${mensajeDe(error)}`);
       // Si la pasada ya aviso con su causa concreta, no se duplica con el aviso del planificador.
       if (!erroresAvisados.has(error as object)) {
-        void avisador?.fallo("scheduler", "Fallo en la pasada programada del planificador");
+        void avisador.fallo("scheduler", "Fallo en la pasada programada del planificador", {
+          error,
+        });
       }
     },
   });
