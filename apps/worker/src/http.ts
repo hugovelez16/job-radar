@@ -12,13 +12,53 @@ export class HttpError extends Error {
   }
 }
 
+const PATRON_CODIGO = /^[A-Z][A-Z0-9_]{2,}$/;
+const PATRON_NOMBRE = /^[A-Za-z]{1,40}$/;
+
+function codigoDe(valor: unknown): string | undefined {
+  if (typeof valor === "object" && valor !== null && "code" in valor) {
+    const codigo = valor.code;
+    if (typeof codigo === "string" && PATRON_CODIGO.test(codigo)) {
+      return codigo;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Resume la causa de un fallo de red en una etiqueta corta y segura: nunca incluye
+ * error.message, cuerpos ni cabeceras. Devuelve "HTTP <status>", "timeout", un codigo
+ * de error (p. ej. ECONNRESET), el name del error o "desconocida".
+ */
+export function resumirCausa(causa: unknown): string {
+  if (causa instanceof HttpError) {
+    return `HTTP ${causa.status}`;
+  }
+  if (causa instanceof Error) {
+    if (causa.name === "TimeoutError" || causa.name === "AbortError") {
+      return "timeout";
+    }
+    const codigo = codigoDe(causa.cause) ?? codigoDe(causa);
+    if (codigo !== undefined) {
+      return codigo;
+    }
+    if (PATRON_NOMBRE.test(causa.name)) {
+      return causa.name;
+    }
+  }
+  return "desconocida";
+}
+
 export class RedError extends Error {
   constructor(
     readonly url: string,
     readonly intentos: number,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; resumenCausa?: string },
   ) {
-    super(`Fallo de red tras ${intentos} intentos al pedir ${url}`, options);
+    super(
+      `Fallo de red tras ${intentos} intentos al pedir ${url} (causa: ${options?.resumenCausa ?? resumirCausa(options?.cause)})`,
+      { cause: options?.cause },
+    );
     this.name = "RedError";
   }
 }
@@ -134,7 +174,8 @@ async function leerJsonLimitado(respuesta: Response, url: string, maxBytes: numb
 /**
  * GET (o POST con cuerpo JSON) con User-Agent identificable, tiempo de espera y reintentos acotados.
  * Reintenta errores de red, timeouts, 429 y 5xx con espera exponencial, reenviando el mismo cuerpo.
- * Otros 4xx lanzan HttpError sin reintentar. Agotados los reintentos lanza RedError.
+ * Otros 4xx lanzan HttpError sin reintentar. Agotados los reintentos lanza RedError, cuyo mensaje
+ * incluye la causa resumida del ultimo fallo (resumirCausa; nunca el texto del error ni el cuerpo).
  * No sigue redirecciones automaticamente: las 301/302/303/307/308 al mismo origin que la URL original
  * (esquema, host y puerto; solo http: o https:) se siguen a mano hasta maxRedirecciones saltos
  * (por defecto 5) con el mismo metodo y cuerpo, sin consumir reintentos; a otro origin, sin Location
@@ -164,6 +205,7 @@ export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promi
 
   let intentos = 0;
   let causa: unknown;
+  let resumenCausa: string | undefined;
 
   for (let reintento = 0; ; reintento++) {
     intentos++;
@@ -180,6 +222,7 @@ export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promi
         });
       } catch (error) {
         causa = error;
+        resumenCausa = undefined;
         respuesta = undefined;
         break;
       }
@@ -214,6 +257,7 @@ export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promi
             throw error;
           }
           causa = error.cause;
+          resumenCausa = `lectura del cuerpo: ${resumirCausa(error.cause)}`;
         }
       } else {
         if (!esReintentable(respuesta.status)) {
@@ -221,6 +265,7 @@ export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promi
           throw new HttpError(respuesta.status, url);
         }
         causa = new HttpError(respuesta.status, url);
+        resumenCausa = undefined;
         await respuesta.body?.cancel().catch(() => undefined);
       }
     }
@@ -231,5 +276,5 @@ export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promi
     await sleep(esperaBaseMs * 2 ** reintento);
   }
 
-  throw new RedError(url, intentos, { cause: causa });
+  throw new RedError(url, intentos, { cause: causa, resumenCausa });
 }

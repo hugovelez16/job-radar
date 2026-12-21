@@ -588,3 +588,143 @@ describe("fetchJson", () => {
     });
   });
 });
+
+describe("fetchJson: causa del RedError", () => {
+  it("HTTP 429 persistente indica la causa HTTP 429 en el mensaje", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("", { status: 429 }));
+
+    const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(RedError);
+    expect((error as RedError).message).toContain("(causa: HTTP 429)");
+    expect((error as RedError).message).toContain(URL_PRUEBA);
+  });
+
+  it("HTTP 503 persistente indica la causa HTTP 503 en el mensaje", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("", { status: 503 }));
+
+    const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(RedError);
+    expect((error as RedError).message).toContain("(causa: HTTP 503)");
+  });
+
+  it("error de fetch con cause.code ECONNRESET indica ECONNRESET", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
+    });
+
+    const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(RedError);
+    expect((error as RedError).message).toContain("ECONNRESET");
+  });
+
+  it("error de fetch con cause.code ETIMEDOUT indica ETIMEDOUT", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      throw new TypeError("fetch failed", { cause: { code: "ETIMEDOUT" } });
+    });
+
+    const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(RedError);
+    expect((error as RedError).message).toContain("ETIMEDOUT");
+  });
+
+  it("un error con name TimeoutError indica timeout", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      throw new DOMException("The operation timed out", "TimeoutError");
+    });
+
+    const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(RedError);
+    expect((error as RedError).message).toContain("timeout");
+  });
+
+  it("un fallo al leer el stream del cuerpo indica lectura del cuerpo", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              controller.error(new Error("lectura abortada"));
+            },
+          }),
+          { status: 200 },
+        ),
+    );
+
+    const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(RedError);
+    expect((error as RedError).message).toContain("lectura del cuerpo");
+  });
+
+  it("una causa que no es Error indica desconocida", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => Promise.reject("cadena"));
+
+    const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(RedError);
+    expect((error as RedError).message).toContain("desconocida");
+  });
+
+  it("el error original se conserva en cause", async () => {
+    const original = new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      throw original;
+    });
+
+    const error = await fetchJson(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(RedError);
+    expect((error as RedError).cause).toBe(original);
+  });
+
+  it("el mensaje no incluye cuerpo, cabeceras ni texto de error sin codigo", async () => {
+    const respuesta503 = new Response("SECRETO-CUERPO", {
+      status: 503,
+      headers: { "x-secreto": "SECRETO-CAB" },
+    });
+    const fetchImpl = fetchConRespuestas(respuesta503);
+    const errorHttp = await fetchJson(URL_PRUEBA, {
+      fetchImpl,
+      sleep: sleepEspia(),
+      maxReintentos: 0,
+    }).catch((e: unknown) => e);
+
+    const fetchMsg = vi.fn<typeof fetch>(async () => {
+      throw new Error("SECRETO-MSG");
+    });
+    const errorRed = await fetchJson(URL_PRUEBA, {
+      fetchImpl: fetchMsg,
+      sleep: sleepEspia(),
+      maxReintentos: 0,
+    }).catch((e: unknown) => e);
+
+    for (const error of [errorHttp, errorRed]) {
+      expect(error).toBeInstanceOf(RedError);
+      const mensaje = (error as RedError).message;
+      expect(mensaje).not.toContain("SECRETO-CUERPO");
+      expect(mensaje).not.toContain("SECRETO-CAB");
+      expect(mensaje).not.toContain("SECRETO-MSG");
+    }
+  });
+});
