@@ -99,3 +99,25 @@ describe("CabeceraApp con el enlace a novedades", () => {
     expect(html).not.toMatch(/href="\/ofertas"[^>]*aria-current="page"/);
   });
 });
+
+describe("CabeceraApp con el enlace a calibracion", () => {
+  it("incluye en la navegacion el enlace Calibracion hacia /calibracion", () => {
+    const html = renderToStaticMarkup(<CabeceraApp />);
+
+    expect(html).toMatch(/<a[^>]*href="\/calibracion"[^>]*>\s*Calibracion\s*<\/a>/);
+  });
+
+  it("marca el enlace /calibracion con aria-current cuando es la ruta activa", () => {
+    const html = renderToStaticMarkup(<CabeceraApp rutaActiva="/calibracion" />);
+
+    expect(html).toMatch(/href="\/calibracion"[^>]*aria-current="page"/);
+    expect(html).not.toMatch(/href="\/ofertas"[^>]*aria-current="page"/);
+    expect(html).not.toMatch(/href="\/novedades"[^>]*aria-current="page"/);
+  });
+
+  it("no marca /calibracion como activo cuando la ruta activa es otra", () => {
+    const html = renderToStaticMarkup(<CabeceraApp rutaActiva="/ofertas" />);
+
+    expect(html).not.toMatch(/href="\/calibracion"[^>]*aria-current="page"/);
+  });
+});
