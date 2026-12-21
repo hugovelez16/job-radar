@@ -7,6 +7,8 @@
 // sin_resumen, resumen_vacio, resumen_tipo, resumen_largo, campo_extra,
 // sueldo_invertido, sueldo_sin_moneda, contrato_en_valoracion, evidencia_inventada, getafe,
 // experiencia_seis, nivel_senior, nivel_fuera_de_enum, nivel_ausente.
+// Modos del cribado previo: cribado_mixto (descarta los titulos con "Cajero"), cribado_todo_falso,
+// cribado_invalido, cribado_id_inventado, cribado_id_repetido, cribado_elemento_invalido.
 // Si CLAUDE_FALSO_REGISTRO existe, escribe en esa ruta { argv, stdin, envKeys }.
 
 import { writeFileSync } from "node:fs";
@@ -106,7 +108,65 @@ function sinClaves(objeto, claves) {
   return Object.fromEntries(Object.entries(objeto).filter(([clave]) => !claves.includes(clave)));
 }
 
+// Ids del lote del cribado previo: el JSON entre las etiquetas de ofertas no confiables.
+function ofertasDelCribado() {
+  const inicio = stdin.indexOf("<ofertas_cribado_no_confiables>");
+  const fin = stdin.indexOf("</ofertas_cribado_no_confiables>");
+  if (inicio === -1 || fin === -1) {
+    return [];
+  }
+  return JSON.parse(stdin.slice(inicio + "<ofertas_cribado_no_confiables>".length, fin));
+}
+
+function cribado(resultados) {
+  responder({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    result: "",
+    structured_output: { resultados },
+  });
+}
+
 switch (modo) {
+  case "cribado_mixto":
+    cribado(ofertasDelCribado().map((o) => ({ id: o.id, relevante: !o.titulo.includes("Cajero") })));
+    break;
+  case "cribado_todo_falso":
+    cribado(ofertasDelCribado().map((o) => ({ id: o.id, relevante: false })));
+    break;
+  case "cribado_invalido":
+    responder({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "",
+      structured_output: { resultados: "no es una lista" },
+    });
+    break;
+  case "cribado_id_inventado":
+    cribado([
+      ...ofertasDelCribado().map((o) => ({ id: o.id, relevante: false })),
+      { id: 999999, relevante: false },
+    ]);
+    break;
+  case "cribado_id_repetido": {
+    const [primera, ...resto] = ofertasDelCribado();
+    cribado([
+      { id: primera.id, relevante: false },
+      { id: primera.id, relevante: false },
+      ...resto.map((o) => ({ id: o.id, relevante: false })),
+    ]);
+    break;
+  }
+  case "cribado_elemento_invalido": {
+    const [primera, ...resto] = ofertasDelCribado();
+    cribado([
+      { id: primera.id, relevante: "no" },
+      ...resto.map((o) => ({ id: o.id, relevante: false })),
+    ]);
+    break;
+  }
   case "rechaza":
     responder(
       variante({ valoracion: { veredicto: "rechazar", motivo_veredicto: "Exige ingles nativo" } }),
