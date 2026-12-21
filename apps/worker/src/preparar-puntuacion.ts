@@ -5,10 +5,8 @@ import { entornoMinimo, leerConfigClaude } from "./scoring/claude.js";
 import type { ConsumoLlamada } from "./scoring/consumo.js";
 import { cribarOfertas, leerConfigCribado } from "./scoring/cribado.js";
 import { cargarPerfil } from "./scoring/perfil.js";
-
-function mensajeDe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+import { describirError } from "./incidencias/paquete.js";
+import { secretosDeEntorno } from "./incidencias/sanear.js";
 
 // Dependencias de la puntuacion con claude -p. Null si no hay token, la configuracion
 // no es valida o la base de datos no responde al contar las puntuaciones del dia.
@@ -49,7 +47,7 @@ export async function prepararPuntuacion(
       cribar: (entradas) => cribarOfertas(entradas, opciones, configCribado),
     };
   } catch (error) {
-    console.warn(`[WARNING] Puntuacion desactivada: ${mensajeDe(error)}`);
+    console.warn(`[WARNING] Puntuacion desactivada: ${describirError(error, secretosDeEntorno(env))}`);
     return null;
   }
 }
