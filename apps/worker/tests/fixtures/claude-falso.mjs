@@ -118,13 +118,22 @@ function ofertasDelCribado() {
   return JSON.parse(stdin.slice(inicio + "<ofertas_cribado_no_confiables>".length, fin));
 }
 
-function cribado(resultados) {
+// Uso de tokens del sobre: input 1200 + cache_creation 300 + cache_read 500 y output 250.
+const usoFalso = {
+  input_tokens: 1200,
+  cache_creation_input_tokens: 300,
+  cache_read_input_tokens: 500,
+  output_tokens: 250,
+};
+
+function cribado(resultados, extra = {}) {
   responder({
     type: "result",
     subtype: "success",
     is_error: false,
     result: "",
     structured_output: { resultados },
+    ...extra,
   });
 }
 
@@ -167,6 +176,34 @@ switch (modo) {
     ]);
     break;
   }
+  case "cribado_mixto_con_usage":
+    cribado(
+      ofertasDelCribado().map((o) => ({ id: o.id, relevante: !o.titulo.includes("Cajero") })),
+      { usage: usoFalso, total_cost_usd: 0.0123 },
+    );
+    break;
+  case "cribado_invalido_con_usage":
+    cribado("no es una lista", { usage: usoFalso, total_cost_usd: 0.0123 });
+    break;
+  case "con_usage":
+    responder({ ...resultadoOk, usage: usoFalso, total_cost_usd: 0.0123 });
+    break;
+  case "con_usage_sin_coste":
+    responder({ ...resultadoOk, usage: usoFalso });
+    break;
+  case "con_usage_invalido":
+    responder({ ...resultadoOk, usage: { ...usoFalso, input_tokens: "mil" }, total_cost_usd: 0.0123 });
+    break;
+  case "con_usage_error":
+    responder({
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      result: "Credit balance is too low",
+      usage: usoFalso,
+      total_cost_usd: 0.0123,
+    });
+    break;
   case "rechaza":
     responder(
       variante({ valoracion: { veredicto: "rechazar", motivo_veredicto: "Exige ingles nativo" } }),

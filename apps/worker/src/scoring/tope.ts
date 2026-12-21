@@ -1,4 +1,9 @@
-import { contarLlamadasAsistenteDesde, contarLlamadasExtraccionDesde, type Db } from "@job-radar/db";
+import {
+  contarLlamadasAsistenteDesde,
+  contarLlamadasExtraccionDesde,
+  resumirConsumoDesde,
+  type Db,
+} from "@job-radar/db";
 import { TopeDiario } from "./claude.js";
 
 // Tope diario de llamadas a claude -p, persistido en base de datos.
@@ -23,21 +28,29 @@ export function inicioDiaUtc(ahora: Date): Date {
 export interface OpcionesTopeDiario {
   db: Db;
   maximo: number;
+  // Tope diario de tokens (CLAUDE_MAX_TOKENS_DIA). Ausente: no limita por tokens.
+  maximoTokens?: number;
   ahora?: () => Date;
 }
 
 // Crea un TopeDiario que parte de las llamadas de extraccion y del asistente ya
-// persistidas hoy (dia UTC). Una reextraccion de una oferta sobrescribe `extraida_en`,
-// por lo que cuenta una sola vez tras un reinicio (limitacion conocida junto a la de la issue 49).
+// persistidas hoy (dia UTC) y de los tokens del dia en la tabla de consumo. Una
+// reextraccion de una oferta sobrescribe `extraida_en`, por lo que cuenta una
+// sola vez tras un reinicio (limitacion conocida junto a la de la issue 49).
 export async function crearTopeDiario({
   db,
   maximo,
+  maximoTokens,
   ahora = () => new Date(),
 }: OpcionesTopeDiario): Promise<TopeDiario> {
   const inicio = inicioDiaUtc(ahora());
-  const [extracciones, asistente] = await Promise.all([
+  const [extracciones, asistente, consumo] = await Promise.all([
     contarLlamadasExtraccionDesde(db, inicio),
     contarLlamadasAsistenteDesde(db, inicio),
+    resumirConsumoDesde(db, inicio),
   ]);
-  return new TopeDiario(maximo, ahora, extracciones + asistente);
+  return new TopeDiario(maximo, ahora, extracciones + asistente, {
+    maximo: maximoTokens,
+    usadosHoy: consumo.tokensTotales,
+  });
 }

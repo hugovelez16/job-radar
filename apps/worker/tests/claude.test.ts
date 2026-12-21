@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, it, expect } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, it, expect, vi } from "vitest";
 import type { OfertaNormalizada } from "../src/connectors/types.js";
 import {
   construirArgumentos,
@@ -270,6 +270,31 @@ describe("leerConfigClaude", () => {
   );
 });
 
+describe("leerConfigClaude con CLAUDE_MAX_TOKENS_DIA", () => {
+  it("deja maxTokensDia sin definir si la variable no existe o esta vacia", () => {
+    expect(leerConfigClaude({}).maxTokensDia).toBeUndefined();
+    expect(leerConfigClaude({ CLAUDE_MAX_TOKENS_DIA: "" }).maxTokensDia).toBeUndefined();
+  });
+
+  it("lee un entero de tokens diarios", () => {
+    expect(leerConfigClaude({ CLAUDE_MAX_TOKENS_DIA: "5000000" }).maxTokensDia).toBe(5000000);
+  });
+
+  it("acepta los limites 1 y 100000000", () => {
+    expect(leerConfigClaude({ CLAUDE_MAX_TOKENS_DIA: "1" }).maxTokensDia).toBe(1);
+    expect(leerConfigClaude({ CLAUDE_MAX_TOKENS_DIA: "100000000" }).maxTokensDia).toBe(100000000);
+  });
+
+  it.each(["0", "100000001", "abc", "-5", "1.5"])(
+    "lanza con el nombre de la variable si CLAUDE_MAX_TOKENS_DIA es %s",
+    (valor) => {
+      expect(() => leerConfigClaude({ CLAUDE_MAX_TOKENS_DIA: valor })).toThrow(
+        /CLAUDE_MAX_TOKENS_DIA/,
+      );
+    },
+  );
+});
+
 describe("entornoMinimo", () => {
   it("conserva PATH, HOME, LANG y CLAUDE_CODE_OAUTH_TOKEN, mas las dos claves fijas", () => {
     const token = randomUUID();
@@ -358,6 +383,250 @@ describe("TopeDiario", () => {
     expect(tope.restantes()).toBe(1);
     expect(tope.consumir()).toBe(true);
     expect(tope.consumir()).toBe(false);
+  });
+});
+
+describe("TopeDiario con tokens", () => {
+  const instante = new Date("2026-12-17T10:00:00Z");
+  const ahora = () => instante;
+
+  it("sin tokens.maximo no limita por tokens aunque se registren muchos", () => {
+    const tope = new TopeDiario(2, ahora);
+
+    tope.registrarTokens(1_000_000_000);
+
+    expect(tope.consumir()).toBe(true);
+    expect(tope.tokensUsados()).toBe(1_000_000_000);
+  });
+
+  it("tokensUsados empieza en 0 y suma lo registrado", () => {
+    const tope = new TopeDiario(5, ahora);
+
+    expect(tope.tokensUsados()).toBe(0);
+    tope.registrarTokens(40);
+    tope.registrarTokens(60);
+
+    expect(tope.tokensUsados()).toBe(100);
+  });
+
+  it("consumir devuelve false al alcanzar el maximo de tokens y no gasta una llamada", () => {
+    const tope = new TopeDiario(10, ahora, 0, { maximo: 100 });
+
+    tope.registrarTokens(100);
+
+    expect(tope.consumir()).toBe(false);
+    expect(tope.restantes()).toBe(10);
+    expect(tope.tokensUsados()).toBe(100);
+  });
+
+  it("por debajo del maximo de tokens sigue concediendo llamadas", () => {
+    const tope = new TopeDiario(10, ahora, 0, { maximo: 100 });
+
+    tope.registrarTokens(99);
+
+    expect(tope.consumir()).toBe(true);
+    expect(tope.restantes()).toBe(9);
+  });
+
+  it("parte de los tokens ya usados hoy si se indican", () => {
+    const tope = new TopeDiario(10, ahora, 0, { maximo: 100, usadosHoy: 100 });
+
+    expect(tope.tokensUsados()).toBe(100);
+    expect(tope.consumir()).toBe(false);
+  });
+
+  it("aplica el tope de llamadas aunque los tokens esten muy por debajo", () => {
+    const tope = new TopeDiario(1, ahora, 0, { maximo: 1_000_000 });
+
+    expect(tope.consumir()).toBe(true);
+    expect(tope.consumir()).toBe(false);
+  });
+
+  it("los tokens se reinician al cambiar el dia UTC", () => {
+    let reloj = new Date("2026-12-17T23:59:00Z");
+    const tope = new TopeDiario(10, () => reloj, 0, { maximo: 100 });
+
+    tope.registrarTokens(100);
+    expect(tope.consumir()).toBe(false);
+
+    reloj = new Date("2026-12-18T00:01:00Z");
+
+    expect(tope.tokensUsados()).toBe(0);
+    expect(tope.consumir()).toBe(true);
+  });
+});
+
+describe("puntuarOferta y consumo de tokens", () => {
+  // Fixture con usage: entrada 1200 + 300 (creacion de cache) + 500 (lectura de cache) = 2000; salida 250.
+  const CONSUMO_ESPERADO = { tokensEntrada: 2000, tokensSalida: 250, costeUsd: "0.0123" };
+  const AHORA = () => new Date("2026-12-17T10:00:00Z");
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function opcionesConConsumo(
+    entorno: NodeJS.ProcessEnv,
+    extra: Partial<OpcionesPuntuacion> = {},
+  ): OpcionesPuntuacion {
+    return { ...opciones(entorno), ...extra };
+  }
+
+  it("con usage registra el consumo con la finalidad por defecto extraccion", async () => {
+    const { entorno } = entornoFalso("con_usage");
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+
+    const resultado = await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entorno, { registrarConsumo }),
+    );
+
+    expect(resultado.estado).toBe("puntuada");
+    expect(registrarConsumo).toHaveBeenCalledTimes(1);
+    expect(registrarConsumo).toHaveBeenCalledWith("extraccion", CONSUMO_ESPERADO);
+  });
+
+  it("usa la finalidad indicada en las opciones", async () => {
+    const { entorno } = entornoFalso("con_usage");
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+
+    await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entorno, { finalidad: "limpieza", registrarConsumo }),
+    );
+
+    expect(registrarConsumo).toHaveBeenCalledWith("limpieza", CONSUMO_ESPERADO);
+  });
+
+  it("suma entrada mas salida al tope de tokens del dia", async () => {
+    const { entorno } = entornoFalso("con_usage");
+    const tope = new TopeDiario(30, AHORA);
+
+    await puntuarOferta(oferta(), perfilReal, opcionesConConsumo(entorno, { tope }));
+
+    expect(tope.tokensUsados()).toBe(2250);
+  });
+
+  it("con usage y is_error true registra el consumo igualmente", async () => {
+    const { entorno } = entornoFalso("con_usage_error");
+    const tope = new TopeDiario(30, AHORA);
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+
+    const resultado = await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entorno, { tope, registrarConsumo }),
+    );
+
+    expect(resultado).toMatchObject({ estado: "sin_puntuar", razon: "error_api" });
+    expect(registrarConsumo).toHaveBeenCalledWith("extraccion", CONSUMO_ESPERADO);
+    expect(tope.tokensUsados()).toBe(2250);
+  });
+
+  it("con usage sin total_cost_usd registra costeUsd null", async () => {
+    const { entorno } = entornoFalso("con_usage_sin_coste");
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+
+    await puntuarOferta(oferta(), perfilReal, opcionesConConsumo(entorno, { registrarConsumo }));
+
+    expect(registrarConsumo).toHaveBeenCalledWith("extraccion", {
+      ...CONSUMO_ESPERADO,
+      costeUsd: null,
+    });
+  });
+
+  it("sin usage no registra consumo ni suma tokens", async () => {
+    const { entorno } = entornoFalso("ok");
+    const tope = new TopeDiario(30, AHORA);
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+
+    const resultado = await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entorno, { tope, registrarConsumo }),
+    );
+
+    expect(resultado.estado).toBe("puntuada");
+    expect(registrarConsumo).not.toHaveBeenCalled();
+    expect(tope.tokensUsados()).toBe(0);
+  });
+
+  it("usage invalido no registra y la puntuacion sigue siendo valida", async () => {
+    const { entorno } = entornoFalso("con_usage_invalido");
+    const tope = new TopeDiario(30, AHORA);
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+
+    const resultado = await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entorno, { tope, registrarConsumo }),
+    );
+
+    expect(resultado.estado).toBe("puntuada");
+    expect(registrarConsumo).not.toHaveBeenCalled();
+    expect(tope.tokensUsados()).toBe(0);
+  });
+
+  it("un fallo de registrarConsumo no cambia el resultado y el aviso no lleva texto de la oferta ni secretos", async () => {
+    const { entorno, token } = entornoFalso("con_usage");
+    const avisos = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const registrarConsumo = vi.fn(async () => {
+      throw new Error("base de datos no disponible");
+    });
+
+    const resultado = await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entorno, { registrarConsumo }),
+    );
+
+    expect(resultado).toMatchObject({ estado: "puntuada", puntuacion: 85 });
+    expect(avisos).toHaveBeenCalled();
+    const textoAvisos = avisos.mock.calls.flat().map(String).join("\n");
+    expect(textoAvisos).not.toContain(TEXTO_NEUTRO);
+    expect(textoAvisos).not.toContain(token);
+  });
+
+  it("lo que llega a registrarConsumo solo tiene tokensEntrada, tokensSalida y costeUsd", async () => {
+    const { entorno } = entornoFalso("con_usage");
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+
+    await puntuarOferta(oferta(), perfilReal, opcionesConConsumo(entorno, { registrarConsumo }));
+
+    const consumo = registrarConsumo.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(Object.keys(consumo).sort()).toEqual(["costeUsd", "tokensEntrada", "tokensSalida"]);
+  });
+
+  it("el tope de tokens agotado rechaza la llamada sin lanzar el CLI", async () => {
+    const { entorno, registro } = entornoFalso("ok");
+    const tope = new TopeDiario(30, AHORA, 0, { maximo: 100, usadosHoy: 100 });
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opcionesConConsumo(entorno, { tope }));
+
+    expect(resultado).toEqual({
+      estado: "sin_puntuar",
+      razon: "tope_diario",
+      detalle: "Tope diario de llamadas o tokens alcanzado",
+    });
+    expect(existsSync(registro)).toBe(false);
+  });
+
+  it("el consumo de una llamada cuenta contra el tope de tokens de la siguiente", async () => {
+    const { entorno } = entornoFalso("con_usage");
+    const tope = new TopeDiario(30, AHORA, 0, { maximo: 2000 });
+    const opcionesTope = opcionesConConsumo(entorno, { tope });
+
+    const primera = await puntuarOferta(oferta(), perfilReal, opcionesTope);
+    const segunda = await puntuarOferta(oferta(), perfilReal, opcionesTope);
+
+    expect(primera.estado).toBe("puntuada");
+    expect(segunda).toEqual({
+      estado: "sin_puntuar",
+      razon: "tope_diario",
+      detalle: "Tope diario de llamadas o tokens alcanzado",
+    });
   });
 });
 

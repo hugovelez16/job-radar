@@ -242,7 +242,27 @@ describe("interpretarSalidaCli", () => {
       turnos: 3,
       usage: { input_tokens: 10 },
       totalCostUsd: "0.0123",
+      consumo: { tokensEntrada: 10, tokensSalida: 0, costeUsd: "0.0123" },
     });
+  });
+
+  it("en la rama ok devuelve consumo con los tokens del uso completo", () => {
+    const sobre = JSON.stringify({
+      result: "respuesta",
+      usage: { input_tokens: 10, cache_read_input_tokens: 4, output_tokens: 5 },
+      total_cost_usd: 0.5,
+    });
+
+    expect(interpretarSalidaCli(sobre, [])).toMatchObject({
+      ok: true,
+      consumo: { tokensEntrada: 14, tokensSalida: 5, costeUsd: "0.5" },
+    });
+  });
+
+  it("en la rama ok consumo es null si el uso no es valido, y la respuesta sigue siendo ok", () => {
+    const sobre = JSON.stringify({ result: "respuesta", usage: { input_tokens: -1 } });
+
+    expect(interpretarSalidaCli(sobre, [])).toMatchObject({ ok: true, texto: "respuesta", consumo: null });
   });
 
   it("recorta el texto al maximo", () => {

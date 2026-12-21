@@ -1,8 +1,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
-import type { DesglosePuntuacion } from "@job-radar/db";
+import type { DesglosePuntuacion, FinalidadConsumo } from "@job-radar/db";
 import type { OfertaNormalizada } from "../connectors/types.js";
 import { calcularPuntuacion, type ResultadoBaremo } from "./baremo.js";
+import { leerConsumoCli, type ConsumoLlamada } from "./consumo.js";
 import {
   salidaExtraccionSchema,
   verificarEvidencias,
@@ -54,15 +55,23 @@ export interface ConfigClaude {
   ejecutable: string;
   modelo: string;
   maxLlamadasDia: number;
+  // Tope diario de tokens (entrada mas salida). Ausente: no limita por tokens.
+  maxTokensDia?: number;
   timeoutMs: number;
   maxTurnos: number;
 }
+
+// Persiste el consumo de una llamada con su finalidad. Lo inyecta el worker.
+export type RegistrarConsumo = (finalidad: FinalidadConsumo, consumo: ConsumoLlamada) => Promise<void>;
 
 export interface OpcionesPuntuacion {
   config: ConfigClaude;
   tope: TopeDiario;
   // Entorno del hijo. Por defecto entornoMinimo(process.env).
   entorno?: NodeJS.ProcessEnv;
+  // Finalidad del consumo de puntuar. Por defecto "extraccion".
+  finalidad?: FinalidadConsumo;
+  registrarConsumo?: RegistrarConsumo;
 }
 
 const MAX_TURNOS = 3;
@@ -70,6 +79,7 @@ const MAX_LLAMADAS_DIA_DEFECTO = 60;
 const TIMEOUT_MS_DEFECTO = 120000;
 // Techos codificados: una variable de entorno no puede subirlos por encima de estos valores.
 const MAX_LLAMADAS_DIA_MAXIMO = 1000;
+const MAX_TOKENS_DIA_MAXIMO = 100000000;
 const TIMEOUT_MS_MAXIMO = 600000;
 const LONGITUD_DETALLE = 300;
 const VARIABLES_ENTORNO = ["PATH", "HOME", "LANG", "CLAUDE_CODE_OAUTH_TOKEN"] as const;
@@ -100,7 +110,7 @@ export function leerEntero(
 }
 
 export function leerConfigClaude(env: NodeJS.ProcessEnv): ConfigClaude {
-  return {
+  const config: ConfigClaude = {
     ejecutable: env.CLAUDE_EJECUTABLE || "claude",
     modelo: env.CLAUDE_MODELO || "sonnet",
     maxLlamadasDia: leerEntero(
@@ -113,6 +123,11 @@ export function leerConfigClaude(env: NodeJS.ProcessEnv): ConfigClaude {
     timeoutMs: leerEntero(env, "CLAUDE_TIMEOUT_MS", TIMEOUT_MS_DEFECTO, 1, TIMEOUT_MS_MAXIMO),
     maxTurnos: MAX_TURNOS,
   };
+  // Opcional: ausente o vacio no limita por tokens.
+  if (env.CLAUDE_MAX_TOKENS_DIA !== undefined && env.CLAUDE_MAX_TOKENS_DIA !== "") {
+    config.maxTokensDia = leerEntero(env, "CLAUDE_MAX_TOKENS_DIA", 0, 1, MAX_TOKENS_DIA_MAXIMO);
+  }
+  return config;
 }
 
 // Nunca se anade --bare: ignora CLAUDE_CODE_OAUTH_TOKEN. La oferta va por stdin.
@@ -163,31 +178,63 @@ function diaUtc(fecha: Date): string {
   return fecha.toISOString().slice(0, 10);
 }
 
-// Tope de llamadas por dia UTC. Se reinicia al cambiar de dia.
+export interface TopesTokens {
+  // Tope diario de tokens. Ausente: no limita por tokens, pero se siguen contando.
+  maximo?: number;
+  // Tokens ya consumidos hoy (persistidos) al crear el tope.
+  usadosHoy?: number;
+}
+
+// Tope diario de llamadas y, opcionalmente, de tokens a claude -p, por dia UTC.
+// Se reinicia al cambiar de dia.
 // LIMITACION (issue 49): tras un reinicio, el contador inicial se toma de las
 // extracciones persistidas (ver scoring/tope.ts). Las llamadas fallidas
 // (sin_puntuar) no dejan rastro y no cuentan, por lo que un crash-loop con
 // fallos puede superar el tope diario.
 export class TopeDiario {
   private readonly maximo: number;
+  private readonly maximoTokens: number | undefined;
   private readonly ahora: () => Date;
   private dia: string;
   private usadas: number;
+  private tokens: number;
 
-  constructor(maximo: number, ahora: () => Date = () => new Date(), usadasHoy = 0) {
+  constructor(
+    maximo: number,
+    ahora: () => Date = () => new Date(),
+    usadasHoy = 0,
+    tokens: TopesTokens = {},
+  ) {
     this.maximo = maximo;
+    this.maximoTokens = tokens.maximo;
     this.ahora = ahora;
     this.dia = diaUtc(ahora());
     this.usadas = usadasHoy;
+    this.tokens = tokens.usadosHoy ?? 0;
   }
 
+  // Falso si se han agotado las llamadas o los tokens del dia. No gasta una llamada si rechaza.
   consumir(): boolean {
     this.actualizarDia();
     if (this.usadas >= this.maximo) {
       return false;
     }
+    if (this.maximoTokens !== undefined && this.tokens >= this.maximoTokens) {
+      return false;
+    }
     this.usadas += 1;
     return true;
+  }
+
+  // Suma tokens (entrada mas salida) consumidos por una llamada ya realizada.
+  registrarTokens(cantidad: number): void {
+    this.actualizarDia();
+    this.tokens += cantidad;
+  }
+
+  tokensUsados(): number {
+    this.actualizarDia();
+    return this.tokens;
   }
 
   restantes(): number {
@@ -200,7 +247,31 @@ export class TopeDiario {
     if (hoy !== this.dia) {
       this.dia = hoy;
       this.usadas = 0;
+      this.tokens = 0;
     }
+  }
+}
+
+// Suma el consumo de una llamada a los tokens del dia y, si se indica, lo persiste con su finalidad.
+// Sin consumo (sobre sin usage valido) no hace nada. Nunca lanza: un fallo al persistir solo avisa,
+// sin texto de la oferta ni datos sensibles.
+export async function contabilizarConsumo(
+  sumarTokens: (cantidad: number) => void,
+  finalidad: FinalidadConsumo,
+  consumo: ConsumoLlamada | null,
+  registrar?: RegistrarConsumo,
+): Promise<void> {
+  if (consumo === null) {
+    return;
+  }
+  sumarTokens(consumo.tokensEntrada + consumo.tokensSalida);
+  if (registrar === undefined) {
+    return;
+  }
+  try {
+    await registrar(finalidad, consumo);
+  } catch {
+    console.warn("[WARNING] No se pudo registrar el consumo de tokens de una llamada a claude");
   }
 }
 
@@ -337,7 +408,7 @@ export async function puntuarOferta(
   opciones: OpcionesPuntuacion,
 ): Promise<ResultadoPuntuacion> {
   if (!opciones.tope.consumir()) {
-    return sinPuntuar("tope_diario", "Tope diario de llamadas alcanzado");
+    return sinPuntuar("tope_diario", "Tope diario de llamadas o tokens alcanzado");
   }
 
   const { config } = opciones;
@@ -377,6 +448,14 @@ export async function puntuarOferta(
   if (typeof sobre !== "object" || sobre === null) {
     return sinPuntuar("salida_invalida", "La salida del CLI no es un objeto JSON");
   }
+
+  // El consumo se cuenta tambien si el CLI reporta error: la llamada gasto tokens igualmente.
+  await contabilizarConsumo(
+    (cantidad) => opciones.tope.registrarTokens(cantidad),
+    opciones.finalidad ?? "extraccion",
+    leerConsumoCli(sobre),
+    opciones.registrarConsumo,
+  );
 
   const campos = sobre as { is_error?: unknown; result?: unknown; structured_output?: unknown };
   if (campos.is_error === true) {

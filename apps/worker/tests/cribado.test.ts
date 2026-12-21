@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   construirArgumentosCribado,
   construirPromptCribado,
@@ -72,6 +72,108 @@ function valorTras(args: string[], flag: string): string | undefined {
   const indice = args.indexOf(flag);
   return indice === -1 ? undefined : args[indice + 1];
 }
+
+describe("cribarOfertas y consumo de tokens", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Uso del fixture: entrada 2000 (1200 + 300 + 500) y salida 250.
+  const CONSUMO_ESPERADO = { tokensEntrada: 2000, tokensSalida: 250, costeUsd: "0.0123" };
+
+  function conRegistro(modo: string, tope = new TopeDiario(30)) {
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    const base = opciones(modo, tope).opciones;
+    return { opciones: { ...base, registrarConsumo }, registrarConsumo, tope };
+  }
+
+  it("un lote con usage registra el consumo con finalidad cribado", async () => {
+    const { opciones: op, registrarConsumo } = conRegistro("cribado_mixto_con_usage");
+
+    await cribarOfertas(
+      [entrada(1, "Ingeniero DevOps"), entrada(2, "Cajero")],
+      op,
+      CONFIG_CRIBADO,
+    );
+
+    expect(registrarConsumo).toHaveBeenCalledTimes(1);
+    expect(registrarConsumo).toHaveBeenCalledWith("cribado", CONSUMO_ESPERADO);
+  });
+
+  it("suma entrada mas salida al tope de tokens", async () => {
+    const { opciones: op, tope } = conRegistro("cribado_mixto_con_usage");
+
+    await cribarOfertas([entrada(1, "Ingeniero DevOps")], op, CONFIG_CRIBADO);
+
+    expect(tope.tokensUsados()).toBe(2250);
+  });
+
+  it("registra el consumo aunque la salida del lote no tenga decisiones validas", async () => {
+    const { opciones: op, registrarConsumo } = conRegistro("cribado_invalido_con_usage");
+
+    const resultado = await cribarOfertas(
+      [entrada(1, "Ingeniero DevOps")],
+      op,
+      CONFIG_CRIBADO,
+    );
+
+    expect(resultado.decisiones.size).toBe(0);
+    expect(resultado.fallos).toBe(1);
+    expect(registrarConsumo).toHaveBeenCalledWith("cribado", CONSUMO_ESPERADO);
+  });
+
+  it("registra una vez por cada lote que trae usage", async () => {
+    const { opciones: op, registrarConsumo, tope } = conRegistro("cribado_mixto_con_usage");
+
+    await cribarOfertas(
+      [entrada(1, "Ingeniero DevOps"), entrada(2, "Cajero"), entrada(3, "SRE")],
+      op,
+      { modelo: "haiku", tamanoLote: 1 },
+    );
+
+    expect(registrarConsumo).toHaveBeenCalledTimes(3);
+    expect(tope.tokensUsados()).toBe(3 * 2250);
+  });
+
+  it("sin usage no registra consumo ni suma tokens", async () => {
+    const { opciones: op, registrarConsumo, tope } = conRegistro("cribado_todo_falso");
+
+    await cribarOfertas([entrada(1, "Ingeniero DevOps")], op, CONFIG_CRIBADO);
+
+    expect(registrarConsumo).not.toHaveBeenCalled();
+    expect(tope.tokensUsados()).toBe(0);
+  });
+
+  it("un fallo de registrarConsumo no cambia las decisiones y el aviso no lleva titulos de ofertas", async () => {
+    const avisos = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const registrarConsumo = vi.fn(async () => {
+      throw new Error("base de datos no disponible");
+    });
+    const base = opciones("cribado_mixto_con_usage").opciones;
+
+    const resultado = await cribarOfertas(
+      [entrada(1, "Ingeniero de plataforma"), entrada(2, "Cajero")],
+      { ...base, registrarConsumo },
+      CONFIG_CRIBADO,
+    );
+
+    expect(resultado.decisiones.get(1)).toBe(true);
+    expect(resultado.decisiones.get(2)).toBe(false);
+    expect(avisos).toHaveBeenCalled();
+    const textoAvisos = avisos.mock.calls.flat().map(String).join("\n");
+    expect(textoAvisos).not.toContain("Ingeniero de plataforma");
+    expect(textoAvisos).not.toContain("Cajero");
+  });
+
+  it("lo que llega a registrarConsumo solo tiene tokensEntrada, tokensSalida y costeUsd", async () => {
+    const { opciones: op, registrarConsumo } = conRegistro("cribado_mixto_con_usage");
+
+    await cribarOfertas([entrada(1, "Ingeniero DevOps")], op, CONFIG_CRIBADO);
+
+    const consumo = registrarConsumo.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(Object.keys(consumo).sort()).toEqual(["costeUsd", "tokensEntrada", "tokensSalida"]);
+  });
+});
 
 describe("leerConfigCribado", () => {
   it("usa haiku y 40 por lote por defecto", () => {

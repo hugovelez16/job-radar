@@ -18,6 +18,7 @@ import {
   obtenerAccion,
   obtenerDetalleOferta,
   obtenerPuntuacionAsistente,
+  registrarConsumo,
   registrarMensaje,
   resolverAccion,
   resumirSesionAsistente,
@@ -387,6 +388,7 @@ async function iniciar(opciones: OpcionesIniciarAsistente): Promise<AsistenteIni
     entorno: env,
     ahora,
     servidorHerramientas,
+    registrarConsumo: (finalidad, consumo) => registrarConsumo(db, { finalidad, ...consumo }),
   });
 
   // Los mensajes de mas de 30 dias se borran al arrancar y cada 24 horas; un fallo solo se registra.

@@ -1,7 +1,8 @@
-import type { Db } from "@job-radar/db";
+import { registrarConsumo, type Db, type FinalidadConsumo } from "@job-radar/db";
 import type { DependenciasPuntuacion } from "./run.js";
 import { crearTopeDiario } from "./scoring/tope.js";
 import { entornoMinimo, leerConfigClaude } from "./scoring/claude.js";
+import type { ConsumoLlamada } from "./scoring/consumo.js";
 import { cribarOfertas, leerConfigCribado } from "./scoring/cribado.js";
 import { cargarPerfil } from "./scoring/perfil.js";
 
@@ -27,9 +28,21 @@ export async function prepararPuntuacion(
   try {
     const config = leerConfigClaude(env);
     // Tope partido de las puntuaciones ya persistidas hoy (dia UTC).
-    const tope = await crearTopeDiario({ db, maximo: config.maxLlamadasDia, ahora });
+    const tope = await crearTopeDiario({
+      db,
+      maximo: config.maxLlamadasDia,
+      maximoTokens: config.maxTokensDia,
+      ahora,
+    });
     const configCribado = leerConfigCribado(env);
-    const opciones = { config, tope, entorno: entornoMinimo(env) };
+    // El consumo se persiste con su finalidad; solo lleva cifras, nunca texto.
+    const opciones = {
+      config,
+      tope,
+      entorno: entornoMinimo(env),
+      registrarConsumo: (finalidad: FinalidadConsumo, consumo: ConsumoLlamada) =>
+        registrarConsumo(db, { finalidad, ...consumo }),
+    };
     return {
       perfil,
       opciones,
