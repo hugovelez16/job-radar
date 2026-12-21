@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "pasada": "node dist/pasada-cli.js",
+    "reextraer": "node dist/reextraccion-cli.js",
     "limpiar-ofertas": "node dist/limpieza-ofertas.js",
     "build": "npm run build -w @job-radar/db && tsc -p tsconfig.build.json"
   },

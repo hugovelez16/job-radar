@@ -4,8 +4,9 @@ import { redirect } from "next/navigation";
 import { Novedades } from "../../components/novedades";
 import { NOMBRE_COOKIE, obtenerAcceso } from "../../lib/auth/acceso";
 import { parsearChangelog } from "../../lib/novedades/changelog";
-import { leerChangelog } from "../../lib/novedades/leer";
+import { leerChangelog, leerNovedadesJson } from "../../lib/novedades/leer";
 import { obtenerVersion } from "../../lib/novedades/version";
+import { ordenarVersiones, parsearNovedadesJson } from "../../lib/novedades/versiones";
 
 export const dynamic = "force-dynamic";
 
@@ -20,10 +21,18 @@ export default async function NovedadesPage() {
     redirect("/login");
   }
 
-  return (
-    <Novedades
-      secciones={parsearChangelog(leerChangelog())}
-      version={obtenerVersion(process.env)}
-    />
-  );
+  const version = obtenerVersion(process.env);
+  const versiones = parsearNovedadesJson(leerNovedadesJson());
+
+  if (versiones !== null && versiones.length > 0) {
+    return (
+      <Novedades
+        secciones={[]}
+        versiones={ordenarVersiones(versiones, version.sha)}
+        version={version}
+      />
+    );
+  }
+
+  return <Novedades secciones={parsearChangelog(leerChangelog())} version={version} />;
 }

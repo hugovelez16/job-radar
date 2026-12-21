@@ -260,6 +260,106 @@ describe("ejecutarPasada", () => {
     });
   });
 
+  describe("ofertas omitidas por fallo de detalle", () => {
+    it("guarda las ofertas leidas aunque el conector reporte omitidas", async () => {
+      const conector = vi.fn<Conector>(async () => ({
+        ofertas: [oferta("1"), oferta("2")],
+        omitidas: 2,
+      }));
+      const { ejecutar, repo } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+      });
+
+      await ejecutar();
+
+      expect(repo.guardarOferta).toHaveBeenCalledTimes(2);
+    });
+
+    it("no marca desaparecidas las ofertas de la empresa con omitidas", async () => {
+      const conector = vi.fn<Conector>(async () => ({
+        ofertas: [oferta("1")],
+        omitidas: 2,
+      }));
+      const { ejecutar, repo } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+      });
+
+      await ejecutar();
+
+      expect(repo.marcarDesaparecidas).not.toHaveBeenCalled();
+    });
+
+    it("las omitidas no cuentan como fallo: el resultado es ok y se registra un aviso en errores", async () => {
+      const conector = vi.fn<Conector>(async () => ({
+        ofertas: [oferta("1")],
+        omitidas: 2,
+      }));
+      const { ejecutar, repo } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+      });
+
+      const resumen = await ejecutar();
+
+      expect(resumen.resultado).toBe("ok");
+      expect(resumen.errores).toHaveLength(1);
+      expect(resumen.errores[0]?.empresaId).toBe(1);
+      expect(resumen.errores[0]?.mensaje).toContain("2 ofertas omitidas por fallo");
+      expect(repo.finalizarEjecucion).toHaveBeenCalledWith(ID_EJECUCION, INICIO, "ok", [
+        expect.objectContaining({ empresaId: 1 }),
+      ]);
+    });
+
+    it("con omitidas 0 en formato objeto se marcan desaparecidas como con un array", async () => {
+      const conector = vi.fn<Conector>(async () => ({
+        ofertas: [oferta("1")],
+        omitidas: 0,
+      }));
+      const { ejecutar, repo } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+      });
+
+      const resumen = await ejecutar();
+
+      expect(repo.marcarDesaparecidas).toHaveBeenCalledWith(1, INICIO);
+      expect(resumen.errores).toHaveLength(0);
+    });
+
+    it("un conector que devuelve un array sigue marcando desaparecidas y no registra errores", async () => {
+      const conector = vi.fn<Conector>(async () => [oferta("1")]);
+      const { ejecutar, repo } = montar({
+        empresas: [empresa(1)],
+        conectores: { greenhouse: conector },
+      });
+
+      const resumen = await ejecutar();
+
+      expect(repo.marcarDesaparecidas).toHaveBeenCalledWith(1, INICIO);
+      expect(resumen.resultado).toBe("ok");
+      expect(resumen.errores).toHaveLength(0);
+    });
+
+    it("solo se omite el marcado de la empresa con omitidas; la otra empresa sigue marcando", async () => {
+      const conector = vi.fn<Conector>(async (slug) =>
+        slug === "empresa-1"
+          ? { ofertas: [oferta("1")], omitidas: 1 }
+          : [oferta("2", { slug })],
+      );
+      const { ejecutar, repo } = montar({
+        empresas: [empresa(1), empresa(2)],
+        conectores: { greenhouse: conector },
+      });
+
+      await ejecutar();
+
+      expect(repo.marcarDesaparecidas).toHaveBeenCalledTimes(1);
+      expect(repo.marcarDesaparecidas).toHaveBeenCalledWith(2, INICIO);
+    });
+  });
+
   describe("fallos por empresa", () => {
     it("una empresa sin ats cuenta como fallo 'Sin conector' y no detiene a las demas", async () => {
       const conector = vi.fn<Conector>(async () => [oferta("1")]);

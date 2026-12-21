@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, it, expect, vi } from "vitest";
-import { fetchWorkday } from "../src/connectors/workday.js";
+import { fetchWorkday, fetchWorkdayConOmitidas } from "../src/connectors/workday.js";
 import {
   BoardNoEncontradoError,
   RespuestaInvalidaError,
@@ -484,26 +484,24 @@ describe("fetchWorkday", () => {
       expect(ofertas.map((o) => o.idExterno)).toEqual(["R101", "R103"]);
     });
 
-    it("detalle con 500 persistente se propaga como RedError", async () => {
+    it("detalle con 500 persistente se omite y no rompe las demas ofertas", async () => {
       const fetchImpl = fetchConManejador(
         manejadorFixtures({ [URL_DETALLE_R102]: json("", 500) }),
       );
 
-      await expect(
-        fetchWorkday(SLUG, { fetchImpl, sleep: sleepInmediato }),
-      ).rejects.toBeInstanceOf(RedError);
+      const ofertas = await fetchWorkday(SLUG, { fetchImpl, sleep: sleepInmediato });
+
+      expect(ofertas.map((o) => o.idExterno)).toEqual(["R101", "R103"]);
     });
 
-    it("detalle con 403 se propaga como HttpError y no se omite", async () => {
+    it("detalle con 403 se omite y no rompe las demas ofertas", async () => {
       const fetchImpl = fetchConManejador(
         manejadorFixtures({ [URL_DETALLE_R102]: json("{}", 403) }),
       );
 
-      const error = await fetchWorkday(SLUG, { fetchImpl, sleep: sleepInmediato }).catch(
-        (e: unknown) => e,
-      );
+      const ofertas = await fetchWorkday(SLUG, { fetchImpl, sleep: sleepInmediato });
 
-      expect(error).toBeInstanceOf(HttpError);
+      expect(ofertas.map((o) => o.idExterno)).toEqual(["R101", "R103"]);
     });
 
     it("detalle con forma invalida lanza RespuestaInvalidaError", async () => {
@@ -515,5 +513,240 @@ describe("fetchWorkday", () => {
         fetchWorkday(SLUG, { fetchImpl, sleep: sleepInmediato }),
       ).rejects.toBeInstanceOf(RespuestaInvalidaError);
     });
+  });
+});
+
+/** Manejador generado (postings R0..R{total-1}) en el que los detalles indicados por R responden con el estado dado. */
+function manejadorGeneradoCon(total: number, estados: Record<number, number>): Manejador {
+  const base = manejadorGenerado(total);
+  return (peticion) => {
+    const n = Number(/_R(\d+)$/.exec(peticion.url)?.[1]);
+    const estado: number | undefined = peticion.metodo === "GET" ? estados[n] : undefined;
+    if (estado !== undefined) {
+      return json(estado === 404 || estado === 403 || estado === 418 ? "{}" : "", estado);
+    }
+    return base(peticion);
+  };
+}
+
+/** Mapa { n: estado } para los detalles R0..R{hasta-1} con el mismo estado de error. */
+function fallosEnRango(hasta: number, estado: number): Record<number, number> {
+  const estados: Record<number, number> = {};
+  for (let n = 0; n < hasta; n++) {
+    estados[n] = estado;
+  }
+  return estados;
+}
+
+describe("fetchWorkdayConOmitidas", () => {
+  describe("detalles fallidos", () => {
+    it("un 500 aislado en un detalle se omite, cuenta 1 y el resto de ofertas llegan", async () => {
+      const fetchImpl = fetchConManejador(
+        manejadorFixtures({ [URL_DETALLE_R102]: json("", 500) }),
+      );
+
+      const { ofertas, omitidas } = await fetchWorkdayConOmitidas(SLUG, {
+        fetchImpl,
+        sleep: sleepInmediato,
+      });
+
+      expect(ofertas.map((o) => o.idExterno)).toEqual(["R101", "R103"]);
+      expect(omitidas).toBe(1);
+    });
+
+    it("un 429 aislado en un detalle se omite y cuenta 1", async () => {
+      const fetchImpl = fetchConManejador(
+        manejadorFixtures({ [URL_DETALLE_R102]: json("", 429) }),
+      );
+
+      const { ofertas, omitidas } = await fetchWorkdayConOmitidas(SLUG, {
+        fetchImpl,
+        sleep: sleepInmediato,
+      });
+
+      expect(ofertas.map((o) => o.idExterno)).toEqual(["R101", "R103"]);
+      expect(omitidas).toBe(1);
+    });
+
+    it("un 403 en un detalle se omite y cuenta 1", async () => {
+      const fetchImpl = fetchConManejador(
+        manejadorFixtures({ [URL_DETALLE_R102]: json("{}", 403) }),
+      );
+
+      const { ofertas, omitidas } = await fetchWorkdayConOmitidas(SLUG, {
+        fetchImpl,
+        sleep: sleepInmediato,
+      });
+
+      expect(ofertas.map((o) => o.idExterno)).toEqual(["R101", "R103"]);
+      expect(omitidas).toBe(1);
+    });
+
+    it("un 404 en un detalle se omite sin contarse en omitidas", async () => {
+      const fetchImpl = fetchConManejador(
+        manejadorFixtures({ [URL_DETALLE_R102]: json("{}", 404) }),
+      );
+
+      const { ofertas, omitidas } = await fetchWorkdayConOmitidas(SLUG, {
+        fetchImpl,
+        sleep: sleepInmediato,
+      });
+
+      expect(ofertas.map((o) => o.idExterno)).toEqual(["R101", "R103"]);
+      expect(omitidas).toBe(0);
+    });
+
+    it("un tiempo de espera agotado en un detalle se omite y cuenta 1", async () => {
+      const respuestas = fetchConManejador(manejadorFixtures());
+      const fetchImpl = vi.fn<typeof fetch>((url, init) => {
+        if (String(url) !== URL_DETALLE_R102) {
+          return respuestas(url, init);
+        }
+        return new Promise<Response>((_resolver, rechazar) => {
+          const senal = init?.signal;
+          senal?.addEventListener("abort", () => rechazar(senal?.reason));
+        });
+      });
+
+      const { ofertas, omitidas } = await fetchWorkdayConOmitidas(SLUG, {
+        fetchImpl,
+        sleep: sleepInmediato,
+        timeoutMs: 20,
+        maxReintentos: 0,
+      });
+
+      expect(ofertas.map((o) => o.idExterno)).toEqual(["R101", "R103"]);
+      expect(omitidas).toBe(1);
+    });
+
+    it("un detalle con forma invalida sigue lanzando RespuestaInvalidaError y no se omite", async () => {
+      const fetchImpl = fetchConManejador(
+        manejadorFixtures({ [URL_DETALLE_R101]: json(leerFixture("detalle-invalido.json")) }),
+      );
+
+      await expect(
+        fetchWorkdayConOmitidas(SLUG, { fetchImpl, sleep: sleepInmediato }),
+      ).rejects.toBeInstanceOf(RespuestaInvalidaError);
+    });
+
+    it("sin fallos devuelve todas las ofertas y omitidas 0", async () => {
+      const fetchImpl = fetchConManejador(manejadorFixtures());
+
+      const { ofertas, omitidas } = await fetchWorkdayConOmitidas(SLUG, {
+        fetchImpl,
+        sleep: sleepInmediato,
+      });
+
+      expect(ofertas).toHaveLength(3);
+      expect(omitidas).toBe(0);
+    });
+  });
+
+  describe("listado", () => {
+    it("un listado vacio devuelve ofertas vacias y omitidas 0 sin pedir detalles", async () => {
+      const fetchImpl = fetchConManejador(
+        manejadorFixtures({}, leerFixture("listado-vacio.json")),
+      );
+
+      const resultado = await fetchWorkdayConOmitidas(SLUG, { fetchImpl, sleep: sleepInmediato });
+
+      expect(resultado).toEqual({ ofertas: [], omitidas: 0 });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+
+    it("un 500 persistente del listado sigue lanzando RedError", async () => {
+      const fetchImpl = fetchConManejador(
+        manejadorFixtures({ [URL_LISTADO]: json("", 500) }),
+      );
+
+      await expect(
+        fetchWorkdayConOmitidas(SLUG, { fetchImpl, sleep: sleepInmediato }),
+      ).rejects.toBeInstanceOf(RedError);
+    });
+
+    it("un 404 del listado sigue lanzando BoardNoEncontradoError", async () => {
+      const fetchImpl = fetchConManejador(
+        manejadorFixtures({ [URL_LISTADO]: json(leerFixture("no-encontrado.json"), 404) }),
+      );
+
+      await expect(
+        fetchWorkdayConOmitidas(SLUG, { fetchImpl, sleep: sleepInmediato }),
+      ).rejects.toBeInstanceOf(BoardNoEncontradoError);
+    });
+  });
+
+  describe("tope de omitidas", () => {
+    // Con 20 postings el tope es max(5, ceil(0.1 * 20)) = 5.
+    it("con 20 postings 5 fallos no lanzan y devuelven omitidas 5", async () => {
+      const fetchImpl = fetchConManejador(manejadorGeneradoCon(20, fallosEnRango(5, 500)));
+
+      const { ofertas, omitidas } = await fetchWorkdayConOmitidas(SLUG, {
+        fetchImpl,
+        sleep: sleepInmediato,
+      });
+
+      expect(ofertas).toHaveLength(15);
+      expect(omitidas).toBe(5);
+    });
+
+    it("con 20 postings 6 fallos superan el tope y se relanza el error (RedError)", async () => {
+      const fetchImpl = fetchConManejador(manejadorGeneradoCon(20, fallosEnRango(6, 500)));
+
+      await expect(
+        fetchWorkdayConOmitidas(SLUG, { fetchImpl, sleep: sleepInmediato }),
+      ).rejects.toBeInstanceOf(RedError);
+    });
+
+    it("con 20 postings 6 fallos 429 superan el tope y se relanza el error (RedError)", async () => {
+      const fetchImpl = fetchConManejador(manejadorGeneradoCon(20, fallosEnRango(6, 429)));
+
+      await expect(
+        fetchWorkdayConOmitidas(SLUG, { fetchImpl, sleep: sleepInmediato }),
+      ).rejects.toBeInstanceOf(RedError);
+    });
+
+    it("los 404 no cuentan para el tope: 10 de 20 detalles con 404 no lanzan y omitidas es 0", async () => {
+      const fetchImpl = fetchConManejador(manejadorGeneradoCon(20, fallosEnRango(10, 404)));
+
+      const { ofertas, omitidas } = await fetchWorkdayConOmitidas(SLUG, {
+        fetchImpl,
+        sleep: sleepInmediato,
+      });
+
+      expect(ofertas).toHaveLength(10);
+      expect(omitidas).toBe(0);
+    });
+
+    // Con 100 postings el tope es max(5, ceil(0.1 * 100)) = 10.
+    it("con 100 postings 10 fallos no lanzan y devuelven omitidas 10", async () => {
+      const fetchImpl = fetchConManejador(manejadorGeneradoCon(100, fallosEnRango(10, 500)));
+
+      const { ofertas, omitidas } = await fetchWorkdayConOmitidas(SLUG, {
+        fetchImpl,
+        sleep: sleepInmediato,
+      });
+
+      expect(ofertas).toHaveLength(90);
+      expect(omitidas).toBe(10);
+    });
+
+    it("con 100 postings 11 fallos superan el tope y se relanza el error (RedError)", async () => {
+      const fetchImpl = fetchConManejador(manejadorGeneradoCon(100, fallosEnRango(11, 500)));
+
+      await expect(
+        fetchWorkdayConOmitidas(SLUG, { fetchImpl, sleep: sleepInmediato }),
+      ).rejects.toBeInstanceOf(RedError);
+    });
+  });
+});
+
+describe("fetchWorkday", () => {
+  it("devuelve solo el array de ofertas, sin el contador de omitidas", async () => {
+    const fetchImpl = fetchConManejador(manejadorFixtures());
+
+    const ofertas = await fetchWorkday(SLUG, { fetchImpl, sleep: sleepInmediato });
+
+    expect(Array.isArray(ofertas)).toBe(true);
+    expect(ofertas).toHaveLength(3);
   });
 });

@@ -1,4 +1,4 @@
-import { fetchJson, HttpError, type FetchJsonOptions } from "../http.js";
+import { fetchJson, HttpError, RedError, type FetchJsonOptions } from "../http.js";
 import type { OfertaNormalizada } from "./types.js";
 import {
   BoardNoEncontradoError,
@@ -14,10 +14,20 @@ const SLUG_VALIDO = /^([A-Za-z0-9-]+)\.wd(\d+)\/([A-Za-z0-9_.-]+)$/;
 const LIMITE_PAGINA = 20;
 const MAX_OFERTAS_POR_DEFECTO = 300;
 const PAUSA_MS_POR_DEFECTO = 500;
+// Tope de detalles omitidos por fallo (no 404): el mayor de 5 y el 10 % de los detalles pedidos.
+// Por encima se relanza el ultimo error para no dar por buena una lectura casi vacia.
+const OMITIDAS_MINIMO = 5;
+const OMITIDAS_PROPORCION = 0.1;
 
 export interface WorkdayOptions extends FetchJsonOptions {
   pausaMs?: number;
   maxOfertas?: number;
+}
+
+export interface ResultadoWorkday {
+  ofertas: OfertaNormalizada[];
+  // Detalles que fallaron (HTTP distinto de 404 o error de red) y se dejaron fuera.
+  omitidas: number;
 }
 
 interface PostingListado {
@@ -93,10 +103,16 @@ function normalizarDetalle(slug: string, posting: PostingListado, datos: unknown
 
 /**
  * Lista las ofertas publicas de un sitio de Workday (API CXS que usa la propia pagina de ofertas).
- * Pagina el listado, descarta duplicados por externalPath, pide el detalle de cada oferta y
- * omite las que devuelven 404. Sueldo no se publica en Workday, por lo que queda indefinido.
+ * Pagina el listado, descarta duplicados por externalPath y pide el detalle de cada oferta.
+ * Un detalle con 404 se omite sin contarse. Otro fallo HTTP o de red se cuenta como omitido
+ * y se sigue con el resto; si los omitidos superan el tope (ver OMITIDAS_MINIMO y
+ * OMITIDAS_PROPORCION) se relanza el ultimo error. Un error de forma invalida se relanza.
+ * Sueldo no se publica en Workday, por lo que queda indefinido.
  */
-export async function fetchWorkday(slug: string, opts: WorkdayOptions = {}): Promise<OfertaNormalizada[]> {
+export async function fetchWorkdayConOmitidas(
+  slug: string,
+  opts: WorkdayOptions = {},
+): Promise<ResultadoWorkday> {
   const { pausaMs = PAUSA_MS_POR_DEFECTO, maxOfertas = MAX_OFERTAS_POR_DEFECTO, ...resto } = opts;
   const sleep = resto.sleep ?? esperaReal;
   const fetchOpts: FetchJsonOptions = { ...resto, sleep };
@@ -146,8 +162,11 @@ export async function fetchWorkday(slug: string, opts: WorkdayOptions = {}): Pro
     offset += pagina.postings.length;
   } while (offset < total && postings.length < maxOfertas);
 
+  const aProcesar = postings.slice(0, maxOfertas);
+  const tope = Math.max(OMITIDAS_MINIMO, Math.ceil(OMITIDAS_PROPORCION * aProcesar.length));
   const ofertas: OfertaNormalizada[] = [];
-  for (const posting of postings.slice(0, maxOfertas)) {
+  let omitidas = 0;
+  for (const posting of aProcesar) {
     let detalle: unknown;
     try {
       detalle = await pedir(`${base}${posting.externalPath}`, "GET");
@@ -155,9 +174,24 @@ export async function fetchWorkday(slug: string, opts: WorkdayOptions = {}): Pro
       if (error instanceof HttpError && error.status === 404) {
         continue;
       }
+      if (error instanceof HttpError || error instanceof RedError) {
+        omitidas++;
+        if (omitidas > tope) {
+          throw error;
+        }
+        continue;
+      }
       throw error;
     }
     ofertas.push(normalizarDetalle(slug, posting, detalle));
   }
-  return ofertas;
+  return { ofertas, omitidas };
+}
+
+/**
+ * Igual que fetchWorkdayConOmitidas pero devuelve solo las ofertas. Las omitidas se pierden
+ * y no se registran en ningun sitio: usar fetchWorkdayConOmitidas en la pasada.
+ */
+export async function fetchWorkday(slug: string, opts: WorkdayOptions = {}): Promise<OfertaNormalizada[]> {
+  return (await fetchWorkdayConOmitidas(slug, opts)).ofertas;
 }
