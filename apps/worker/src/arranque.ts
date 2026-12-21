@@ -2,19 +2,31 @@ import { readFileSync } from "node:fs";
 import {
   actualizarEstadoEmpresa,
   actualizarEstadoOferta,
+  AJUSTE_INCIDENCIAS_ACTIVO,
   completarAts,
   contarEjecucionesDesde,
+  contarIncidenciasPorEstado,
   createDb,
   crearRepositorioPasada,
   crearRepositorioPuntuarPendientes,
+  guardarAjuste,
   insertarEmpresaCandidata,
   insertarEmpresaSemilla,
+  liberarAviso,
   listarCandidatasDesde,
   listarEmpresasSinAts,
+  listarEventosIncidencia,
+  listarIncidenciasVigiladas,
   listarNombresEmpresas,
   listarOfertasNuevasDesde,
+  obtenerAjuste,
+  obtenerIncidencia,
   obtenerOfertaParaCandidatura,
+  reclamarAviso,
+  reclamarInforme,
   registrarIncidencia,
+  restaurarInforme,
+  resumirConsumoDesde,
 } from "@job-radar/db";
 import { parse } from "yaml";
 import { descubrirEmpresas } from "./discovery/descubrir.js";
@@ -24,6 +36,12 @@ import { esPasadaDeDescubrimiento } from "./discovery/semanal.js";
 import { sondearAts } from "./discovery/sondear-ats.js";
 import { avisarResultadoPasada, causaDeErrorPasada } from "./avisos-pasada.js";
 import { crearAvisador, ventanaAvisosMs, type Avisador } from "./bot/avisar-error.js";
+import {
+  enviarAvisosIncidencias,
+  iniciarVigilancia,
+  leerEsperaMaxMs,
+} from "./incidencias/avisos.js";
+import { crearComandosIncidencias } from "./incidencias/comandos.js";
 import { avisadorConContexto, contextoDeResumen } from "./incidencias/contexto.js";
 import { crearAvisadorConIncidencias, type AvisadorIncidencias } from "./incidencias/emisor.js";
 import { secretosDeEntorno } from "./incidencias/sanear.js";
@@ -221,6 +239,51 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
           puntuacion,
         });
 
+  // Avisos y comandos del agente de incidencias (ADR-0007). Solo con el bot activo.
+  const leerIncidenciasActivas = async (): Promise<boolean> =>
+    (await obtenerAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO)) === "1";
+  const telegramIncidencias =
+    configBot === null
+      ? null
+      : {
+          cliente: crearClienteTelegram({ token: configBot.token }),
+          chatId: configBot.chatId,
+          secretos: secretosDeEntorno(env),
+          leerActivo: leerIncidenciasActivas,
+          ahora: () => new Date(),
+        };
+  const comandosIncidencias =
+    telegramIncidencias === null
+      ? undefined
+      : crearComandosIncidencias({
+          ...telegramIncidencias,
+          obtenerIncidencia: (id) => obtenerIncidencia(db, id),
+          listarEventos: (id) => listarEventosIncidencia(db, id),
+          guardarAjuste: (clave, valor) => guardarAjuste(db, clave, valor),
+          contarPorEstado: () => contarIncidenciasPorEstado(db),
+          resumirConsumoDesde: (desde) => resumirConsumoDesde(db, desde),
+        });
+  let vigilancia: ReturnType<typeof iniciarVigilancia> | null = null;
+  if (telegramIncidencias !== null) {
+    const depsAvisos = {
+      ...telegramIncidencias,
+      esperaMaxMs: leerEsperaMaxMs(env, { warn: (mensaje) => console.warn(mensaje) }),
+      listarVigiladas: (desde: Date) => listarIncidenciasVigiladas(db, desde),
+      reclamarAviso: (datos: { incidenciaId: number; clave: string }) => reclamarAviso(db, datos),
+      liberarAviso: (datos: { incidenciaId: number; clave: string }) => liberarAviso(db, datos),
+      reclamarInforme: (id: number) => reclamarInforme(db, id),
+      restaurarInforme: (id: number) => restaurarInforme(db, id),
+      log: { error: (mensaje: string) => console.error(mensaje) },
+    };
+    vigilancia = iniciarVigilancia({
+      vuelta: () => enviarAvisosIncidencias(depsAvisos),
+      onError: (error) => {
+        const nombreError = error instanceof Error ? error.name : "Error";
+        console.error(`[ERROR] Vigilancia de incidencias: ${nombreError}`);
+      },
+    });
+  }
+
   // Recepcion de los botones de estado. Solo con el bot activo.
   const escucha =
     configBot === null
@@ -231,6 +294,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
           actualizarEstado: (ofertaId, estado) => actualizarEstadoOferta(db, ofertaId, estado),
           actualizarEmpresa: (empresaId, estado) => actualizarEstadoEmpresa(db, empresaId, estado),
           candidaturas: candidaturas?.acciones,
+          incidencias: comandosIncidencias,
           onError: (error) => {
             const mensaje = sanearToken(mensajeDe(error), configBot.token);
             if (mensaje.includes("HTTP 409")) {
@@ -430,6 +494,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
         }),
       )
       .then(() => candidaturas?.cerrar())
+      .then(() => vigilancia?.detener())
       .then(() => pool.end())
       .catch((error: unknown) => {
         console.error(`[ERROR] No se pudo cerrar el pool de base de datos: ${mensajeDe(error)}`);

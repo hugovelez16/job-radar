@@ -1,7 +1,7 @@
 // Saneado de texto antes de llegar al registro de incidencias (ADR-0007). El texto de salida
 // no contiene secretos en forma plana, base64, hexadecimal ni codificada en URL, ni tokens,
 // URL, rutas absolutas, caracteres de control o invisibles ni sustitutos sueltos, y nunca
-// supera LONGITUD_MAXIMA unidades UTF-16.
+// supera el maximo pedido (por defecto LONGITUD_MAXIMA) en unidades UTF-16.
 
 const LONGITUD_MAXIMA = 500;
 const SUSTITUTO_SECRETO = "***";
@@ -133,7 +133,11 @@ function ocultarSecretos(texto: string, secretos: readonly string[]): string {
   return limpio;
 }
 
-export function sanearTexto(texto: string, secretos: readonly string[]): string {
+export function sanearTexto(
+  texto: string,
+  secretos: readonly string[],
+  maximo = LONGITUD_MAXIMA,
+): string {
   // Los invisibles se quitan antes: partirian un secreto o un token sin que coincidiera.
   const sinSecretos = ocultarSecretos(texto.replace(INVISIBLES, ""), secretos);
   const limpio = sinSecretos
@@ -146,5 +150,5 @@ export function sanearTexto(texto: string, secretos: readonly string[]): string 
     .replace(/\s+/g, " ")
     .trim();
   // El recorte puede dejar la mitad de un par sustituto al final.
-  return limpio.slice(0, LONGITUD_MAXIMA).replace(SUSTITUTO_FINAL, "");
+  return limpio.slice(0, maximo).replace(SUSTITUTO_FINAL, "");
 }
