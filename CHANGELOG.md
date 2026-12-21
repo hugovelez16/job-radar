@@ -4,6 +4,9 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 
 ## [Unreleased]
 
+### Anadido
+- Conector de SAP SuccessFactors Recruiting Marketing (`apps/worker/src/connectors/successfactors.ts`, `ats: successfactors`, `ats_slug` = host del portal): lee `/sitemap.xml` y las paginas publicas `/job/<slug>/<id>/` (microdatos schema.org), con pausa de 1 s, tope de 300 ofertas por pasada (las mas recientes por `lastmod`) y `User-Agent` identificable; descarta las ofertas cubiertas y las de fuera de Espana, y un fallo de detalle omite la oferta sin abortar la empresa. Consulta `robots.txt` una vez por pasada y respeta sus reglas; no pide `/services/`, `/talentcommunity/` ni `/applybutton/`; rechaza slugs con IP literal o dominio interno. Nueva `fetchTexto` en `apps/worker/src/http.ts` (mismos reintentos, redirecciones y tope de bytes que `fetchJson`). Mapfre (`jobs.mapfre.com`) e Indra (`careers.indragroup.com`) fijados en `config/perfil.yaml`. Sin migracion (#228)
+
 ### Seguridad
 - Endurecimiento de los cabos sueltos de las revisiones de #53, #85 y #93: `CLAUDE_MAX_LLAMADAS_DIA` (maximo 1000) y `CLAUDE_TIMEOUT_MS` (maximo 600000) tienen tope codificado; el migrador usa `pg_try_advisory_lock` con espera acotada (60 s) y termina con `[ERROR]` si no obtiene el bloqueo; las reservas de envio `pendiente` huerfanas caducan a los 30 minutos y un envio `fallido` solo se reintenta con una aprobacion nueva (`packages/db/src/queries/envios.ts`); el servicio `migrate` de `deploy/docker-compose.prod.yml` lleva `cap_drop: [ALL]` y `no-new-privileges`; nueva guia `docs/operaciones/envio-candidaturas.md` (montaje del CV con `:z`, reservas huerfanas, fallidos). La clasificacion de errores TLS de `errores.ts` ya usaba codigos de error y no cambia. Sin migracion (#104)
 
