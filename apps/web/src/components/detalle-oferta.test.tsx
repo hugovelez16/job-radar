@@ -50,6 +50,7 @@ function ofertaDePrueba(
     resumen: null,
     estadoExtraccion: null,
     ficha: null,
+    motivoDescarte: null,
     ...sobrescribe,
   };
 }
@@ -789,5 +790,34 @@ describe("DetalleOferta - ficha estructurada", () => {
     });
 
     expect(html).not.toContain("Extraccion estructurada pendiente");
+  });
+});
+
+describe("DetalleOferta - motivo del descarte", () => {
+  it("con motivo descartado muestra la etiqueta 'Motivo del descarte' y el motivo", () => {
+    const html = render({
+      oferta: ofertaDePrueba({
+        estado: "descartada",
+        motivoDescarte: "ubicacion: presencial fuera de Europa",
+      }),
+    });
+
+    expect(html).toContain("Motivo del descarte");
+    expect(html).toContain("ubicacion: presencial fuera de Europa");
+  });
+
+  it("escapa el motivo: una etiqueta se ve como texto y no crea elemento", () => {
+    const html = render({
+      oferta: ofertaDePrueba({ estado: "descartada", motivoDescarte: "<script>alert(1)</script>" }),
+    });
+
+    expect(html).not.toContain("<script>alert(1)</script>");
+    expect(html).toContain("&lt;script&gt;");
+  });
+
+  it("con motivo null no muestra la etiqueta 'Motivo del descarte'", () => {
+    const html = render({ oferta: ofertaDePrueba({ motivoDescarte: null }) });
+
+    expect(html).not.toContain("Motivo del descarte");
   });
 });

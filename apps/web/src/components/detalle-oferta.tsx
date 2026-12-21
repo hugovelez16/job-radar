@@ -467,6 +467,15 @@ export function DetalleOferta({ oferta, error }: Props) {
             </section>
           ) : null}
 
+          {oferta.motivoDescarte !== null ? (
+            <section className={styles.tarjeta} aria-labelledby="motivo-descarte-titulo">
+              <h2 id="motivo-descarte-titulo" className={styles.subtitulo}>
+                Motivo del descarte
+              </h2>
+              <p className={styles.resumen}>{oferta.motivoDescarte}</p>
+            </section>
+          ) : null}
+
           {oferta.ficha !== null ? <SeccionFicha ficha={oferta.ficha} /> : null}
 
           <section className={styles.tarjeta} aria-labelledby="descripcion-titulo">
