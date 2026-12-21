@@ -1,0 +1,12 @@
+{
+  "id": "743999000000002",
+  "name": "Analista de datos",
+  "postingUrl": "https://jobs.smartrecruiters.com/acme/743999000000002-analista-de-datos",
+  "releasedDate": "2026-03-03T09:30:00.000Z",
+  "location": { "city": "Valencia", "region": "", "country": "es", "remote": true, "hybrid": false },
+  "jobAd": {
+    "sections": {
+      "jobDescription": { "title": "Descripcion", "text": "<p>Analisis de datos de clientes ficticios.</p>" }
+    }
+  }
+}

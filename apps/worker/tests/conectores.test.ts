@@ -9,4 +9,8 @@ describe("conectores", () => {
   it("registra el conector successfactors", () => {
     expect(typeof conectores.successfactors).toBe("function");
   });
+
+  it("registra el conector smartrecruiters", () => {
+    expect(typeof conectores.smartrecruiters).toBe("function");
+  });
 });

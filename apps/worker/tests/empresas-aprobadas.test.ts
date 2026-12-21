@@ -27,11 +27,22 @@ describe("configuracion de las empresas aprobadas sin ATS (#125)", () => {
 
   it("las empresas sin API publica legible siguen sin ATS (sin conector, motivo en docs)", () => {
     const semillas = leerSemillas(PERFIL);
-    for (const nombre of ["Kyndryl", "T-Systems", "Trevenque"]) {
+    for (const nombre of ["Kyndryl", "Trevenque"]) {
       const semilla = semillas.find((s) => s.nombre === nombre);
       expect(semilla, nombre).toBeDefined();
       expect(semilla?.ats, nombre).toBeNull();
     }
+  });
+
+  it("T-Systems queda sembrada con SmartRecruiters y su slug actual", () => {
+    const tSystems = leerSemillas(PERFIL).find((s) => s.nombre === "T-Systems");
+    expect(tSystems).toEqual({
+      nombre: "T-Systems",
+      ats: "smartrecruiters",
+      atsSlug: "T-SystemsIberia",
+      urlEmpleo: "https://careers.smartrecruiters.com/T-SystemsIberia",
+    });
+    expect(conectores[tSystems?.ats ?? ""]).toBeDefined();
   });
 
   it("fetchWorkday recoge ofertas de bbva.wd3/BBVA con respuestas grabadas", async () => {
