@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { ServicioEjecuciones } from "../ejecuciones-manuales.js";
 import type { Verificador } from "./firma.js";
 import type { RespuestaServicio, ServicioAsistente } from "./servicio.js";
 import type { ConfigAsistente } from "./tipos.js";
@@ -24,6 +25,8 @@ export interface OpcionesServidorInterno {
   verificador: Verificador;
   // Por defecto, `config.puerto`. Con 0 el sistema elige uno libre (tests).
   puerto?: number;
+  // Ejecuciones lanzadas a mano desde la web. Sin servicio, sus rutas responden 404.
+  ejecuciones?: ServicioEjecuciones;
 }
 
 function enviarJson(res: ServerResponse, estado: number, cuerpo: object, cabeceras = {}): void {
@@ -90,6 +93,7 @@ async function enrutar(
   res: ServerResponse,
   servicio: ServicioAsistente,
   cuerpo: Buffer,
+  ejecuciones: ServicioEjecuciones | undefined,
 ): Promise<void> {
   const url = new URL(req.url ?? "/", "http://interno.local");
   if (!url.pathname.startsWith(PREFIJO)) {
@@ -125,6 +129,23 @@ async function enrutar(
       return;
     }
     responderServicio(res, await servicio.procesarMensaje(datos));
+    return;
+  }
+
+  if (
+    ejecuciones !== undefined &&
+    (ruta === "ejecuciones/pasada-completa" || ruta === "ejecuciones/puntuar-pendientes")
+  ) {
+    if (metodo !== "POST") {
+      noPermitido("POST");
+      return;
+    }
+    responderServicio(
+      res,
+      ruta === "ejecuciones/pasada-completa"
+        ? await ejecuciones.pasadaCompleta()
+        : await ejecuciones.puntuarPendientes(),
+    );
     return;
   }
 
@@ -196,7 +217,7 @@ export function iniciarServidorInterno(opciones: OpcionesServidorInterno): Promi
           enviarVacio(res, 401);
           return;
         }
-        await enrutar(req, res, servicio, cuerpo);
+        await enrutar(req, res, servicio, cuerpo, opciones.ejecuciones);
       } catch (error) {
         // Sin mensaje del error: puede arrastrar texto de la conversacion.
         const nombre = error instanceof Error ? error.name : "desconocido";

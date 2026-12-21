@@ -58,12 +58,29 @@ export async function esPrimerArranque(
 export interface Candado {
   // Devuelve false sin ejecutar `fn` si ya hay otra ejecucion en curso.
   enExclusiva(fn: () => Promise<void>): Promise<boolean>;
+  // Toma el candado sin ejecutar nada. Devuelve la funcion que lo libera (idempotente) o
+  // null si ya hay otra ejecucion en curso.
+  adquirir(): (() => void) | null;
 }
 
 /** Candado en memoria para que no se solapen dos pasadas en el mismo proceso. */
 export function crearCandado(): Candado {
   let ocupado = false;
   return {
+    adquirir() {
+      if (ocupado) {
+        return null;
+      }
+      ocupado = true;
+      let liberada = false;
+      return () => {
+        if (liberada) {
+          return;
+        }
+        liberada = true;
+        ocupado = false;
+      };
+    },
     async enExclusiva(fn) {
       if (ocupado) {
         return false;

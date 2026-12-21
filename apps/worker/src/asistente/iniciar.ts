@@ -26,6 +26,7 @@ import {
   type EstadoListaOferta,
   type FiltroBusquedaAsistente,
 } from "@job-radar/db";
+import type { ServicioEjecuciones } from "../ejecuciones-manuales.js";
 import type { TopeDiario } from "../scoring/claude.js";
 import type { Perfil } from "../scoring/perfil.js";
 import { inicioDiaUtc } from "../scoring/tope.js";
@@ -316,6 +317,8 @@ export interface OpcionesIniciarAsistente {
   tope: TopeDiario;
   ahora?: () => Date;
   sustituir?: SustitucionesAsistente;
+  // Ejecuciones lanzadas a mano desde la web, servidas por el mismo servidor interno.
+  ejecuciones?: ServicioEjecuciones;
 }
 
 export interface AsistenteIniciado {
@@ -401,6 +404,7 @@ async function iniciar(opciones: OpcionesIniciarAsistente): Promise<AsistenteIni
     config,
     servicio,
     verificador: crearVerificador({ secreto: config.secreto }),
+    ...(opciones.ejecuciones ? { ejecuciones: opciones.ejecuciones } : {}),
   });
   const temporizador = setInterval(() => {
     void limpiar();
