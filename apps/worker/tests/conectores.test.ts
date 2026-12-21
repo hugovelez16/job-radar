@@ -21,4 +21,8 @@ describe("conectores", () => {
   it("registra el conector oraclehcm", () => {
     expect(typeof conectores.oraclehcm).toBe("function");
   });
+
+  it("registra el conector factorial", () => {
+    expect(typeof conectores.factorial).toBe("function");
+  });
 });
