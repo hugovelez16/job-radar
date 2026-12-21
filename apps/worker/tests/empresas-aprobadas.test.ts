@@ -27,7 +27,7 @@ describe("configuracion de las empresas aprobadas sin ATS (#125)", () => {
 
   it("las empresas sin API publica legible siguen sin ATS (sin conector, motivo en docs)", () => {
     const semillas = leerSemillas(PERFIL);
-    for (const nombre of ["Kyndryl", "Mapfre", "Indra", "T-Systems", "Trevenque"]) {
+    for (const nombre of ["Kyndryl", "T-Systems", "Trevenque"]) {
       const semilla = semillas.find((s) => s.nombre === nombre);
       expect(semilla, nombre).toBeDefined();
       expect(semilla?.ats, nombre).toBeNull();

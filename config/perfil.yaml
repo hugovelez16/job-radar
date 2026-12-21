@@ -306,8 +306,14 @@ empresas_semilla:
     ats: workday
     ats_slug: santander.wd3/SantanderCareers
     url_empleo: https://santander.wd3.myworkdayjobs.com/es/SantanderCareers
-  - Mapfre
-  - Indra
+  - nombre: Mapfre   # SuccessFactors (#228)
+    ats: successfactors
+    ats_slug: jobs.mapfre.com
+    url_empleo: https://jobs.mapfre.com
+  - nombre: Indra   # SuccessFactors (#228)
+    ats: successfactors
+    ats_slug: careers.indragroup.com
+    url_empleo: https://careers.indragroup.com
   - T-Systems
   - nombre: Airbus   # Workday (conector de Workday, #18)
     ats: workday

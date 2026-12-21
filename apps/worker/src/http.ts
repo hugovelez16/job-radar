@@ -117,6 +117,13 @@ export interface FetchJsonOptions {
   body?: unknown;
 }
 
+export type FetchTextoOptions = Omit<FetchJsonOptions, "method" | "body">;
+
+const ACCEPT_JSON = "application/json";
+const ACCEPT_TEXTO = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+
+type LectorCuerpo<T> = (respuesta: Response, urlActual: string, maxBytes: number) => Promise<T>;
+
 const esperaReal = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -128,7 +135,7 @@ async function cancelar(respuesta: Response): Promise<void> {
   await respuesta.body?.cancel().catch(() => undefined);
 }
 
-async function leerJsonLimitado(respuesta: Response, url: string, maxBytes: number): Promise<unknown> {
+async function leerBytesLimitados(respuesta: Response, url: string, maxBytes: number): Promise<Uint8Array> {
   const longitud = respuesta.headers.get("content-length");
   if (longitud !== null && longitud.trim() !== "") {
     const declarada = Number(longitud);
@@ -168,11 +175,23 @@ async function leerJsonLimitado(respuesta: Response, url: string, maxBytes: numb
     completo.set(trozo, posicion);
     posicion += trozo.byteLength;
   }
-  return JSON.parse(new TextDecoder().decode(completo)) as unknown;
+  return completo;
+}
+
+async function leerJson(respuesta: Response, url: string, maxBytes: number): Promise<unknown> {
+  const bytes = await leerBytesLimitados(respuesta, url, maxBytes);
+  return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+}
+
+async function leerTexto(respuesta: Response, url: string, maxBytes: number): Promise<string> {
+  const bytes = await leerBytesLimitados(respuesta, url, maxBytes);
+  return new TextDecoder().decode(bytes);
 }
 
 /**
- * GET (o POST con cuerpo JSON) con User-Agent identificable, tiempo de espera y reintentos acotados.
+ * Nucleo comun de fetchJson y fetchTexto: GET (o POST con cuerpo JSON) con User-Agent identificable,
+ * tiempo de espera y reintentos acotados. La cabecera Accept y la forma de leer el cuerpo las pone el
+ * llamador (accept y leer).
  * Reintenta errores de red, timeouts, 429 y 5xx con espera exponencial, reenviando el mismo cuerpo.
  * Otros 4xx lanzan HttpError sin reintentar. Agotados los reintentos lanza RedError, cuyo mensaje
  * incluye la causa resumida del ultimo fallo (resumirCausa; nunca el texto del error ni el cuerpo).
@@ -187,7 +206,12 @@ async function leerJsonLimitado(respuesta: Response, url: string, maxBytes: numb
  * Cada salto y cada reintento usa su propio timeout de timeoutMs, de modo que el tiempo total esta
  * acotado (por los saltos, los reintentos y las esperas) pero es mayor que timeoutMs.
  */
-export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promise<unknown> {
+async function pedirCuerpo<T>(
+  url: string,
+  opts: FetchJsonOptions,
+  accept: string,
+  leer: LectorCuerpo<T>,
+): Promise<T> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const timeoutMs = opts.timeoutMs ?? 10_000;
   const maxReintentos = Math.min(Math.max(opts.maxReintentos ?? MAX_REINTENTOS_TOPE, 0), MAX_REINTENTOS_TOPE);
@@ -198,7 +222,7 @@ export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promi
   const userAgent = opts.userAgent ?? USER_AGENT_POR_DEFECTO;
   const method = opts.method ?? "GET";
   const cuerpo = opts.body === undefined ? undefined : JSON.stringify(opts.body);
-  const cabeceras: Record<string, string> = { Accept: "application/json", "User-Agent": userAgent };
+  const cabeceras: Record<string, string> = { Accept: accept, "User-Agent": userAgent };
   if (cuerpo !== undefined) {
     cabeceras["Content-Type"] = "application/json";
   }
@@ -251,7 +275,7 @@ export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promi
     if (respuesta) {
       if (respuesta.ok) {
         try {
-          return await leerJsonLimitado(respuesta, urlActual, maxBytes);
+          return await leer(respuesta, urlActual, maxBytes);
         } catch (error) {
           if (!(error instanceof ErrorLecturaCuerpo)) {
             throw error;
@@ -277,4 +301,22 @@ export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promi
   }
 
   throw new RedError(url, intentos, { cause: causa, resumenCausa });
+}
+
+/**
+ * GET de un recurso que se parsea como JSON. Mismas garantias que pedirCuerpo: un JSON invalido
+ * lanza SyntaxError sin reintentar.
+ */
+export async function fetchJson(url: string, opts: FetchJsonOptions = {}): Promise<unknown> {
+  return pedirCuerpo(url, opts, ACCEPT_JSON, leerJson);
+}
+
+/**
+ * GET de un recurso de texto (HTML o XML) que devuelve el cuerpo decodificado como UTF-8. Mismas
+ * garantias que fetchJson: User-Agent identificable, tiempo de espera, reintentos acotados, redirecciones
+ * solo al mismo origin, tope de bytes y los mismos errores (HttpError, RedError, RedireccionError,
+ * CuerpoDemasiadoGrandeError). Envia Accept de HTML y XML.
+ */
+export async function fetchTexto(url: string, opts: FetchTextoOptions = {}): Promise<string> {
+  return pedirCuerpo(url, opts, ACCEPT_TEXTO, leerTexto);
 }
