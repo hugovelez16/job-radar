@@ -5,9 +5,13 @@ import { urlDeRedireccion } from "./lib/redireccion";
 
 const RUTAS_PUBLICAS = new Set(["/login", "/api/login", "/icon.svg"]);
 
+// Rutas del agente de incidencias: autentican con token Bearer en su propio handler (ADR-0007).
+const RUTAS_API_INCIDENCIAS =
+  /^\/api\/incidencias\/(?:pendientes|\d+\/(?:informe|estado))$/;
+
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
-  if (RUTAS_PUBLICAS.has(pathname)) {
+  if (RUTAS_PUBLICAS.has(pathname) || RUTAS_API_INCIDENCIAS.test(pathname)) {
     return NextResponse.next();
   }
 
