@@ -16,6 +16,7 @@ export const ATS_CON_CONECTOR: ReadonlySet<string> = new Set([
   "smartrecruiters",
   "teamtailor",
   "oraclehcm",
+  "factorial",
 ]);
 
 export interface ParametrosListaEmpresasRaw {
@@ -43,6 +44,7 @@ const ETIQUETAS_ATS: Record<string, string> = {
   smartrecruiters: "SmartRecruiters",
   teamtailor: "Teamtailor",
   oraclehcm: "Oracle HCM",
+  factorial: "Factorial",
   workable: "Workable",
   recruitee: "Recruitee",
   personio: "Personio",
