@@ -64,6 +64,7 @@ describe("tieneConectorAts", () => {
     expect(tieneConectorAts("smartrecruiters", "acme")).toBe(true);
     expect(tieneConectorAts("teamtailor", "careers.acme.example")).toBe(true);
     expect(tieneConectorAts("oraclehcm", "fa-acme-saasfaprod1.fa.ocs.oraclecloud.com/CX_1")).toBe(true);
+    expect(tieneConectorAts("factorial", "acme")).toBe(true);
   });
 
   it("devuelve false para ATS sin conector o sin slug", () => {
@@ -121,6 +122,7 @@ describe("etiquetas y formato de empresas", () => {
     expect(etiquetaAts("smartrecruiters")).toBe("SmartRecruiters");
     expect(etiquetaAts("teamtailor")).toBe("Teamtailor");
     expect(etiquetaAts("oraclehcm")).toBe("Oracle HCM");
+    expect(etiquetaAts("factorial")).toBe("Factorial");
     expect(etiquetaAts("workable")).toBe("Workable");
     expect(etiquetaAts("otro")).toBe("otro");
     expect(etiquetaAts(null)).toBe("Sin detectar");
