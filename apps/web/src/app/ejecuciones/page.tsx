@@ -6,6 +6,7 @@ import {
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { BotonesEjecucion } from "../../components/botones-ejecucion";
 import { ListaEjecuciones } from "../../components/lista-ejecuciones";
 import { NOMBRE_COOKIE, obtenerAcceso } from "../../lib/auth/acceso";
 import { obtenerDb } from "../../lib/db";
@@ -44,12 +45,17 @@ export default async function EjecucionesPage({ searchParams }: Props) {
           desplazamiento: (paginaActual - 1) * LIMITE_EJECUCIONES_POR_DEFECTO,
         });
 
+  const enCurso = filas.some((fila) => fila.fin === null);
+
   return (
-    <ListaEjecuciones
-      filas={filas}
-      total={total}
-      pagina={paginaActual}
-      porPagina={LIMITE_EJECUCIONES_POR_DEFECTO}
-    />
+    <>
+      <BotonesEjecucion enCurso={enCurso} />
+      <ListaEjecuciones
+        filas={filas}
+        total={total}
+        pagina={paginaActual}
+        porPagina={LIMITE_EJECUCIONES_POR_DEFECTO}
+      />
+    </>
   );
 }
