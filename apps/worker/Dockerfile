@@ -30,5 +30,8 @@ COPY --from=build --chown=node:node /app/config config
 # El CLI se autentica con CLAUDE_CODE_OAUTH_TOKEN del entorno; no se usa --bare porque ignora ese token.
 RUN npm install -g @anthropic-ai/claude-code@2.1.351 && npm cache clean --force
 ENV DISABLE_AUTOUPDATER=1
+# SHA del commit para las incidencias; al final del build para no invalidar la cache.
+ARG BUILD_SHA=""
+ENV BUILD_SHA=$BUILD_SHA
 USER node
 CMD ["node", "apps/worker/dist/index.js"]
