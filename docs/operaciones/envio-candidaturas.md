@@ -1,6 +1,20 @@
 # Envio de candidaturas por correo: operacion
 
-Complementa a `docs/decisiones/ADR-0004-envio-de-candidaturas.md`. Aqui solo van los detalles operativos del servicio de `apps/worker/src/mail` y de la tabla `envios`. Hasta que #54 lo conecte al arranque del worker, estas variables son opcionales.
+Complementa a `docs/decisiones/ADR-0004-envio-de-candidaturas.md`. Aqui solo van los detalles operativos del servicio de `apps/worker/src/mail`, de la tabla `envios` y del flujo de Telegram. Las variables de correo son opcionales: sin ellas el worker arranca con la funcion desactivada.
+
+## Flujo en Telegram (Preparar, Enviar, Editar, Descartar)
+
+1. En el resumen de ofertas, cada oferta cuyo texto publica exactamente un correo de contacto (distinto de `noreply`, `privacy`, `dpo`, etc.) lleva el boton `Preparar candidatura`. El destinatario sale siempre de ese texto; el agente redactor no lo recibe ni lo decide.
+2. `Preparar` llama al redactor (`claude -p` sin herramientas, cuenta contra `CLAUDE_MAX_LLAMADAS_DIA`) y guarda el borrador en `borradores_candidatura`. El bot envia el borrador completo (destinatario, asunto, cuerpo) con tres botones. Mientras redacta, el bot no atiende otros botones (hasta `CLAUDE_TIMEOUT_MS`).
+3. `Enviar` es la aprobacion del propietario para ese correo. Antes de enviar se vuelve a extraer el correo de la oferta y debe coincidir con el del borrador. El servicio aplica el tope diario, la pausa minima y los duplicados. Si falla, el borrador sigue pendiente y el chat recibe el motivo (sin credenciales); tras un fallo SMTP, otra pulsacion de `Enviar` reintenta con una aprobacion nueva. Tras el envio, la oferta pasa a `aplicada`, se quitan los botones y el bot avisa con destinatario y asunto.
+4. `Editar` pide el nuevo cuerpo: el siguiente mensaje de texto del chat autorizado (hasta 3000 caracteres) lo reemplaza y el bot reenvia el borrador con botones. El asunto y el destinatario no cambian.
+5. `Descartar` marca el borrador como descartado y quita los botones. No cambia el estado de la oferta ni envia nada.
+
+### Variables y funcion desactivada
+
+- `JOB_RADAR_CV_TEXTO_PATH`: ruta dentro del contenedor a un fichero de texto plano UTF-8 con el contenido del CV (100 KB como maximo, no vacio). Lo lee el worker una sola vez al arrancar y solo llega al agente redactor. Se monta igual que el PDF (de solo lectura y con `:z`). El adjunto sigue siendo el PDF de `JOB_RADAR_CV_PATH`.
+- La funcion se activa solo si hay bot de Telegram, puntuacion con `claude -p` (`CLAUDE_CODE_OAUTH_TOKEN`), `JOB_RADAR_SMTP_HOST` y `JOB_RADAR_CV_TEXTO_PATH`. Si falta `JOB_RADAR_SMTP_HOST` o `JOB_RADAR_CV_TEXTO_PATH`, el worker registra un `[WARNING]` y el boton `Preparar candidatura` no aparece. Si el resto de variables SMTP falta o no es valido, o el CV (PDF o texto) no se puede leer, registra un `[ERROR]` con el nombre de la variable, nunca con su valor, y la funcion queda desactivada.
+- El proceso `npm run pasada` no atiende botones, por lo que su resumen no incluye `Preparar candidatura`.
 
 ## El CV debe estar montado en el contenedor del worker
 

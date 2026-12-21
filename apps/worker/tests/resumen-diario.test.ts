@@ -37,6 +37,7 @@ function oferta(id: number): OfertaResumen {
     ubicacion: "Madrid",
     sueldo: null,
     puntuacion: null,
+    puedeCandidatar: false,
   };
 }
 

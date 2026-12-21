@@ -36,7 +36,7 @@ export type Veredicto = (typeof VEREDICTOS)[number];
 // Juicio del modelo que entra en el baremo: la valoracion sin los motivos.
 export type JuicioOferta = Omit<Valoracion, "motivos">;
 
-function neutralizar(texto: string): string {
+export function neutralizar(texto: string): string {
   return texto.replace(PATRON_ETIQUETA_FALSA, "&lt;");
 }
 
@@ -50,7 +50,7 @@ function sinClaves(objeto: object, claves: readonly string[]): Record<string, un
 }
 
 // Copia del perfil sin baremo ni listas internas de ubicacion. No modifica el perfil recibido.
-function perfilParaModelo(perfil: Perfil): Record<string, unknown> {
+export function perfilParaModelo(perfil: Perfil): Record<string, unknown> {
   return {
     ...sinClaves(perfil, ["baremo"]),
     ubicacion: sinClaves(perfil.ubicacion, CLAVES_UBICACION_INTERNAS),

@@ -1,5 +1,5 @@
 import type { BotonTelegram, ClienteTelegram } from "./telegram.js";
-import { datosBoton } from "./callbacks.js";
+import { datosBoton, datosBotonCandidatura } from "./callbacks.js";
 import {
   cabeceraResumen,
   formatearOferta,
@@ -24,12 +24,19 @@ export interface ResultadoEnviarResumen {
   mensajes: number;
 }
 
-function botonesDeOferta(ofertaId: number): BotonTelegram[] {
-  return [
+function botonesDeOferta(ofertaId: number, puedeCandidatar: boolean): BotonTelegram[] {
+  const botones: BotonTelegram[] = [
     { texto: "Interesa", datos: datosBoton(ofertaId, "interesa") },
     { texto: "Aplicada", datos: datosBoton(ofertaId, "aplicada") },
     { texto: "Descartar", datos: datosBoton(ofertaId, "descartada") },
   ];
+  if (puedeCandidatar) {
+    botones.push({
+      texto: "Preparar candidatura",
+      datos: datosBotonCandidatura(ofertaId, "preparar"),
+    });
+  }
+  return botones;
 }
 
 /**
@@ -57,7 +64,7 @@ export async function enviarResumen(
     await cliente.enviarMensaje(
       chatId,
       formatearOferta(oferta, webBaseUrl, umbral),
-      botonesDeOferta(oferta.id),
+      botonesDeOferta(oferta.id, oferta.puedeCandidatar),
     );
   }
   return { mensajes: ordenadas.length + 1 };

@@ -20,6 +20,7 @@ const TABLAS_ESPERADAS = [
   "ajustes",
   "asistente_acciones",
   "asistente_mensajes",
+  "borradores_candidatura",
   "ejecuciones",
   "empresas",
   "envios",

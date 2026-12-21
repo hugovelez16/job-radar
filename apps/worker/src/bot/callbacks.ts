@@ -3,15 +3,54 @@
 // efectos.
 //   - Ofertas: "est:<ofertaId>:<i|a|d>" (estado de la oferta).
 //   - Empresas: "emp:<empresaId>:<a|d>" (aprobar o descartar una empresa candidata).
+//   - Candidaturas: "cand:<ofertaId>:<p|s|e|d>" (preparar, enviar, editar o descartar).
+// Ademas, un mensaje de texto del chat autorizado se pasa al gestor de candidaturas, que
+// decide si hay una edicion pendiente.
 
 import type { EstadoAccion } from "@job-radar/db";
 import { esChatAutorizado, type ActualizacionTelegram } from "./autorizacion.js";
 import type { ClienteTelegram } from "./telegram.js";
 
 const MAX_BYTES_DATOS = 64;
+// Telegram limita el texto de answerCallbackQuery a 200 caracteres.
+const MAX_TEXTO_RESPUESTA = 200;
 const FORMATO_DATOS = /^est:([1-9][0-9]*):([iad])$/;
 const FORMATO_DATOS_EMPRESA = /^emp:([1-9][0-9]*):([ad])$/;
+const FORMATO_DATOS_CANDIDATURA = /^cand:([1-9][0-9]*):([psed])$/;
 const PREFIJO_EMPRESA = "emp:";
+const PREFIJO_CANDIDATURA = "cand:";
+
+export type AccionCandidatura = "preparar" | "enviar" | "editar" | "descartar";
+export type ResultadoTextoCandidatura = "sin_edicion" | "aplicado" | "rechazado";
+
+const CODIGO_POR_ACCION_CANDIDATURA: Record<AccionCandidatura, "p" | "s" | "e" | "d"> = {
+  preparar: "p",
+  enviar: "s",
+  editar: "e",
+  descartar: "d",
+};
+
+const ACCION_POR_CODIGO_CANDIDATURA: Record<"p" | "s" | "e" | "d", AccionCandidatura> = {
+  p: "preparar",
+  s: "enviar",
+  e: "editar",
+  d: "descartar",
+};
+
+// Acciones del flujo de candidatura por correo. Cada una devuelve el texto de respuesta
+// del callback. Las implementa el gestor de applications/candidaturas.ts.
+export interface AccionesCandidatura {
+  preparar(ofertaId: number, mensajeIdOrigen?: number): Promise<string>;
+  enviar(ofertaId: number): Promise<string>;
+  editar(ofertaId: number): Promise<string>;
+  descartar(ofertaId: number): Promise<string>;
+  recibirTexto(texto: string): Promise<ResultadoTextoCandidatura>;
+}
+
+export interface DatosCallbackCandidatura {
+  ofertaId: number;
+  accion: AccionCandidatura;
+}
 
 export type AccionEmpresa = "aprobar" | "descartar";
 export type EstadoEmpresaDecidido = "aprobada" | "descartada";
@@ -69,9 +108,16 @@ export interface DepsCallback {
   chatId: string;
   actualizarEstado: (ofertaId: number, estado: EstadoAccion) => Promise<boolean>;
   actualizarEmpresa: (empresaId: number, estado: EstadoEmpresaDecidido) => Promise<boolean>;
+  // Ausente cuando el envio de candidaturas esta desactivado.
+  candidaturas?: AccionesCandidatura | undefined;
 }
 
-export type ResultadoCallback = "ignorada" | "invalida" | "inexistente" | "actualizada";
+export type ResultadoCallback =
+  | "ignorada"
+  | "invalida"
+  | "inexistente"
+  | "actualizada"
+  | "texto";
 
 export function datosBoton(ofertaId: number, estado: EstadoAccion): string {
   return `est:${ofertaId}:${CODIGO_POR_ESTADO[estado]}`;
@@ -79,6 +125,32 @@ export function datosBoton(ofertaId: number, estado: EstadoAccion): string {
 
 export function datosBotonEmpresa(empresaId: number, accion: AccionEmpresa): string {
   return `emp:${empresaId}:${CODIGO_POR_ACCION_EMPRESA[accion]}`;
+}
+
+export function datosBotonCandidatura(ofertaId: number, accion: AccionCandidatura): string {
+  return `cand:${ofertaId}:${CODIGO_POR_ACCION_CANDIDATURA[accion]}`;
+}
+
+/**
+ * Interpreta el callback_data de un boton de candidatura. Mismas reglas que parsearCallback:
+ * null ante formato invalido, id no entero positivo seguro o mas de 64 bytes.
+ */
+export function parsearCallbackCandidatura(
+  datos: string | undefined,
+): DatosCallbackCandidatura | null {
+  if (datos === undefined || Buffer.byteLength(datos, "utf8") > MAX_BYTES_DATOS) {
+    return null;
+  }
+  const coincidencia = FORMATO_DATOS_CANDIDATURA.exec(datos);
+  if (coincidencia === null) {
+    return null;
+  }
+  const ofertaId = Number(coincidencia[1]);
+  if (!Number.isSafeInteger(ofertaId) || ofertaId <= 0) {
+    return null;
+  }
+  const codigo = coincidencia[2] as "p" | "s" | "e" | "d";
+  return { ofertaId, accion: ACCION_POR_CODIGO_CANDIDATURA[codigo] };
 }
 
 /**
@@ -146,9 +218,45 @@ async function procesarEmpresa(
   return "actualizada";
 }
 
+async function procesarCandidatura(
+  callbackId: string,
+  mensajeId: number,
+  datos: string | undefined,
+  deps: DepsCallback,
+): Promise<ResultadoCallback> {
+  const candidatura = parsearCallbackCandidatura(datos);
+  if (candidatura === null) {
+    await deps.cliente.responderCallback(callbackId, "Accion no valida");
+    return "invalida";
+  }
+  const gestor = deps.candidaturas;
+  if (gestor === undefined) {
+    await deps.cliente.responderCallback(callbackId, "Envio de candidaturas no disponible");
+    return "invalida";
+  }
+
+  let texto: string;
+  switch (candidatura.accion) {
+    case "preparar":
+      texto = await gestor.preparar(candidatura.ofertaId, mensajeId);
+      break;
+    case "enviar":
+      texto = await gestor.enviar(candidatura.ofertaId);
+      break;
+    case "editar":
+      texto = await gestor.editar(candidatura.ofertaId);
+      break;
+    case "descartar":
+      texto = await gestor.descartar(candidatura.ofertaId);
+      break;
+  }
+  await deps.cliente.responderCallback(callbackId, texto.slice(0, MAX_TEXTO_RESPUESTA));
+  return "actualizada";
+}
+
 /**
- * Procesa una actualizacion de Telegram. Solo atiende callback_query del chat
- * autorizado: la guarda de chat se evalua antes que cualquier otra cosa.
+ * Procesa una actualizacion de Telegram. Solo atiende callback_query y mensajes de texto
+ * del chat autorizado: la guarda de chat se evalua antes que cualquier otra cosa.
  * Un error de la BD o de la API se propaga al llamador.
  */
 export async function procesarActualizacion(
@@ -157,7 +265,20 @@ export async function procesarActualizacion(
 ): Promise<ResultadoCallback> {
   const callback = actualizacion.callback_query;
   const mensaje = callback?.message;
-  if (callback === undefined || mensaje === undefined) {
+
+  if (callback === undefined) {
+    const texto = actualizacion.message?.text;
+    if (
+      texto === undefined ||
+      deps.candidaturas === undefined ||
+      !esChatAutorizado(actualizacion, deps.chatId)
+    ) {
+      return "ignorada";
+    }
+    await deps.candidaturas.recibirTexto(texto);
+    return "texto";
+  }
+  if (mensaje === undefined) {
     return "ignorada";
   }
   if (!esChatAutorizado(actualizacion, deps.chatId)) {
@@ -166,6 +287,9 @@ export async function procesarActualizacion(
 
   if (callback.data?.startsWith(PREFIJO_EMPRESA)) {
     return procesarEmpresa(callback.id, mensaje.message_id, callback.data, deps);
+  }
+  if (callback.data?.startsWith(PREFIJO_CANDIDATURA)) {
+    return procesarCandidatura(callback.id, mensaje.message_id, callback.data, deps);
   }
 
   const datos = parsearCallback(callback.data);

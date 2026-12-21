@@ -41,6 +41,12 @@ export const resultadoEjecucionEnum = pgEnum("resultado_ejecucion", ["ok", "parc
 
 export const estadoEnvioEnum = pgEnum("estado_envio", ["pendiente", "enviado", "fallido"]);
 
+export const estadoBorradorCandidaturaEnum = pgEnum("estado_borrador_candidatura", [
+  "pendiente",
+  "enviado",
+  "descartado",
+]);
+
 export const origenDestinatarioEnum = pgEnum("origen_destinatario", ["oferta", "manual"]);
 
 export const rolAsistenteEnum = pgEnum("rol_asistente", ["usuario", "asistente"]);
@@ -269,6 +275,33 @@ export const envios = pgTable(
   ],
 );
 
+// Borrador de candidatura por correo: una fila por oferta. El destinatario sale del texto
+// de la oferta, nunca del modelo.
+export const borradoresCandidatura = pgTable(
+  "borradores_candidatura",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    ofertaId: integer("oferta_id")
+      .notNull()
+      .unique()
+      .references(() => ofertas.id, { onDelete: "cascade" }),
+    destinatario: text("destinatario").notNull(),
+    asunto: text("asunto").notNull(),
+    cuerpo: text("cuerpo").notNull(),
+    estado: estadoBorradorCandidaturaEnum("estado").notNull().default("pendiente"),
+    mensajeId: integer("mensaje_id"),
+    esperandoEdicion: boolean("esperando_edicion").notNull().default(false),
+    creadoEn: timestamp("creado_en", { withTimezone: true }).notNull().defaultNow(),
+    actualizadoEn: timestamp("actualizado_en", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "borradores_candidatura_destinatario_normalizado",
+      sql`${t.destinatario} = lower(btrim(${t.destinatario})) AND length(${t.destinatario}) > 0`,
+    ),
+  ],
+);
+
 // Registro de los mensajes del asistente. El texto se limita a 4000 caracteres.
 export const asistenteMensajes = pgTable(
   "asistente_mensajes",
@@ -425,6 +458,9 @@ export type Ejecucion = typeof ejecuciones.$inferSelect;
 export type NuevaEjecucion = typeof ejecuciones.$inferInsert;
 export type Envio = typeof envios.$inferSelect;
 export type NuevoEnvio = typeof envios.$inferInsert;
+export type Borrador = typeof borradoresCandidatura.$inferSelect;
+export type NuevoBorrador = typeof borradoresCandidatura.$inferInsert;
+export type EstadoBorrador = Borrador["estado"];
 export type EstadoEnvio = Envio["estado"];
 export type OrigenDestinatario = Envio["origenDestinatario"];
 export type AsistenteMensaje = typeof asistenteMensajes.$inferSelect;

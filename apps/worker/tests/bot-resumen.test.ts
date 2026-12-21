@@ -18,6 +18,7 @@ function oferta(id: number, overrides: Partial<OfertaResumen> = {}): OfertaResum
     ubicacion: "Madrid",
     sueldo: "40.000 EUR",
     puntuacion: null,
+    puedeCandidatar: false,
     ...overrides,
   };
 }

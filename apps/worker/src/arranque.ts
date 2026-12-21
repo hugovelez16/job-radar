@@ -12,6 +12,7 @@ import {
   listarEmpresasSinAts,
   listarNombresEmpresas,
   listarOfertasNuevasDesde,
+  obtenerOfertaParaCandidatura,
 } from "@job-radar/db";
 import { parse } from "yaml";
 import { descubrirEmpresas } from "./discovery/descubrir.js";
@@ -29,7 +30,8 @@ import { esPasadaDeManana } from "./bot/manana.js";
 import { iniciarAsistente } from "./asistente/iniciar.js";
 import { conectores } from "./conectores.js";
 import { crearCandado, esPrimerArranque, lanzarPasadaConCupo } from "./pasada-a-demanda.js";
-import { enviarResumenDiario } from "./resumen-diario.js";
+import { iniciarCandidaturas } from "./applications/iniciar.js";
+import { conPuedeCandidatar, enviarResumenDiario } from "./resumen-diario.js";
 import { ejecutarPasada } from "./run.js";
 import { iniciarPlanificador, parsearHoras, ZONA_POR_DEFECTO } from "./scheduler.js";
 import { leerSemillas, sembrarEmpresas } from "./semillas.js";
@@ -209,6 +211,19 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
   }
   const repositorio = crearRepositorioPasada(db);
 
+  // Envio de candidaturas por correo (ADR-0004). Exige bot, puntuacion y SMTP; si falta algo
+  // la funcion queda desactivada con su aviso y el resto del worker sigue igual.
+  const candidaturas =
+    configBot === null
+      ? null
+      : await iniciarCandidaturas({
+          env,
+          db,
+          cliente: crearClienteTelegram({ token: configBot.token }),
+          chatId: configBot.chatId,
+          puntuacion,
+        });
+
   // Recepcion de los botones de estado. Solo con el bot activo.
   const escucha =
     configBot === null
@@ -218,6 +233,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
           chatId: configBot.chatId,
           actualizarEstado: (ofertaId, estado) => actualizarEstadoOferta(db, ofertaId, estado),
           actualizarEmpresa: (empresaId, estado) => actualizarEstadoEmpresa(db, empresaId, estado),
+          candidaturas: candidaturas?.acciones,
           onError: (error) => {
             const mensaje = sanearToken(mensajeDe(error), configBot.token);
             if (mensaje.includes("HTTP 409")) {
@@ -267,7 +283,12 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
   };
   const resumenDe = (bot: ConfigBot) => ({
     configBot: bot,
-    listarOfertasNuevasDesde: (desde: Date) => listarOfertasNuevasDesde(db, desde),
+    listarOfertasNuevasDesde: async (desde: Date) =>
+      conPuedeCandidatar(
+        await listarOfertasNuevasDesde(db, desde),
+        candidaturas !== null,
+        async (ofertaId) => (await obtenerOfertaParaCandidatura(db, ofertaId))?.texto ?? null,
+      ),
   });
   const conCupo = (ejecutar: () => Promise<void>) =>
     lanzarPasadaConCupo({
@@ -358,6 +379,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
           console.error(`[ERROR] No se pudo detener el asistente: ${mensajeDe(error)}`);
         }),
       )
+      .then(() => candidaturas?.cerrar())
       .then(() => pool.end())
       .catch((error: unknown) => {
         console.error(`[ERROR] No se pudo cerrar el pool de base de datos: ${mensajeDe(error)}`);

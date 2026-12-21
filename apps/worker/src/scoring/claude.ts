@@ -204,7 +204,7 @@ export class TopeDiario {
   }
 }
 
-type Ejecucion =
+export type Ejecucion =
   | { estado: "timeout" }
   | { estado: "fallo"; detalle: string }
   | { estado: "terminada"; stdout: string };
@@ -214,7 +214,7 @@ function mensajeError(error: unknown): string {
 }
 
 // Lanza el proceso sin shell, escribe la entrada y espera. Nunca rechaza.
-function ejecutar(
+export function ejecutar(
   ejecutable: string,
   argumentos: string[],
   entrada: string,

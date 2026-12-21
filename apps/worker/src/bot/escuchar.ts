@@ -1,4 +1,4 @@
-// Bucle de recepcion de callback_query de Telegram (sondeo largo con getUpdates).
+// Bucle de recepcion de callback_query y mensajes de texto de Telegram (sondeo largo con getUpdates).
 // Se ejecuta en el mismo proceso que el worker; detener() corta el bucle sin dejar
 // una actualizacion a medias.
 //
@@ -22,6 +22,8 @@ export interface OpcionesEscucha {
   chatId: string;
   actualizarEstado: DepsCallback["actualizarEstado"];
   actualizarEmpresa: DepsCallback["actualizarEmpresa"];
+  // Gestor de candidaturas por correo; ausente si la funcion esta desactivada.
+  candidaturas?: DepsCallback["candidaturas"];
   onError: (error: unknown) => void;
   // Se llama una vez por racha de fallos seguidos que supera el umbral de persistencia.
   onFalloPersistente?: (error: unknown) => void;
@@ -51,7 +53,13 @@ export function iniciarEscucha(opciones: OpcionesEscucha): Escucha {
   const esperar = opciones.esperar ?? esperarPorDefecto;
   const ahora = opciones.ahora ?? Date.now;
   const timeoutSegundos = opciones.timeoutSegundos ?? TIMEOUT_SONDEO_SEGUNDOS;
-  const deps: DepsCallback = { cliente, chatId, actualizarEstado, actualizarEmpresa };
+  const deps: DepsCallback = {
+    cliente,
+    chatId,
+    actualizarEstado,
+    actualizarEmpresa,
+    candidaturas: opciones.candidaturas,
+  };
 
   let detenido = false;
   let offset = 0;
