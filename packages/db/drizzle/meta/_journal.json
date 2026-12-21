@@ -78,6 +78,13 @@
       "when": 1797872804556,
       "tag": "0010_motivo_descarte_ofertas",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797881290671,
+      "tag": "0011_consumo_claude",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,1969 @@
+{
+  "id": "dcfc9bb6-ecd9-45de-8a71-30963d153d1a",
+  "prevId": "0f6d1c73-f91a-4d86-b302-f27b29a20284",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.ajustes": {
+      "name": "ajustes",
+      "schema": "",
+      "columns": {
+        "clave": {
+          "name": "clave",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "valor": {
+          "name": "valor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actualizado_en": {
+          "name": "actualizado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.asistente_acciones": {
+      "name": "asistente_acciones",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "asistente_acciones_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "sesion_id": {
+          "name": "sesion_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mensaje_id": {
+          "name": "mensaje_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "tipo_accion_asistente",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "oferta_id": {
+          "name": "oferta_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "oferta_titulo": {
+          "name": "oferta_titulo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "parametros": {
+          "name": "parametros",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "estado_actual": {
+          "name": "estado_actual",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "motivo_modelo": {
+          "name": "motivo_modelo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "estado": {
+          "name": "estado",
+          "type": "estado_accion_asistente",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'propuesta'"
+        },
+        "valores_anteriores": {
+          "name": "valores_anteriores",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resultado": {
+          "name": "resultado",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creada_en": {
+          "name": "creada_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "caduca_en": {
+          "name": "caduca_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resuelta_en": {
+          "name": "resuelta_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "asistente_acciones_creada_en_idx": {
+          "name": "asistente_acciones_creada_en_idx",
+          "columns": [
+            {
+              "expression": "creada_en",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "asistente_acciones_oferta_id_idx": {
+          "name": "asistente_acciones_oferta_id_idx",
+          "columns": [
+            {
+              "expression": "oferta_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "asistente_acciones_estado_caduca_en_idx": {
+          "name": "asistente_acciones_estado_caduca_en_idx",
+          "columns": [
+            {
+              "expression": "estado",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "caduca_en",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "asistente_acciones_mensaje_id_asistente_mensajes_id_fk": {
+          "name": "asistente_acciones_mensaje_id_asistente_mensajes_id_fk",
+          "tableFrom": "asistente_acciones",
+          "tableTo": "asistente_mensajes",
+          "columnsFrom": [
+            "mensaje_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "asistente_acciones_oferta_id_ofertas_id_fk": {
+          "name": "asistente_acciones_oferta_id_ofertas_id_fk",
+          "tableFrom": "asistente_acciones",
+          "tableTo": "ofertas",
+          "columnsFrom": [
+            "oferta_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.asistente_mensajes": {
+      "name": "asistente_mensajes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "asistente_mensajes_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "sesion_id": {
+          "name": "sesion_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rol": {
+          "name": "rol",
+          "type": "rol_asistente",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "texto": {
+          "name": "texto",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resultado": {
+          "name": "resultado",
+          "type": "resultado_mensaje_asistente",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turnos": {
+          "name": "turnos",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "usage": {
+          "name": "usage",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "total_cost_usd": {
+          "name": "total_cost_usd",
+          "type": "numeric(12, 6)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "herramientas": {
+          "name": "herramientas",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_en": {
+          "name": "creado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "asistente_mensajes_creado_en_idx": {
+          "name": "asistente_mensajes_creado_en_idx",
+          "columns": [
+            {
+              "expression": "creado_en",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "asistente_mensajes_sesion_id_idx": {
+          "name": "asistente_mensajes_sesion_id_idx",
+          "columns": [
+            {
+              "expression": "sesion_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "asistente_mensajes_texto_longitud": {
+          "name": "asistente_mensajes_texto_longitud",
+          "value": "char_length(\"asistente_mensajes\".\"texto\") <= 4000"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.borradores_candidatura": {
+      "name": "borradores_candidatura",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "borradores_candidatura_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "oferta_id": {
+          "name": "oferta_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "destinatario": {
+          "name": "destinatario",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "asunto": {
+          "name": "asunto",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cuerpo": {
+          "name": "cuerpo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "estado": {
+          "name": "estado",
+          "type": "estado_borrador_candidatura",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pendiente'"
+        },
+        "mensaje_id": {
+          "name": "mensaje_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "esperando_edicion": {
+          "name": "esperando_edicion",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "creado_en": {
+          "name": "creado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "actualizado_en": {
+          "name": "actualizado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "borradores_candidatura_oferta_id_ofertas_id_fk": {
+          "name": "borradores_candidatura_oferta_id_ofertas_id_fk",
+          "tableFrom": "borradores_candidatura",
+          "tableTo": "ofertas",
+          "columnsFrom": [
+            "oferta_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "borradores_candidatura_oferta_id_unique": {
+          "name": "borradores_candidatura_oferta_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "oferta_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "borradores_candidatura_destinatario_normalizado": {
+          "name": "borradores_candidatura_destinatario_normalizado",
+          "value": "\"borradores_candidatura\".\"destinatario\" = lower(btrim(\"borradores_candidatura\".\"destinatario\")) AND length(\"borradores_candidatura\".\"destinatario\") > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.consumo_claude": {
+      "name": "consumo_claude",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "consumo_claude_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "finalidad": {
+          "name": "finalidad",
+          "type": "finalidad_consumo",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tokens_entrada": {
+          "name": "tokens_entrada",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tokens_salida": {
+          "name": "tokens_salida",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "coste_usd": {
+          "name": "coste_usd",
+          "type": "numeric(12, 6)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_en": {
+          "name": "creado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "consumo_claude_creado_en_idx": {
+          "name": "consumo_claude_creado_en_idx",
+          "columns": [
+            {
+              "expression": "creado_en",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "consumo_claude_tokens_entrada_no_negativos": {
+          "name": "consumo_claude_tokens_entrada_no_negativos",
+          "value": "\"consumo_claude\".\"tokens_entrada\" >= 0"
+        },
+        "consumo_claude_tokens_salida_no_negativos": {
+          "name": "consumo_claude_tokens_salida_no_negativos",
+          "value": "\"consumo_claude\".\"tokens_salida\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ejecuciones": {
+      "name": "ejecuciones",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "ejecuciones_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "inicio": {
+          "name": "inicio",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "fin": {
+          "name": "fin",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resultado": {
+          "name": "resultado",
+          "type": "resultado_ejecucion",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "errores": {
+          "name": "errores",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.empresas": {
+      "name": "empresas",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "empresas_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "estado": {
+          "name": "estado",
+          "type": "estado_empresa",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'candidata'"
+        },
+        "ats": {
+          "name": "ats",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ats_slug": {
+          "name": "ats_slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "url_empleo": {
+          "name": "url_empleo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creada_en": {
+          "name": "creada_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "empresas_ats_ats_slug_unico": {
+          "name": "empresas_ats_ats_slug_unico",
+          "nullsNotDistinct": false,
+          "columns": [
+            "ats",
+            "ats_slug"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.envios": {
+      "name": "envios",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "envios_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "oferta_id": {
+          "name": "oferta_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "empresa_id": {
+          "name": "empresa_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "destinatario": {
+          "name": "destinatario",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "origen_destinatario": {
+          "name": "origen_destinatario",
+          "type": "origen_destinatario",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "asunto": {
+          "name": "asunto",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "estado": {
+          "name": "estado",
+          "type": "estado_envio",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pendiente'"
+        },
+        "creado_en": {
+          "name": "creado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "aprobado_en": {
+          "name": "aprobado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reservado_en": {
+          "name": "reservado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enviado_en": {
+          "name": "enviado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "envios_oferta_destinatario_unico": {
+          "name": "envios_oferta_destinatario_unico",
+          "columns": [
+            {
+              "expression": "oferta_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "destinatario",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"envios\".\"oferta_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "envios_empresa_destinatario_unico": {
+          "name": "envios_empresa_destinatario_unico",
+          "columns": [
+            {
+              "expression": "empresa_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "destinatario",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"envios\".\"empresa_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "envios_estado_enviado_en_idx": {
+          "name": "envios_estado_enviado_en_idx",
+          "columns": [
+            {
+              "expression": "estado",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "enviado_en",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "envios_reservado_en_idx": {
+          "name": "envios_reservado_en_idx",
+          "columns": [
+            {
+              "expression": "reservado_en",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "envios_oferta_id_ofertas_id_fk": {
+          "name": "envios_oferta_id_ofertas_id_fk",
+          "tableFrom": "envios",
+          "tableTo": "ofertas",
+          "columnsFrom": [
+            "oferta_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "envios_empresa_id_empresas_id_fk": {
+          "name": "envios_empresa_id_empresas_id_fk",
+          "tableFrom": "envios",
+          "tableTo": "empresas",
+          "columnsFrom": [
+            "empresa_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "envios_destino_exclusivo": {
+          "name": "envios_destino_exclusivo",
+          "value": "(\"envios\".\"oferta_id\" IS NOT NULL AND \"envios\".\"empresa_id\" IS NULL) OR (\"envios\".\"oferta_id\" IS NULL AND \"envios\".\"empresa_id\" IS NOT NULL)"
+        },
+        "envios_destinatario_normalizado": {
+          "name": "envios_destinatario_normalizado",
+          "value": "\"envios\".\"destinatario\" = lower(btrim(\"envios\".\"destinatario\")) AND length(\"envios\".\"destinatario\") > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.estados_oferta": {
+      "name": "estados_oferta",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "estados_oferta_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "oferta_id": {
+          "name": "oferta_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "estado": {
+          "name": "estado",
+          "type": "estado_oferta",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'nueva'"
+        },
+        "notas": {
+          "name": "notas",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actualizado_en": {
+          "name": "actualizado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "estados_oferta_oferta_id_ofertas_id_fk": {
+          "name": "estados_oferta_oferta_id_ofertas_id_fk",
+          "tableFrom": "estados_oferta",
+          "tableTo": "ofertas",
+          "columnsFrom": [
+            "oferta_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "estados_oferta_oferta_id_unico": {
+          "name": "estados_oferta_oferta_id_unico",
+          "nullsNotDistinct": false,
+          "columns": [
+            "oferta_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.incidencias": {
+      "name": "incidencias",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "incidencias_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "huella": {
+          "name": "huella",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "componente": {
+          "name": "componente",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "codigo": {
+          "name": "codigo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "clasificacion": {
+          "name": "clasificacion",
+          "type": "clasificacion_incidencia",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "causa_probable": {
+          "name": "causa_probable",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paquete": {
+          "name": "paquete",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "estado": {
+          "name": "estado",
+          "type": "estado_incidencia",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'nuevo'"
+        },
+        "apariciones": {
+          "name": "apariciones",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "primera_vez": {
+          "name": "primera_vez",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ultima_vez": {
+          "name": "ultima_vez",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "intentos": {
+          "name": "intentos",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "issue_numero": {
+          "name": "issue_numero",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pr_numero": {
+          "name": "pr_numero",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sha_arreglo": {
+          "name": "sha_arreglo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resultado": {
+          "name": "resultado",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "aviso_pendiente": {
+          "name": "aviso_pendiente",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "creada_en": {
+          "name": "creada_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "actualizada_en": {
+          "name": "actualizada_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "incidencias_estado_idx": {
+          "name": "incidencias_estado_idx",
+          "columns": [
+            {
+              "expression": "estado",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "incidencias_componente_codigo_idx": {
+          "name": "incidencias_componente_codigo_idx",
+          "columns": [
+            {
+              "expression": "componente",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "codigo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "incidencias_primera_vez_idx": {
+          "name": "incidencias_primera_vez_idx",
+          "columns": [
+            {
+              "expression": "primera_vez",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "incidencias_huella_unique": {
+          "name": "incidencias_huella_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "huella"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "incidencias_paquete_tamano": {
+          "name": "incidencias_paquete_tamano",
+          "value": "octet_length(\"incidencias\".\"paquete\"::text) <= 16384"
+        },
+        "incidencias_apariciones_minimo": {
+          "name": "incidencias_apariciones_minimo",
+          "value": "\"incidencias\".\"apariciones\" >= 1"
+        },
+        "incidencias_intentos_minimo": {
+          "name": "incidencias_intentos_minimo",
+          "value": "\"incidencias\".\"intentos\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.incidencias_eventos": {
+      "name": "incidencias_eventos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "incidencias_eventos_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "incidencia_id": {
+          "name": "incidencia_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "tipo_evento_incidencia",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "texto": {
+          "name": "texto",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "creado_en": {
+          "name": "creado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "incidencias_eventos_incidencia_id_creado_en_idx": {
+          "name": "incidencias_eventos_incidencia_id_creado_en_idx",
+          "columns": [
+            {
+              "expression": "incidencia_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "creado_en",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "incidencias_eventos_incidencia_id_incidencias_id_fk": {
+          "name": "incidencias_eventos_incidencia_id_incidencias_id_fk",
+          "tableFrom": "incidencias_eventos",
+          "tableTo": "incidencias",
+          "columnsFrom": [
+            "incidencia_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "incidencias_eventos_texto_longitud": {
+          "name": "incidencias_eventos_texto_longitud",
+          "value": "char_length(\"incidencias_eventos\".\"texto\") <= 500"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ofertas": {
+      "name": "ofertas",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "ofertas_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "empresa_id": {
+          "name": "empresa_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ats": {
+          "name": "ats",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ats_slug": {
+          "name": "ats_slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id_externo": {
+          "name": "id_externo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "titulo": {
+          "name": "titulo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "texto": {
+          "name": "texto",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ubicacion": {
+          "name": "ubicacion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sueldo": {
+          "name": "sueldo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "primera_vez": {
+          "name": "primera_vez",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ultima_vez": {
+          "name": "ultima_vez",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "desaparecida": {
+          "name": "desaparecida",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "estado_extraccion": {
+          "name": "estado_extraccion",
+          "type": "estado_extraccion_oferta",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extraida_en": {
+          "name": "extraida_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "modelo_extraccion": {
+          "name": "modelo_extraccion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version_extraccion": {
+          "name": "version_extraccion",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extraccion_intentos": {
+          "name": "extraccion_intentos",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "zona_ubicacion": {
+          "name": "zona_ubicacion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ubicacion_normalizada": {
+          "name": "ubicacion_normalizada",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "modalidad": {
+          "name": "modalidad",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sueldo_min": {
+          "name": "sueldo_min",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sueldo_max": {
+          "name": "sueldo_max",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sueldo_moneda": {
+          "name": "sueldo_moneda",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sueldo_periodo": {
+          "name": "sueldo_periodo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "experiencia_anos_min": {
+          "name": "experiencia_anos_min",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "experiencia_anos_max": {
+          "name": "experiencia_anos_max",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "nivel_puesto": {
+          "name": "nivel_puesto",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "contrato": {
+          "name": "contrato",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idiomas_exigidos": {
+          "name": "idiomas_exigidos",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requisitos_obligatorios": {
+          "name": "requisitos_obligatorios",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requisitos_deseables": {
+          "name": "requisitos_deseables",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "evidencias_extraccion": {
+          "name": "evidencias_extraccion",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "motivo_descarte": {
+          "name": "motivo_descarte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ofertas_empresa_id_idx": {
+          "name": "ofertas_empresa_id_idx",
+          "columns": [
+            {
+              "expression": "empresa_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ofertas_estado_extraccion_idx": {
+          "name": "ofertas_estado_extraccion_idx",
+          "columns": [
+            {
+              "expression": "estado_extraccion",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ofertas_zona_ubicacion_idx": {
+          "name": "ofertas_zona_ubicacion_idx",
+          "columns": [
+            {
+              "expression": "zona_ubicacion",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ofertas_modalidad_idx": {
+          "name": "ofertas_modalidad_idx",
+          "columns": [
+            {
+              "expression": "modalidad",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ofertas_sueldo_max_idx": {
+          "name": "ofertas_sueldo_max_idx",
+          "columns": [
+            {
+              "expression": "sueldo_max",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ofertas_empresa_id_empresas_id_fk": {
+          "name": "ofertas_empresa_id_empresas_id_fk",
+          "tableFrom": "ofertas",
+          "tableTo": "empresas",
+          "columnsFrom": [
+            "empresa_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ofertas_ats_ats_slug_id_externo_unico": {
+          "name": "ofertas_ats_ats_slug_id_externo_unico",
+          "nullsNotDistinct": false,
+          "columns": [
+            "ats",
+            "ats_slug",
+            "id_externo"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "ofertas_zona_ubicacion_valida": {
+          "name": "ofertas_zona_ubicacion_valida",
+          "value": "\"ofertas\".\"zona_ubicacion\" IN ('granada', 'andalucia', 'espana', 'europa', 'remoto_espana', 'remoto_europa', 'remoto_global', 'fuera_de_europa', 'remoto_fuera_de_europa')"
+        },
+        "ofertas_modalidad_valida": {
+          "name": "ofertas_modalidad_valida",
+          "value": "\"ofertas\".\"modalidad\" IN ('presencial', 'hibrido', 'remoto')"
+        },
+        "ofertas_sueldo_min_positivo": {
+          "name": "ofertas_sueldo_min_positivo",
+          "value": "\"ofertas\".\"sueldo_min\" > 0"
+        },
+        "ofertas_sueldo_max_coherente": {
+          "name": "ofertas_sueldo_max_coherente",
+          "value": "\"ofertas\".\"sueldo_max\" >= \"ofertas\".\"sueldo_min\""
+        },
+        "ofertas_sueldo_moneda_valida": {
+          "name": "ofertas_sueldo_moneda_valida",
+          "value": "\"ofertas\".\"sueldo_moneda\" ~ '^[A-Z]{3}$'"
+        },
+        "ofertas_sueldo_periodo_valido": {
+          "name": "ofertas_sueldo_periodo_valido",
+          "value": "\"ofertas\".\"sueldo_periodo\" IN ('ano', 'mes', 'dia', 'hora')"
+        },
+        "ofertas_experiencia_min_rango": {
+          "name": "ofertas_experiencia_min_rango",
+          "value": "\"ofertas\".\"experiencia_anos_min\" BETWEEN 0 AND 30"
+        },
+        "ofertas_experiencia_max_coherente": {
+          "name": "ofertas_experiencia_max_coherente",
+          "value": "\"ofertas\".\"experiencia_anos_max\" BETWEEN 0 AND 30 AND \"ofertas\".\"experiencia_anos_max\" >= \"ofertas\".\"experiencia_anos_min\""
+        },
+        "ofertas_nivel_puesto_valido": {
+          "name": "ofertas_nivel_puesto_valido",
+          "value": "\"ofertas\".\"nivel_puesto\" IN ('junior', 'medio', 'senior', 'direccion_tecnica', 'desconocido')"
+        },
+        "ofertas_contrato_valido": {
+          "name": "ofertas_contrato_valido",
+          "value": "\"ofertas\".\"contrato\" IN ('indefinido', 'temporal_con_opcion_a_indefinido', 'temporal', 'freelance')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.puntuaciones": {
+      "name": "puntuaciones",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "puntuaciones_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "oferta_id": {
+          "name": "oferta_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "puntuacion": {
+          "name": "puntuacion",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "motivo": {
+          "name": "motivo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "modelo": {
+          "name": "modelo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "desglose": {
+          "name": "desglose",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resumen": {
+          "name": "resumen",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creada_en": {
+          "name": "creada_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "puntuaciones_oferta_id_idx": {
+          "name": "puntuaciones_oferta_id_idx",
+          "columns": [
+            {
+              "expression": "oferta_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "puntuaciones_oferta_id_ofertas_id_fk": {
+          "name": "puntuaciones_oferta_id_ofertas_id_fk",
+          "tableFrom": "puntuaciones",
+          "tableTo": "ofertas",
+          "columnsFrom": [
+            "oferta_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "puntuaciones_puntuacion_rango": {
+          "name": "puntuaciones_puntuacion_rango",
+          "value": "\"puntuaciones\".\"puntuacion\" BETWEEN 0 AND 100"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "public.clasificacion_incidencia": {
+      "name": "clasificacion_incidencia",
+      "schema": "public",
+      "values": [
+        "codigo",
+        "configuracion",
+        "datos",
+        "externo",
+        "desconocido"
+      ]
+    },
+    "public.estado_accion_asistente": {
+      "name": "estado_accion_asistente",
+      "schema": "public",
+      "values": [
+        "propuesta",
+        "confirmada",
+        "ejecutada",
+        "fallida",
+        "cancelada",
+        "caducada",
+        "obsoleta"
+      ]
+    },
+    "public.estado_borrador_candidatura": {
+      "name": "estado_borrador_candidatura",
+      "schema": "public",
+      "values": [
+        "pendiente",
+        "enviado",
+        "descartado"
+      ]
+    },
+    "public.estado_empresa": {
+      "name": "estado_empresa",
+      "schema": "public",
+      "values": [
+        "candidata",
+        "aprobada",
+        "descartada"
+      ]
+    },
+    "public.estado_envio": {
+      "name": "estado_envio",
+      "schema": "public",
+      "values": [
+        "pendiente",
+        "enviado",
+        "fallido"
+      ]
+    },
+    "public.estado_extraccion_oferta": {
+      "name": "estado_extraccion_oferta",
+      "schema": "public",
+      "values": [
+        "pendiente",
+        "extraida",
+        "descartada_previo",
+        "fallida"
+      ]
+    },
+    "public.estado_incidencia": {
+      "name": "estado_incidencia",
+      "schema": "public",
+      "values": [
+        "nuevo",
+        "diagnosticando",
+        "explicado",
+        "issue_creada",
+        "en_pr",
+        "observando",
+        "resuelta",
+        "escalada",
+        "ignorada"
+      ]
+    },
+    "public.estado_oferta": {
+      "name": "estado_oferta",
+      "schema": "public",
+      "values": [
+        "nueva",
+        "interesa",
+        "aplicada",
+        "entrevista",
+        "descartada",
+        "rechazada_por_agente"
+      ]
+    },
+    "public.finalidad_consumo": {
+      "name": "finalidad_consumo",
+      "schema": "public",
+      "values": [
+        "extraccion",
+        "cribado",
+        "asistente",
+        "limpieza"
+      ]
+    },
+    "public.origen_destinatario": {
+      "name": "origen_destinatario",
+      "schema": "public",
+      "values": [
+        "oferta",
+        "manual"
+      ]
+    },
+    "public.resultado_ejecucion": {
+      "name": "resultado_ejecucion",
+      "schema": "public",
+      "values": [
+        "ok",
+        "parcial",
+        "error"
+      ]
+    },
+    "public.resultado_mensaje_asistente": {
+      "name": "resultado_mensaje_asistente",
+      "schema": "public",
+      "values": [
+        "en_curso",
+        "ok",
+        "tope",
+        "timeout",
+        "error"
+      ]
+    },
+    "public.rol_asistente": {
+      "name": "rol_asistente",
+      "schema": "public",
+      "values": [
+        "usuario",
+        "asistente"
+      ]
+    },
+    "public.tipo_accion_asistente": {
+      "name": "tipo_accion_asistente",
+      "schema": "public",
+      "values": [
+        "cambiar_estado",
+        "recalcular_puntuacion"
+      ]
+    },
+    "public.tipo_evento_incidencia": {
+      "name": "tipo_evento_incidencia",
+      "schema": "public",
+      "values": [
+        "diagnostico",
+        "issue",
+        "arreglo_lanzado",
+        "merge",
+        "fallo",
+        "aviso",
+        "escalada",
+        "apagado"
+      ]
+    }
+  },
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
