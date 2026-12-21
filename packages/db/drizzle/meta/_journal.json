@@ -71,6 +71,13 @@
       "when": 1797806254615,
       "tag": "0009_borradores_candidatura",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797872804556,
+      "tag": "0010_motivo_descarte_ofertas",
+      "breakpoints": true
     }
   ]
 }

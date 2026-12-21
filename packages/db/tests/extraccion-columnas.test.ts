@@ -280,6 +280,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("columnas de extraccion en ofert
     });
   });
 
+  describe("motivo_descarte", () => {
+    it("es text nullable y queda en null en una oferta nueva", async () => {
+      const columna = await db.execute(sql`
+        SELECT data_type, is_nullable FROM information_schema.columns
+        WHERE table_name = 'ofertas' AND column_name = 'motivo_descarte'
+      `);
+      expect(columna.rows).toEqual([{ data_type: "text", is_nullable: "YES" }]);
+
+      const id = await insertarOferta(db, { empresaId });
+      const [fila] = await db.select().from(ofertas).where(eq(ofertas.id, id));
+      expect(fila?.motivoDescarte).toBeNull();
+    });
+  });
+
   describe("indices", () => {
     it("crea los indices de extraccion sobre ofertas", async () => {
       const resultado = await db.execute(sql`

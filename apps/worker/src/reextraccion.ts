@@ -4,6 +4,7 @@ import {
   aDatosExtraccion,
   esRechazada,
   motivoDePuntuacion,
+  motivoDescarte,
   type DependenciasPuntuacion,
   type Logger,
   type PuntuacionAGuardar,
@@ -100,7 +101,12 @@ export async function reextraerOferta(
   const metadatos = { modelo: resultado.modelo, version: VERSION_EXTRACCION, extraidaEn: ahora() };
 
   if (resultado.filtroDuro.decision === "descartar") {
-    await deps.repositorio.guardarExtraccionYDescartar(ofertaId, datos, metadatos);
+    await deps.repositorio.guardarExtraccionYDescartar(
+      ofertaId,
+      datos,
+      metadatos,
+      motivoDescarte(resultado.filtroDuro.motivos),
+    );
     log.info(`[INFO] Oferta ${ofertaId} reextraida y descartada por el filtro duro`);
     return {
       estado: "reextraida",

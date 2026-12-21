@@ -35,6 +35,8 @@ export interface DetalleOferta {
   // Resumen de la puntuacion mas reciente; null si no hay puntuacion o no tiene resumen.
   resumen: string | null;
   estadoExtraccion: EstadoExtraccionOferta | null;
+  // Motivo con el que el worker descarto la oferta; null si no consta.
+  motivoDescarte: string | null;
   // Ficha estructurada; null salvo que estadoExtraccion sea 'extraida'.
   ficha: FichaExtraccion | null;
 }
@@ -149,6 +151,7 @@ export async function obtenerDetalleOferta(db: Db, id: number): Promise<DetalleO
       estado: estadoEfectivo,
       notas: estadosOferta.notas,
       estadoExtraccion: ofertas.estadoExtraccion,
+      motivoDescarte: ofertas.motivoDescarte,
       extraccion: {
         extraidaEn: ofertas.extraidaEn,
         modelo: ofertas.modeloExtraccion,

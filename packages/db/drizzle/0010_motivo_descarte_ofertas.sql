@@ -1,0 +1,1 @@
+ALTER TABLE "ofertas" ADD COLUMN "motivo_descarte" text;

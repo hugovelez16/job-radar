@@ -59,6 +59,7 @@ function ofertaEjemplo(): DetalleOferta {
     modalidad: "desconocida",
     resumen: null,
     estadoExtraccion: null,
+    motivoDescarte: null,
     ficha: null,
   };
 }
