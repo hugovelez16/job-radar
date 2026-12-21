@@ -5,6 +5,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 ## [Unreleased]
 
 ### Anadido
+- API de incidencias de la web para el agente (ADR-0007): `GET /api/incidencias/pendientes`, `POST /api/incidencias/<id>/informe` y `POST /api/incidencias/<id>/estado`, con token propio `INCIDENCIAS_API_TOKEN` comparado en tiempo constante, esquemas `zod` estrictos y limite de peticiones. Contrato en `docs/operaciones/api-incidencias.md`. Sin migracion (#149)
 - El asistente puede proponer recalcular la puntuacion de una oferta (`proponer_recalculo`): el propietario lo confirma en la web, el worker vuelve a puntuar con el mismo puntuador, sustituye puntuacion y desglose guardando los valores anteriores y cuenta contra el tope diario, sin cambiar el estado de la oferta. Sin migracion (#146)
 - El worker registra cada aviso de error como incidencia con un paquete saneado (#148)
 - Pagina de solo lectura `/calibracion` (`apps/web/src/app/calibracion/`, `packages/db/src/queries/calibracion.ts`): cruza la puntuacion y el desglose de cada oferta con el estado que puso el propietario (positivas `interesa`, `aplicada`, `entrevista` frente a `descartada`), con medias por variable, discrepancias con enlace a la oferta y aviso de pocos datos bajo 10 ofertas por grupo. No muestra texto de ofertas ni escribe en la base de datos. Sin migracion (#253)

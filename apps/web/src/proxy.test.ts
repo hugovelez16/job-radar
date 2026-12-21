@@ -137,6 +137,46 @@ describe("proxy de empresas y ejecuciones", () => {
   });
 });
 
+describe("proxy de la API de incidencias", () => {
+  it("deja pasar sin sesion solo pendientes, informe y estado con id numerico", async () => {
+    for (const ruta of [
+      "/api/incidencias/pendientes",
+      "/api/incidencias/7/informe",
+      "/api/incidencias/2147483647/estado",
+    ]) {
+      expect(dejaPasar(await proxy(peticion(ruta))), ruta).toBe(true);
+    }
+  });
+
+  it("sigue respondiendo 401 sin cuerpo a cualquier otra ruta de incidencias sin sesion", async () => {
+    for (const ruta of [
+      "/api/incidencias",
+      "/api/incidencias/7",
+      "/api/incidencias/pendientes/extra",
+      "/api/incidencias/pendientes2",
+      "/api/incidencias/7/otra",
+      "/api/incidencias/7/informe/extra",
+      "/api/incidencias/abc/estado",
+      "/api/incidencias/7a/informe",
+      "/api/incidencias/-1/estado",
+    ]) {
+      const respuesta = await proxy(peticion(ruta));
+      expect(respuesta.status, ruta).toBe(401);
+      expect(await respuesta.text(), ruta).toBe("");
+    }
+  });
+
+  it("no exime rutas que solo contienen la cadena de incidencias fuera del prefijo /api", async () => {
+    expect(redirigeA(await proxy(peticion("/x/api/incidencias/pendientes")), "/login")).toBe(true);
+  });
+
+  it("la ruta eximida tambien deja pasar si llega con una sesion web valida", async () => {
+    const valido = firmarSesion(secreto, Date.now(), DURACION_MS);
+
+    expect(dejaPasar(await proxy(peticion("/api/incidencias/pendientes", valido)))).toBe(true);
+  });
+});
+
 describe("config del proxy", () => {
   it("exporta config con matcher que excluye /icon.svg y mantiene protegidas el resto de rutas", () => {
     expect(config).toHaveProperty("matcher");
