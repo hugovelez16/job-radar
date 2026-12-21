@@ -204,6 +204,31 @@ describe("fetchFactorialConOmitidas", () => {
     }
   });
 
+  it("procesa en tiempo lineal un detalle hostil con miles de '<' sin cierre", async () => {
+    const hostil = `<h1>Titulo</h1><div class='styledText'>${"<".repeat(500_000)}</div>`;
+    const inicio = Date.now();
+    const { ofertas } = await ejecutar(mapaBase({ [RUTA_A]: ok(hostil) })).promesa;
+    expect(Date.now() - inicio).toBeLessThan(2000);
+    expect(ofertas.find((o) => o.idExterno === "100001")?.titulo).toBe("Titulo");
+  });
+
+  it("no convierte entidades en etiquetas y descarta el resto tras un '<' sin '>'", async () => {
+    const html = "<h1>T</h1><div class='styledText'><p>a &lt;b&gt; c</p> <x y";
+    const { ofertas } = await ejecutar(mapaBase({ [RUTA_A]: ok(html) })).promesa;
+    expect(ofertas.find((o) => o.idExterno === "100001")?.texto).toBe("Contrato: Indefinido. a <b> c");
+  });
+
+  it("descarta URL de oferta con ruta demasiado larga o con caracteres raros", async () => {
+    const larga = `${BASE}/job_posting/${"a".repeat(300)}-300001`;
+    const rara = `${BASE}/job_posting/a%20b<script>-300002`;
+    const listado = [larga, rara, `${BASE}${RUTA_A}`]
+      .map((u) => `<li class='job-offer-item' data-job-postings-url='${u}'></li>`)
+      .join("");
+    const r = ejecutar(mapaBase({ "/": ok(`<ul>${listado}</ul>`) }));
+    const { ofertas } = await r.promesa;
+    expect(ofertas.map((o) => o.idExterno)).toEqual(["100001"]);
+  });
+
   it("fetchFactorial devuelve solo las ofertas", async () => {
     const fetchImpl = fetchConRutas(mapaBase());
     const ofertas = await fetchFactorial(SLUG, { fetchImpl, sleep: async () => {}, maxReintentos: 0 });

@@ -9,7 +9,7 @@ import type { OfertaNormalizada } from "./types.js";
 import {
   BoardNoEncontradoError,
   RespuestaInvalidaError,
-  htmlATexto,
+  decodificarEntidades,
 } from "./greenhouse.js";
 import { crearReglasRobots } from "./successfactors.js";
 import { ubicacionConModalidad } from "./modalidad.js";
@@ -88,6 +88,37 @@ function errorDeOrigen(error: unknown): unknown {
   return error;
 }
 
+/**
+ * Quita etiquetas con un recorrido lineal (indexOf hacia delante, sin regex sobre contenido no confiable):
+ * cada etiqueta cuenta como un espacio y un "<" sin ">" posterior descarta el resto. Despues decodifica
+ * entidades una sola vez (asi "&lt;b&gt;" queda como texto) y colapsa espacios.
+ */
+export function htmlATextoLineal(html: string): string {
+  const partes: string[] = [];
+  let posicion = 0;
+  for (;;) {
+    const inicio = html.indexOf("<", posicion);
+    if (inicio === -1) {
+      partes.push(html.slice(posicion));
+      break;
+    }
+    const siguiente = html.charAt(inicio + 1);
+    const esEtiqueta = /[A-Za-z/!]/.test(siguiente);
+    if (!esEtiqueta) {
+      partes.push(html.slice(posicion, inicio + 1));
+      posicion = inicio + 1;
+      continue;
+    }
+    partes.push(html.slice(posicion, inicio), " ");
+    const fin = html.indexOf(">", inicio);
+    if (fin === -1) {
+      break;
+    }
+    posicion = fin + 1;
+  }
+  return decodificarEntidades(partes.join("")).replace(/\s+/g, " ").trim();
+}
+
 function esEspacio(caracter: string): boolean {
   return caracter === " " || caracter === "\n" || caracter === "\t" || caracter === "\r";
 }
@@ -144,7 +175,7 @@ function entradaDeUrl(host: string, valor: string | undefined, etiqueta: string)
   }
   const resto = url.pathname.slice(PREFIJO_RUTA.length);
   const id = resto.slice(resto.lastIndexOf("-") + 1);
-  if (!/^\d{1,18}$/.test(id) || resto.includes("/")) {
+  if (!/^\d{1,18}$/.test(id) || resto.includes("/") || !/^[A-Za-z0-9._~%-]{1,200}$/.test(resto)) {
     return undefined;
   }
   const tipo = atributo(etiqueta, "data-contract-type");
@@ -167,7 +198,7 @@ function tituloDe(html: string): string | undefined {
   if (fin === -1) {
     return undefined;
   }
-  const titulo = htmlATexto(html.slice(finApertura + 1, fin));
+  const titulo = htmlATextoLineal(html.slice(finApertura + 1, fin));
   return titulo === "" ? undefined : titulo;
 }
 
@@ -184,7 +215,7 @@ function descripcionDe(html: string): string {
     const apertura = html.indexOf("<div", posicion);
     const cierre = html.indexOf("</div>", posicion);
     if (cierre === -1) {
-      return htmlATexto(html.slice(desde));
+      return htmlATextoLineal(html.slice(desde));
     }
     if (apertura !== -1 && apertura < cierre) {
       profundidad++;
@@ -193,7 +224,7 @@ function descripcionDe(html: string): string {
     }
     profundidad--;
     if (profundidad === 0) {
-      return htmlATexto(html.slice(desde, cierre));
+      return htmlATextoLineal(html.slice(desde, cierre));
     }
     posicion = cierre + 6;
   }
@@ -209,7 +240,7 @@ function camposDetalle(html: string): string[] {
     if (fin === -1) {
       break;
     }
-    const texto = htmlATexto(html.slice(desde, fin));
+    const texto = htmlATextoLineal(html.slice(desde, fin));
     if (texto !== "" && texto.length <= MAX_CARACTERES_CAMPO && !campos.includes(texto)) {
       campos.push(texto);
     }
