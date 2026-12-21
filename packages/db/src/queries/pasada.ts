@@ -64,12 +64,24 @@ export interface PendientePuntuar {
   url: string;
 }
 
-/** Numero de ejecuciones con inicio mayor o igual a la fecha indicada. */
+// Marca (mensaje de un error con empresaId 0) de las ejecuciones lanzadas a mano solo para
+// puntuar pendientes. No cuentan para el cupo diario de pasadas y no se muestran como error.
+export const MARCA_PUNTUAR_PENDIENTES = "puntuar-pendientes";
+
+/**
+ * Numero de ejecuciones con inicio mayor o igual a la fecha indicada. Las ejecuciones de
+ * puntuar pendientes (con la marca) no cuentan: no consultan portales.
+ */
 export async function contarEjecucionesDesde(db: Db, desde: Date): Promise<number> {
   const [fila] = await db
     .select({ total: sql<number>`count(*)`.mapWith(Number) })
     .from(ejecuciones)
-    .where(gte(ejecuciones.inicio, desde));
+    .where(
+      and(
+        gte(ejecuciones.inicio, desde),
+        sql`not (${ejecuciones.errores} @> ${JSON.stringify([{ empresaId: 0, mensaje: MARCA_PUNTUAR_PENDIENTES }])}::jsonb)`,
+      ),
+    );
   return fila?.total ?? 0;
 }
 
@@ -269,6 +281,38 @@ export function crearRepositorioPasada(db: Db) {
       errores: ErrorEjecucion[],
     ): Promise<void> {
       await db.update(ejecuciones).set({ fin, resultado, errores }).where(eq(ejecuciones.id, id));
+    },
+  };
+}
+
+// Repositorio de la ejecucion "puntuar pendientes": sin empresas aprobadas (no se consulta
+// ningun portal) y con la ejecucion marcada para no contar en el cupo de pasadas.
+export function crearRepositorioPuntuarPendientes(db: Db) {
+  const base = crearRepositorioPasada(db);
+  const marca: ErrorEjecucion = { empresaId: 0, mensaje: MARCA_PUNTUAR_PENDIENTES };
+  return {
+    ...base,
+    async listarEmpresasAprobadas(): Promise<EmpresaAprobada[]> {
+      return [];
+    },
+    async iniciarEjecucion(inicio: Date): Promise<number> {
+      const [fila] = await db
+        .insert(ejecuciones)
+        .values({ inicio, errores: [marca] })
+        .returning({ id: ejecuciones.id });
+
+      if (!fila) {
+        throw new Error("[ERROR] iniciarEjecucion no devolvio ninguna fila");
+      }
+      return fila.id;
+    },
+    async finalizarEjecucion(
+      id: number,
+      fin: Date,
+      resultado: ResultadoEjecucion,
+      errores: ErrorEjecucion[],
+    ): Promise<void> {
+      await base.finalizarEjecucion(id, fin, resultado, [marca, ...errores]);
     },
   };
 }

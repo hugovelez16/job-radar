@@ -258,6 +258,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas de ejecuciones", () =
       duracionMs: 45_000,
       resultado: "parcial",
       ofertasNuevas: 1,
+      tipo: "pasada",
       errores: [
         {
           empresaId: empresaB,
@@ -295,6 +296,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas de ejecuciones", () =
       duracionMs: 90_000,
       resultado: "ok",
       ofertasNuevas: 2,
+      tipo: "pasada",
       errores: [],
     });
   });
