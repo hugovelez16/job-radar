@@ -28,6 +28,7 @@ Como `worker` depende de que `migrate` termine bien, un fallo de migracion impid
 - Solo avisa cuando falla la aplicacion de migraciones, no en `--registrar-hasta`, ni con `DATABASE_URL` ausente ni con argumentos invalidos.
 - Nunca cambia el resultado: si Telegram falla o tarda mas de 10 s, escribe un `[WARNING]` generico (sin el mensaje del error, que puede llevar el token en la URL) y el proceso termina igualmente con codigo 1.
 - Sin `TELEGRAM_BOT_TOKEN` o `TELEGRAM_CHAT_ID` no avisa y el comportamiento es el de siempre.
+- Ademas del aviso, registra una incidencia `worker.migracion` (ADR-0007) con el codigo de error de PostgreSQL si lo hay, sin texto del error ni secretos; la web la sirve al agente cuando vuelve a arrancar.
 
 Decision sobre la credencial (CLAUDE.md regla 8): `migrate` recibe `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` por variables de entorno, las mismas que ya tiene `worker`, tomadas de los secretos de Komodo del stack; no se usa fichero ni secreto aparte. Se acepta ampliar los secretos de este servicio porque es de un solo uso, no escucha en ningun puerto, no ejecuta codigo de ofertas ni de modelos, solo envia un texto fijo y el token solo permite escribir a ese chat. Mitigaciones: el token nunca se escribe en logs ni en el mensaje, y `cap_drop: [ALL]` y `no-new-privileges` siguen activos. La alternativa de que otro servicio observe `migrate` (por ejemplo un contenedor extra con el token) anade una pieza permanente y mas superficie.
 

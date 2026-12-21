@@ -129,6 +129,30 @@ describe("ejecutarCli sin base de datos", () => {
     expect(salida.errores.join("\n")).toContain("[ERROR]");
   });
 
+  it("pasa a avisar el error que causo el fallo de la migracion", async () => {
+    const salida = crearSalida();
+    const avisar = vi.fn<(error: unknown) => Promise<void>>(async () => undefined);
+
+    const codigo = await ejecutarCli([], { DATABASE_URL: URL_INALCANZABLE }, salida, { avisar });
+
+    expect(codigo).toBe(1);
+    expect(avisar).toHaveBeenCalledTimes(1);
+    expect(avisar.mock.calls[0]).toHaveLength(1);
+    expect(avisar.mock.calls[0][0]).toBeInstanceOf(Error);
+  });
+
+  it("mantiene el codigo de salida 1 si avisar recibe el error y rechaza", async () => {
+    const salida = crearSalida();
+    const avisar = vi.fn<(error: unknown) => Promise<void>>(async () => {
+      throw new Error("telegram no responde");
+    });
+
+    const codigo = await ejecutarCli([], { DATABASE_URL: URL_INALCANZABLE }, salida, { avisar });
+
+    expect(codigo).toBe(1);
+    expect(avisar.mock.calls[0][0]).toBeInstanceOf(Error);
+  });
+
   it("no invoca avisar si falta DATABASE_URL", async () => {
     const salida = crearSalida();
     const avisar = vi.fn(async () => undefined);
