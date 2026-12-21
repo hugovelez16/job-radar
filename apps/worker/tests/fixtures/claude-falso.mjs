@@ -328,6 +328,16 @@ switch (modo) {
   case "lento":
     setTimeout(() => responder(resultadoOk), 10_000);
     break;
+  case "lento_con_usage":
+    // Escribe el sobre con usage y no termina: el tiempo de espera lo corta con la salida ya recibida.
+    process.stdout.write(`${JSON.stringify({ ...resultadoOk, usage: usoFalso, total_cost_usd: 0.0123 })}\n`);
+    setTimeout(() => process.exit(0), 10_000);
+    break;
+  case "salida_1_con_usage":
+    // Escribe el sobre con usage y termina con codigo 1.
+    process.stdout.write(`${JSON.stringify({ ...resultadoOk, usage: usoFalso, total_cost_usd: 0.0123 })}\n`);
+    process.exit(1);
+    break;
   default:
     process.stderr.write(`Modo desconocido: ${modo}\n`);
     process.exit(2);

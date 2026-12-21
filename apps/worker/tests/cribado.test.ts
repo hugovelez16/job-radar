@@ -180,6 +180,92 @@ describe("cribarOfertas y consumo de tokens", () => {
   });
 });
 
+describe("cribarOfertas: timeout, fallo y consumo de tokens", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Uso del fixture con usage: entrada 2000 (1200 + 300 + 500) y salida 250.
+  const CONSUMO_ESPERADO = { tokensEntrada: 2000, tokensSalida: 250, costeUsd: "0.0123" };
+
+  function conConfig(modo: string, config: Partial<OpcionesPuntuacion["config"]> = {}, tope = new TopeDiario(30)) {
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    const base = opciones(modo, tope).opciones;
+    return {
+      opciones: { ...base, config: { ...base.config, ...config }, registrarConsumo },
+      registrarConsumo,
+      tope,
+    };
+  }
+
+  it("timeout con usage en la salida suma el usage real y registra con finalidad cribado", async () => {
+    // El fixture escribe el sobre con usage antes de quedarse colgado; 1500 ms da margen para que llegue.
+    const { opciones: op, registrarConsumo, tope } = conConfig("lento_con_usage", { timeoutMs: 1500 });
+
+    const resultado = await cribarOfertas([entrada(1, "Ingeniero DevOps")], op, CONFIG_CRIBADO);
+
+    expect(resultado).toMatchObject({ llamadas: 1, fallos: 1 });
+    expect(resultado.decisiones.size).toBe(0);
+    expect(tope.tokensUsados()).toBe(2250);
+    expect(registrarConsumo).toHaveBeenCalledWith("cribado", CONSUMO_ESPERADO);
+  });
+
+  it("timeout sin usage suma la estimacion y no registra consumo", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { opciones: op, registrarConsumo, tope } = conConfig("lento", { timeoutMs: 200 });
+
+    const resultado = await cribarOfertas([entrada(1, "Ingeniero DevOps")], op, CONFIG_CRIBADO);
+
+    expect(resultado).toMatchObject({ fallos: 1 });
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("codigo de salida distinto de cero con usage suma el usage y registra", async () => {
+    const { opciones: op, registrarConsumo, tope } = conConfig("salida_1_con_usage");
+
+    const resultado = await cribarOfertas([entrada(1, "Ingeniero DevOps")], op, CONFIG_CRIBADO);
+
+    expect(resultado).toMatchObject({ fallos: 1 });
+    expect(tope.tokensUsados()).toBe(2250);
+    expect(registrarConsumo).toHaveBeenCalledWith("cribado", CONSUMO_ESPERADO);
+  });
+
+  it("codigo de salida distinto de cero sin usage suma la estimacion", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { opciones: op, registrarConsumo, tope } = conConfig("salida_1");
+
+    await cribarOfertas([entrada(1, "Ingeniero DevOps")], op, CONFIG_CRIBADO);
+
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("ejecutable inexistente cuenta un fallo sin sumar tokens ni registrar consumo", async () => {
+    const { opciones: op, registrarConsumo, tope } = conConfig("ok", {
+      ejecutable: join(dirTemporal, "no-existe", "claude"),
+    });
+
+    const resultado = await cribarOfertas([entrada(1, "Ingeniero DevOps")], op, CONFIG_CRIBADO);
+
+    expect(resultado).toMatchObject({ llamadas: 1, fallos: 1 });
+    expect(resultado.decisiones.size).toBe(0);
+    expect(tope.tokensUsados()).toBe(0);
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("tras un timeout no lanza mas lotes aunque queden ofertas", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { opciones: op, tope } = conConfig("lento", { timeoutMs: 200 });
+    const entradas = [1, 2, 3].map((id) => entrada(id, "Dev"));
+
+    const resultado = await cribarOfertas(entradas, op, { modelo: "haiku", tamanoLote: 1 });
+
+    expect(resultado).toMatchObject({ llamadas: 1, fallos: 1 });
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
+  });
+});
+
 describe("leerConfigCribado", () => {
   it("usa haiku y 40 por lote por defecto", () => {
     expect(leerConfigCribado({})).toEqual({ modelo: "haiku", tamanoLote: 40 });

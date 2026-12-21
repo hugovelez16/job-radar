@@ -9,9 +9,11 @@ import { TopeDiario } from "./claude.js";
 // Tope diario de llamadas a claude -p, persistido en base de datos.
 //
 // Cuentan las ofertas extraidas hoy (dia UTC) mas las puntuaciones legacy sin
-// extraccion. LIMITACION (decision del propietario, issue 49): una llamada
-// fallida no deja rastro y, tras un reinicio, no cuenta. Por eso un crash-loop
-// con fallos puede superar el tope diario.
+// extraccion. LIMITACION (decision del propietario, issue 49): tras un reinicio,
+// una llamada fallida no cuenta como llamada (no deja fila de extraccion ni de
+// asistente), aunque sus tokens reales si cuentan desde consumo_claude. La
+// estimacion sin usage no se persiste. Por eso un crash-loop con fallos puede
+// superar el tope diario de llamadas.
 //
 // El asistente (ADR-0006, punto 7) comparte este tope: se suman las llamadas del
 // asistente del dia UTC (filas `asistente_mensajes` de rol `asistente`, de

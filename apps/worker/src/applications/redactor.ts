@@ -4,9 +4,8 @@
 // con extraerCorreoContacto sobre el texto de la oferta.
 
 import { z } from "zod";
-import { leerConsumoSalida } from "../scoring/consumo.js";
 import {
-  contabilizarConsumo,
+  contabilizarEjecucion,
   ejecutar,
   entornoMinimo,
   type ConfigClaude,
@@ -186,20 +185,19 @@ export async function redactarCarta(
       entorno,
       config.timeoutMs,
     );
+    // El consumo se cuenta antes de validar el estado o la salida: la llamada gasto tokens igualmente.
+    await contabilizarEjecucion(
+      (cantidad) => opciones.tope.registrarTokens(cantidad),
+      "redaccion",
+      ejecucion,
+      opciones.registrarConsumo,
+    );
     if (ejecucion.estado === "timeout") {
       return error("timeout", "Tiempo de espera agotado");
     }
     if (ejecucion.estado === "fallo") {
       return error("fallo_ejecucion", ocultar(ejecucion.detalle));
     }
-
-    // El consumo se cuenta antes de validar la salida: la llamada gasto tokens igualmente.
-    await contabilizarConsumo(
-      (cantidad) => opciones.tope.registrarTokens(cantidad),
-      "redaccion",
-      leerConsumoSalida(ejecucion.stdout),
-      opciones.registrarConsumo,
-    );
 
     let sobre: unknown;
     try {

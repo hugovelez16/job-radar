@@ -190,10 +190,11 @@ export interface TopesTokens {
 
 // Tope diario de llamadas y, opcionalmente, de tokens a claude -p, por dia UTC.
 // Se reinicia al cambiar de dia.
-// LIMITACION (issue 49): tras un reinicio, el contador inicial se toma de las
-// extracciones persistidas (ver scoring/tope.ts). Las llamadas fallidas
-// (sin_puntuar) no dejan rastro y no cuentan, por lo que un crash-loop con
-// fallos puede superar el tope diario.
+// LIMITACION (issue 49): tras un reinicio, el contador de llamadas se toma de las
+// extracciones y del asistente persistidos hoy (ver scoring/tope.ts), asi que una
+// llamada fallida no cuenta como llamada. Sus tokens reales si se persisten en
+// consumo_claude (con registrarConsumo) y vuelven a contar; la estimacion de
+// tokens sin usage no se persiste y se pierde al reiniciar.
 export class TopeDiario {
   private readonly maximo: number;
   private readonly maximoTokens: number | undefined;
@@ -281,9 +282,12 @@ export async function contabilizarConsumo(
   }
 }
 
+// Resultado de un proceso lanzado. `stdout` es lo recibido hasta el final, aunque el estado sea
+// de fallo o timeout: el sobre del CLI puede traer el uso de tokens de una llamada ya gastada.
+// `sinProceso` es true solo si el proceso no llego a lanzarse (no hay consumo que contar).
 export type Ejecucion =
-  | { estado: "timeout" }
-  | { estado: "fallo"; detalle: string }
+  | { estado: "timeout"; stdout: string }
+  | { estado: "fallo"; detalle: string; stdout: string; sinProceso: boolean }
   | { estado: "terminada"; stdout: string };
 
 function mensajeError(error: unknown): string {
@@ -308,7 +312,7 @@ export function ejecutar(
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (error) {
-      resolver({ estado: "fallo", detalle: mensajeError(error) });
+      resolver({ estado: "fallo", detalle: mensajeError(error), stdout: "", sinProceso: true });
       return;
     }
 
@@ -329,7 +333,7 @@ export function ejecutar(
 
     const temporizador = setTimeout(() => {
       hijo.kill("SIGKILL");
-      terminar({ estado: "timeout" });
+      terminar({ estado: "timeout", stdout });
     }, timeoutMs);
 
     // EPIPE: el hijo cerro stdin antes de leer la oferta. El resultado lo
@@ -345,7 +349,12 @@ export function ejecutar(
       bytesStdout += Buffer.byteLength(trozo, "utf8");
       if (bytesStdout > MAX_BYTES_SALIDA) {
         hijo.kill("SIGKILL");
-        terminar({ estado: "fallo", detalle: "Salida del CLI demasiado grande" });
+        terminar({
+          estado: "fallo",
+          detalle: "Salida del CLI demasiado grande",
+          stdout,
+          sinProceso: false,
+        });
         return;
       }
       stdout += trozo;
@@ -360,8 +369,14 @@ export function ejecutar(
       stderr += trozo;
     });
 
+    // Sin pid, el sistema no llego a crear el proceso (p. ej. ENOENT).
     hijo.on("error", (error) => {
-      terminar({ estado: "fallo", detalle: mensajeError(error) });
+      terminar({
+        estado: "fallo",
+        detalle: mensajeError(error),
+        stdout,
+        sinProceso: hijo.pid === undefined,
+      });
     });
     hijo.on("close", (codigo) => {
       if (codigo === 0) {
@@ -370,10 +385,26 @@ export function ejecutar(
         terminar({
           estado: "fallo",
           detalle: `Codigo de salida ${String(codigo)}. ${stderr.trim()}`,
+          stdout,
+          sinProceso: false,
         });
       }
     });
   });
+}
+
+// Cuenta el consumo de una ejecucion, sea cual sea su estado. Sin proceso lanzado no hay
+// consumo que contar: no suma, no registra y no avisa.
+export async function contabilizarEjecucion(
+  sumarTokens: (cantidad: number) => void,
+  finalidad: FinalidadConsumo,
+  ejecucion: Ejecucion,
+  registrar?: RegistrarConsumo,
+): Promise<void> {
+  if (ejecucion.estado === "fallo" && ejecucion.sinProceso) {
+    return;
+  }
+  await contabilizarConsumo(sumarTokens, finalidad, leerConsumoSalida(ejecucion.stdout), registrar);
 }
 
 function limitarDetalle(texto: string): string {
@@ -438,21 +469,21 @@ export async function puntuarOferta(
     config.timeoutMs,
   );
 
+  // El consumo se cuenta antes de validar la salida o el estado: la llamada gasto tokens aunque
+  // el CLI reporte error, agote el tiempo o devuelva una salida no valida.
+  await contabilizarEjecucion(
+    (cantidad) => opciones.tope.registrarTokens(cantidad),
+    opciones.finalidad ?? "extraccion",
+    ejecucion,
+    opciones.registrarConsumo,
+  );
+
   if (ejecucion.estado === "timeout") {
     return sinPuntuar("timeout", "Tiempo de espera agotado");
   }
   if (ejecucion.estado === "fallo") {
     return sinPuntuar("fallo_ejecucion", redactar(ejecucion.detalle));
   }
-
-  // El consumo se cuenta antes de validar la salida: la llamada gasto tokens aunque el CLI
-  // reporte error o devuelva una salida no valida.
-  await contabilizarConsumo(
-    (cantidad) => opciones.tope.registrarTokens(cantidad),
-    opciones.finalidad ?? "extraccion",
-    leerConsumoSalida(ejecucion.stdout),
-    opciones.registrarConsumo,
-  );
 
   let sobre: unknown;
   try {

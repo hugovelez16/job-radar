@@ -1,12 +1,11 @@
 import { z } from "zod";
 import {
-  contabilizarConsumo,
+  contabilizarEjecucion,
   ejecutar,
   entornoMinimo,
   leerEntero,
   type OpcionesPuntuacion,
 } from "./claude.js";
-import { leerConsumoSalida } from "./consumo.js";
 import { neutralizar } from "./prompt.js";
 
 // Cribado previo (CLAUDE.md regla 10): una llamada barata por lote decide si una oferta tiene algo
@@ -200,19 +199,17 @@ export async function cribarOfertas(
       entorno,
       opciones.config.timeoutMs,
     );
+    // El lote gasto tokens aunque su salida no sirva o agote el tiempo: se cuentan antes de descartarlo.
+    await contabilizarEjecucion(
+      (cantidad) => opciones.tope.registrarTokens(cantidad),
+      "cribado",
+      ejecucion,
+      opciones.registrarConsumo,
+    );
     const decisiones =
       ejecucion.estado === "terminada"
         ? leerDecisiones(ejecucion.stdout, new Set(lote.map((entrada) => entrada.id)))
         : null;
-    // El lote gasto tokens aunque su salida no sirva: se cuentan antes de descartarlo.
-    if (ejecucion.estado === "terminada") {
-      await contabilizarConsumo(
-        (cantidad) => opciones.tope.registrarTokens(cantidad),
-        "cribado",
-        leerConsumoSalida(ejecucion.stdout),
-        opciones.registrarConsumo,
-      );
-    }
     if (decisiones === null) {
       resultado.fallos += 1;
       break;

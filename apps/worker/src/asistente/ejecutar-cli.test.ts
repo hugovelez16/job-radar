@@ -100,6 +100,8 @@ describe("ejecutarCli", () => {
   let durmiente = "";
   let basura = "";
   let fallo = "";
+  let parcial = "";
+  let falloConSalida = "";
 
   async function script(nombre: string, cuerpo: string): Promise<string> {
     const ruta = join(dir, nombre);
@@ -127,6 +129,15 @@ process.stdin.on("end", () => {
     durmiente = await script("durmiente.cjs", "setTimeout(() => {}, 30000);");
     basura = await script("basura.cjs", 'process.stdout.write("esto no es json");');
     fallo = await script("fallo.cjs", 'process.stderr.write("roto"); process.exit(3);');
+    parcial = await script(
+      "parcial.cjs",
+      'process.stdout.write(JSON.stringify({ result: "parcial", is_error: false, usage: { input_tokens: 7 } }));' +
+        " setTimeout(() => {}, 30000);",
+    );
+    falloConSalida = await script(
+      "fallo-con-salida.cjs",
+      'process.stdout.write(JSON.stringify({ result: "error", is_error: true, usage: { input_tokens: 7 } })); process.exit(3);',
+    );
   });
 
   afterAll(async () => {
@@ -179,11 +190,26 @@ process.stdin.on("end", () => {
       cwd: dir,
       timeoutMs: 300,
     });
-    expect(r).toEqual({ estado: "timeout" });
+    expect(r).toEqual({ estado: "timeout", stdout: "" });
     expect(Date.now() - inicio).toBeLessThan(10000);
   });
 
-  it("devuelve fallo si el ejecutable no existe, sin rechazar", async () => {
+  it("el timeout conserva el stdout recibido hasta ese momento", async () => {
+    const r = await ejecutarCli({
+      ejecutable: parcial,
+      argumentos: [],
+      entrada: "",
+      entorno: { PATH: process.env.PATH ?? "" },
+      cwd: dir,
+      timeoutMs: 1500,
+    });
+    expect(r.estado).toBe("timeout");
+    if (r.estado === "timeout") {
+      expect(JSON.parse(r.stdout)).toMatchObject({ usage: { input_tokens: 7 } });
+    }
+  });
+
+  it("devuelve fallo con sinProceso true si el ejecutable no existe, sin rechazar", async () => {
     const r = await ejecutarCli({
       ejecutable: join(dir, "no-existe"),
       argumentos: [],
@@ -192,10 +218,10 @@ process.stdin.on("end", () => {
       cwd: dir,
       timeoutMs: 5000,
     });
-    expect(r.estado).toBe("fallo");
+    expect(r).toMatchObject({ estado: "fallo", sinProceso: true, stdout: "" });
   });
 
-  it("devuelve fallo con codigo de salida distinto de cero", async () => {
+  it("devuelve fallo con codigo de salida distinto de cero, con sinProceso false y stdout vacio", async () => {
     const r = await ejecutarCli({
       ejecutable: fallo,
       argumentos: [],
@@ -207,6 +233,24 @@ process.stdin.on("end", () => {
     expect(r.estado).toBe("fallo");
     if (r.estado === "fallo") {
       expect(r.detalle).toContain("3");
+      expect(r.sinProceso).toBe(false);
+      expect(r.stdout).toBe("");
+    }
+  });
+
+  it("un codigo de salida distinto de cero conserva el stdout para contar el consumo", async () => {
+    const r = await ejecutarCli({
+      ejecutable: falloConSalida,
+      argumentos: [],
+      entrada: "",
+      entorno: { PATH: process.env.PATH ?? "" },
+      cwd: dir,
+      timeoutMs: 5000,
+    });
+    expect(r.estado).toBe("fallo");
+    if (r.estado === "fallo") {
+      expect(r.sinProceso).toBe(false);
+      expect(JSON.parse(r.stdout)).toMatchObject({ usage: { input_tokens: 7 } });
     }
   });
 
