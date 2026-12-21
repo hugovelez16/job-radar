@@ -4,6 +4,8 @@
 
 import { z } from "zod";
 import { normalizarNombre, slugsCandidatos } from "./discovery/normalizar.js";
+import { describirError } from "./incidencias/paquete.js";
+import { secretosDeEntorno } from "./incidencias/sanear.js";
 
 export interface SemillaPerfil {
   nombre: string;
@@ -70,6 +72,8 @@ export interface OpcionesSembrar {
   atsConConector: ReadonlySet<string>;
   sondear: (slugs: readonly string[]) => Promise<AtsSondeado | null>;
   log?: LoggerSemillas;
+  // Valores a ocultar en los errores impresos. Por defecto, los del entorno del proceso.
+  secretos?: readonly string[];
 }
 
 const logPorDefecto: LoggerSemillas = {
@@ -130,10 +134,6 @@ function nombreDeEntrada(entrada: unknown): string | null {
   return null;
 }
 
-function mensajeDe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * Lee la seccion `empresas_semilla` del perfil. Las entradas invalidas se omiten con un
  * aviso; sin seccion o si no es una lista, devuelve una lista vacia.
@@ -175,6 +175,7 @@ export function leerSemillas(
 export async function sembrarEmpresas(opciones: OpcionesSembrar): Promise<ResumenSiembra> {
   const { semillas, repositorio, atsConConector, sondear } = opciones;
   const log = opciones.log ?? logPorDefecto;
+  const secretos = opciones.secretos ?? secretosDeEntorno(process.env);
   const resumen: ResumenSiembra = {
     existentes: 0,
     aprobadas: 0,
@@ -244,7 +245,9 @@ export async function sembrarEmpresas(opciones: OpcionesSembrar): Promise<Resume
           resumen.existentes++;
         }
       } catch (error) {
-        log.error(`[ERROR] Semilla "${semilla.nombre}" no procesada: ${mensajeDe(error)}`);
+        log.error(
+          `[ERROR] Semilla "${semilla.nombre}" no procesada: ${describirError(error, secretos)}`,
+        );
         resumen.errores++;
       }
       continue;
@@ -306,7 +309,9 @@ export async function sembrarEmpresas(opciones: OpcionesSembrar): Promise<Resume
         }
       }
     } catch (error) {
-      log.error(`[ERROR] Semilla "${semilla.nombre}" no procesada: ${mensajeDe(error)}`);
+      log.error(
+        `[ERROR] Semilla "${semilla.nombre}" no procesada: ${describirError(error, secretos)}`,
+      );
       resumen.errores++;
     }
   }
