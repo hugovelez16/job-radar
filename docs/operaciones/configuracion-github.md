@@ -74,6 +74,8 @@ Las siguientes variables son opcionales y publicas: en Komodo van en claro dentr
 | `CLAUDE_TIMEOUT_MS` | `120000` | Entero `>= 1` (tiempo maximo por llamada en milisegundos) |
 | `JOB_RADAR_HORAS` | `08:00,20:00` | Hasta dos horas `HH:MM` separadas por coma en `Europe/Madrid` |
 
+`CLAUDE_MODELO_CRIBADO` (por defecto `haiku`) y `CRIBADO_TAMANO_LOTE` (entero de `1` a `50`, por defecto `40`) ajustan el cribado previo por lotes y todavia no se pasan desde `deploy/docker-compose.prod.yml`: en produccion rigen sus valores por defecto hasta que se anadan al compose.
+
 `CLAUDE_EJECUTABLE` y `JOB_RADAR_PERFIL` no se pasan desde `deploy/docker-compose.prod.yml` porque fijan el binario y el perfil empaquetado en la imagen y no deben cambiarse en produccion.
 
 Las variables del envio de candidaturas por correo (ADR-0004) —`JOB_RADAR_SMTP_HOST`, `JOB_RADAR_SMTP_PORT` (por defecto `465`), `JOB_RADAR_SMTP_USER`, `JOB_RADAR_SMTP_PASS`, `JOB_RADAR_SMTP_FROM` y `JOB_RADAR_CV_PATH`— son opcionales en `deploy/docker-compose.prod.yml` hasta que se active el envio por correo (`#54`): el stack arranca sin definirlas. Cuando se active, el worker las validara al iniciar (`leerConfigCorreo`) en lugar de exigirlas en Compose; `JOB_RADAR_SMTP_PASS` (contrasena de aplicacion) es un secreto y debe configurarse en Komodo como variable secreta (`[[...]]`), nunca en claro en `environment`.

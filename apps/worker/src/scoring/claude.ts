@@ -76,7 +76,7 @@ const VARIABLES_ENTORNO = ["PATH", "HOME", "LANG", "CLAUDE_CODE_OAUTH_TOKEN"] as
 const MAX_BYTES_SALIDA = 1024 * 1024;
 
 // Lee un entero del entorno. Lanza con el nombre de la variable si no es valido.
-function leerEntero(
+export function leerEntero(
   env: NodeJS.ProcessEnv,
   nombre: string,
   defecto: number,

@@ -9,6 +9,7 @@ import { puntuarLote, type OpcionesPuntuacion, type ResultadoPuntuacion } from "
 import { VERSION_EXTRACCION, type DatosExtraidos } from "./scoring/extraccion.js";
 import type { Perfil } from "./scoring/perfil.js";
 import { repartirPorEmpresa } from "./scoring/reparto.js";
+import { MOTIVO_CRIBADO, type FuncionCribar } from "./scoring/cribado.js";
 import { evaluarFiltroPrevio } from "./scoring/reglas.js";
 
 const PAUSA_POR_DEFECTO_MS = 5000;
@@ -130,6 +131,8 @@ export interface DependenciasPuntuacion {
   opciones: OpcionesPuntuacion;
   // Por defecto, la puntuacion real con claude -p.
   puntuarLote?: FuncionPuntuarLote;
+  // Cribado previo por lotes con un modelo pequeno. Sin esta funcion no hay cribado.
+  cribar?: FuncionCribar;
 }
 
 export interface Logger {
@@ -412,6 +415,55 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     }
   }
 
+  // Cribado previo por lotes (ofertas sin relacion con informatica). Devuelve las que siguen a la
+  // extraccion completa. Un fallo del cribado o del descarte nunca quita una oferta de la lista.
+  async function cribarPrevio(lista: CandidataPuntuar[]): Promise<CandidataPuntuar[]> {
+    const cribar = deps.puntuacion?.cribar;
+    if (cribar === undefined || lista.length === 0) {
+      return lista;
+    }
+
+    const nombres = new Map(empresas.map((empresa) => [empresa.id, empresa.nombre]));
+    let veredictos: Map<number, boolean>;
+    try {
+      const resultado = await cribar(
+        lista.map((candidata) => ({
+          id: candidata.ofertaId,
+          titulo: candidata.oferta.titulo,
+          empresa: nombres.get(candidata.empresaId) ?? candidata.oferta.slug,
+          ubicacion: candidata.oferta.ubicacion,
+        })),
+      );
+      veredictos = resultado.decisiones;
+      if (resultado.fallos > 0) {
+        log.warn(`[WARNING] Cribado previo con ${resultado.fallos} llamadas fallidas: las ofertas sin decidir siguen a la extraccion`);
+      }
+    } catch (error) {
+      log.warn(`[WARNING] Cribado previo sin ejecutar: ${error instanceof Error ? error.name : "error"}`);
+      return lista;
+    }
+
+    const siguen: CandidataPuntuar[] = [];
+    let descartadas = 0;
+    for (const candidata of lista) {
+      if (veredictos.get(candidata.ofertaId) !== false) {
+        siguen.push(candidata);
+        continue;
+      }
+      try {
+        await repo.descartarPrevio(candidata.ofertaId, MOTIVO_CRIBADO);
+        ofertasDescartadas++;
+        ofertasDescartadasPrevio++;
+        descartadas++;
+      } catch (error) {
+        log.warn(`[WARNING] Oferta ${candidata.ofertaId} sin descartar por el cribado: ${mensajeErrorBd(error)}`);
+        siguen.push(candidata);
+      }
+    }
+    log.info(`[INFO] Cribado previo: ${lista.length} ofertas, ${descartadas} descartadas`);
+    return siguen;
+  }
+
   // Puntua las candidatas: reglas, una sola llamada al lote y guardado por oferta.
   async function puntuarCandidatas(): Promise<void> {
     const dependencias = deps.puntuacion;
@@ -446,11 +498,12 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
       }
     }
 
-    if (pasan.length === 0) {
+    const aExtraer = await cribarPrevio(pasan);
+    if (aExtraer.length === 0) {
       return;
     }
 
-    const repartidas = repartirPorEmpresa(pasan);
+    const repartidas = repartirPorEmpresa(aExtraer);
 
     let resultados: ResultadoPuntuacion[];
     try {

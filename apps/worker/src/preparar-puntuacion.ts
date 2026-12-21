@@ -2,6 +2,7 @@ import type { Db } from "@job-radar/db";
 import type { DependenciasPuntuacion } from "./run.js";
 import { crearTopeDiario } from "./scoring/tope.js";
 import { entornoMinimo, leerConfigClaude } from "./scoring/claude.js";
+import { cribarOfertas, leerConfigCribado } from "./scoring/cribado.js";
 import { cargarPerfil } from "./scoring/perfil.js";
 
 function mensajeDe(error: unknown): string {
@@ -27,7 +28,13 @@ export async function prepararPuntuacion(
     const config = leerConfigClaude(env);
     // Tope partido de las puntuaciones ya persistidas hoy (dia UTC).
     const tope = await crearTopeDiario({ db, maximo: config.maxLlamadasDia, ahora });
-    return { perfil, opciones: { config, tope, entorno: entornoMinimo(env) } };
+    const configCribado = leerConfigCribado(env);
+    const opciones = { config, tope, entorno: entornoMinimo(env) };
+    return {
+      perfil,
+      opciones,
+      cribar: (entradas) => cribarOfertas(entradas, opciones, configCribado),
+    };
   } catch (error) {
     console.warn(`[WARNING] Puntuacion desactivada: ${mensajeDe(error)}`);
     return null;
