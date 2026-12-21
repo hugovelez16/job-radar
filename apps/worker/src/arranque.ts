@@ -44,6 +44,7 @@ import {
 import { crearComandosIncidencias } from "./incidencias/comandos.js";
 import { avisadorConContexto, contextoDeResumen } from "./incidencias/contexto.js";
 import { crearAvisadorConIncidencias, type AvisadorIncidencias } from "./incidencias/emisor.js";
+import { describirError } from "./incidencias/paquete.js";
 import { secretosDeEntorno } from "./incidencias/sanear.js";
 import { leerConfigBot, type ConfigBot } from "./bot/config.js";
 import { enviarCandidatas } from "./bot/enviar-candidatas.js";
@@ -67,29 +68,22 @@ function esperar(ms: number): Promise<void> {
   return new Promise((resolver) => setTimeout(resolver, ms));
 }
 
-function mensajeDe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-// Oculta el token del bot si aparece en un mensaje de error.
-function sanearToken(mensaje: string, token: string): string {
-  return token === "" ? mensaje : mensaje.split(token).join("***");
-}
-
 // Envia a Telegram las candidatas creadas desde `inicio`, con botones para decidir.
 // Un fallo se registra y no interrumpe el worker.
 async function enviarCandidatasDescubiertas(
   db: ReturnType<typeof createDb>["db"],
   configBot: ConfigBot,
   inicio: Date,
+  secretos: readonly string[],
 ): Promise<void> {
   try {
     const cliente = crearClienteTelegram({ token: configBot.token });
     const candidatas = await listarCandidatasDesde(db, inicio);
     await enviarCandidatas({ cliente, chatId: configBot.chatId, candidatas });
   } catch (error) {
-    const mensaje = sanearToken(mensajeDe(error), configBot.token);
-    console.error(`[ERROR] No se pudo enviar las empresas candidatas de Telegram: ${mensaje}`);
+    console.error(
+      `[ERROR] No se pudo enviar las empresas candidatas de Telegram: ${describirError(error, secretos)}`,
+    );
   }
 }
 
@@ -98,6 +92,7 @@ async function ejecutarDescubrimiento(
   db: ReturnType<typeof createDb>["db"],
   env: NodeJS.ProcessEnv,
   configBot: ConfigBot | null,
+  secretos: readonly string[],
 ): Promise<void> {
   try {
     const ruta = env.JOB_RADAR_PERFIL ?? "config/perfil.yaml";
@@ -114,10 +109,12 @@ async function ejecutarDescubrimiento(
       },
     });
     if (configBot !== null) {
-      await enviarCandidatasDescubiertas(db, configBot, inicio);
+      await enviarCandidatasDescubiertas(db, configBot, inicio, secretos);
     }
   } catch (error) {
-    console.error(`[ERROR] Fallo en el descubrimiento de empresas: ${mensajeDe(error)}`);
+    console.error(
+      `[ERROR] Fallo en el descubrimiento de empresas: ${describirError(error, secretos)}`,
+    );
   }
 }
 
@@ -127,6 +124,7 @@ async function sembrarDesdePerfil(
   db: ReturnType<typeof createDb>["db"],
   env: NodeJS.ProcessEnv,
   configBot: ConfigBot | null,
+  secretos: readonly string[],
 ): Promise<void> {
   try {
     // Margen de un minuto: creada_en la fija PostgreSQL y su reloj puede ir adelantado.
@@ -152,12 +150,13 @@ async function sembrarDesdePerfil(
         );
         await enviarCandidatas({ cliente, chatId: configBot.chatId, candidatas });
       } catch (error) {
-        const mensaje = sanearToken(mensajeDe(error), configBot.token);
-        console.error(`[ERROR] No se pudo enviar las empresas sembradas de Telegram: ${mensaje}`);
+        console.error(
+          `[ERROR] No se pudo enviar las empresas sembradas de Telegram: ${describirError(error, secretos)}`,
+        );
       }
     }
   } catch (error) {
-    console.error(`[ERROR] Fallo en la siembra de empresas: ${mensajeDe(error)}`);
+    console.error(`[ERROR] Fallo en la siembra de empresas: ${describirError(error, secretos)}`);
   }
 }
 
@@ -180,6 +179,11 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
       "[WARNING] Bot de Telegram desactivado (sin TELEGRAM_BOT_TOKEN ni TELEGRAM_CHAT_ID)",
     );
   }
+  // Valores que no deben aparecer en ningun registro de error del arranque.
+  const secretos = [
+    ...secretosDeEntorno(env),
+    ...(configBot === null ? [] : [configBot.token]),
+  ].filter((secreto) => secreto !== "");
 
   // Avisos de errores bloqueantes por Telegram. Sin bot no hay aviso, pero la incidencia se registra igual.
   const avisadorTelegram: Avisador | null =
@@ -211,14 +215,14 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
   });
   // Un error en un cliente inactivo del pool no debe tumbar el proceso.
   pool.on("error", (error: Error) => {
-    console.error(`[ERROR] Error en el pool de base de datos: ${error.message}`);
+    console.error(`[ERROR] Error en el pool de base de datos: ${describirError(error, secretos)}`);
     void avisador.fallo(
       "bd_inaccesible",
       "Error en el pool de conexiones de la base de datos",
       { error },
     );
   });
-  await sembrarDesdePerfil(db, env, configBot);
+  await sembrarDesdePerfil(db, env, configBot, secretos);
   const puntuacion = await prepararPuntuacion(env, db);
   // Sin token solo se arregla reiniciando el worker, asi que no hay "recuperada" en este proceso.
   if (puntuacion === null && !env.CLAUDE_CODE_OAUTH_TOKEN) {
@@ -296,7 +300,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
           candidaturas: candidaturas?.acciones,
           incidencias: comandosIncidencias,
           onError: (error) => {
-            const mensaje = sanearToken(mensajeDe(error), configBot.token);
+            const mensaje = describirError(error, secretos);
             if (mensaje.includes("HTTP 409")) {
               console.error(
                 `[ERROR] Escucha de botones de Telegram: conflicto 409, otro proceso sondea con el mismo token (${mensaje})`,
@@ -424,7 +428,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
           const inicio = new Date();
           await ejecutarPasadaCompleta();
           if (esPasadaDeDescubrimiento(inicio, horas, ZONA_POR_DEFECTO)) {
-            await ejecutarDescubrimiento(db, env, configBot);
+            await ejecutarDescubrimiento(db, env, configBot, secretos);
           }
         }).then(() => undefined),
       );
@@ -433,7 +437,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
       }
     },
     onError: (error) => {
-      console.error(`[ERROR] Fallo en la pasada programada: ${mensajeDe(error)}`);
+      console.error(`[ERROR] Fallo en la pasada programada: ${describirError(error, secretos)}`);
       // Si la pasada ya aviso con su causa concreta, no se duplica con el aviso del planificador.
       if (!erroresAvisados.has(error as object)) {
         void avisador.fallo("scheduler", "Fallo en la pasada programada del planificador", {
@@ -452,7 +456,9 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
   try {
     primerArranque = await esPrimerArranque((desde) => contarEjecucionesDesde(db, desde));
   } catch (error) {
-    console.error(`[ERROR] No se pudo comprobar el primer arranque: ${mensajeDe(error)}`);
+    console.error(
+      `[ERROR] No se pudo comprobar el primer arranque: ${describirError(error, secretos)}`,
+    );
   }
   if (primerArranque) {
     console.log("[INFO] Primer arranque: sin ejecuciones registradas, se lanza una pasada");
@@ -472,7 +478,9 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
         }
       })
       .catch((error: unknown) => {
-        console.error(`[ERROR] Fallo en la pasada del primer arranque: ${mensajeDe(error)}`);
+        console.error(
+          `[ERROR] Fallo en la pasada del primer arranque: ${describirError(error, secretos)}`,
+        );
       });
   }
 
@@ -490,14 +498,18 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
       .then(() =>
         // Un fallo al detener el asistente no debe impedir el cierre del pool.
         asistente?.detener().catch((error: unknown) => {
-          console.error(`[ERROR] No se pudo detener el asistente: ${mensajeDe(error)}`);
+          console.error(
+            `[ERROR] No se pudo detener el asistente: ${describirError(error, secretos)}`,
+          );
         }),
       )
       .then(() => candidaturas?.cerrar())
       .then(() => vigilancia?.detener())
       .then(() => pool.end())
       .catch((error: unknown) => {
-        console.error(`[ERROR] No se pudo cerrar el pool de base de datos: ${mensajeDe(error)}`);
+        console.error(
+          `[ERROR] No se pudo cerrar el pool de base de datos: ${describirError(error, secretos)}`,
+        );
         process.exitCode = 1;
       })
       .finally(() => {
