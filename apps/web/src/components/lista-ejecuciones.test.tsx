@@ -13,6 +13,7 @@ function ejecucionDePrueba(
     duracionMs: 85_000,
     resultado: "ok",
     ofertasNuevas: 3,
+    tipo: "pasada",
     errores: [],
     ...sobrescribe,
   };

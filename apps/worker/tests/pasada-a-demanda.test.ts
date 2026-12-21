@@ -191,4 +191,82 @@ describe("crearCandado", () => {
     await expect(candado.enExclusiva(fn)).resolves.toBe(true);
     expect(fn).toHaveBeenCalledTimes(1);
   });
+
+  describe("adquirir", () => {
+    it("con el candado libre devuelve una funcion liberar y bloquea hasta llamarla", () => {
+      const candado = crearCandado();
+
+      const liberar = candado.adquirir();
+      expect(typeof liberar).toBe("function");
+      expect(candado.adquirir()).toBeNull();
+
+      liberar?.();
+      expect(candado.adquirir()).not.toBeNull();
+    });
+
+    it("con el candado ocupado devuelve null", () => {
+      const candado = crearCandado();
+      candado.adquirir();
+
+      expect(candado.adquirir()).toBeNull();
+      expect(candado.adquirir()).toBeNull();
+    });
+
+    it("liberar es idempotente: una segunda llamada no libera un candado tomado despues", () => {
+      const candado = crearCandado();
+      const primera = candado.adquirir();
+      primera?.();
+      const segunda = candado.adquirir();
+      expect(segunda).not.toBeNull();
+
+      primera?.();
+
+      expect(candado.adquirir()).toBeNull();
+      segunda?.();
+      expect(candado.adquirir()).not.toBeNull();
+    });
+
+    it("con una ejecucion en curso por enExclusiva devuelve null", async () => {
+      const candado = crearCandado();
+      let terminar!: () => void;
+      const enCurso = candado.enExclusiva(
+        () =>
+          new Promise<void>((resolver) => {
+            terminar = resolver;
+          }),
+      );
+
+      expect(candado.adquirir()).toBeNull();
+
+      terminar();
+      await expect(enCurso).resolves.toBe(true);
+      expect(candado.adquirir()).not.toBeNull();
+    });
+
+    it("con el candado tomado por adquirir, enExclusiva devuelve false sin ejecutar fn", async () => {
+      const candado = crearCandado();
+      const liberar = candado.adquirir();
+      const fn = vi.fn(async () => undefined);
+
+      await expect(candado.enExclusiva(fn)).resolves.toBe(false);
+      expect(fn).not.toHaveBeenCalled();
+
+      liberar?.();
+      await expect(candado.enExclusiva(fn)).resolves.toBe(true);
+    });
+
+    it("tras liberar y una ejecucion posterior que falla, el candado queda libre", async () => {
+      const candado = crearCandado();
+      const liberar = candado.adquirir();
+
+      liberar?.();
+      await expect(
+        candado.enExclusiva(async () => {
+          throw new Error("fallo");
+        }),
+      ).rejects.toThrow("fallo");
+
+      expect(candado.adquirir()).not.toBeNull();
+    });
+  });
 });

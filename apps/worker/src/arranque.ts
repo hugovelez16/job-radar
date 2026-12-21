@@ -6,6 +6,7 @@ import {
   contarEjecucionesDesde,
   createDb,
   crearRepositorioPasada,
+  crearRepositorioPuntuarPendientes,
   insertarEmpresaCandidata,
   insertarEmpresaSemilla,
   listarCandidatasDesde,
@@ -29,6 +30,8 @@ import { crearClienteTelegram } from "./bot/telegram.js";
 import { esPasadaDeManana } from "./bot/manana.js";
 import { iniciarAsistente } from "./asistente/iniciar.js";
 import { conectores } from "./conectores.js";
+import { crearServicioEjecuciones } from "./ejecuciones-manuales.js";
+import { crearEjecutorPuntuarPendientes } from "./puntuar-pendientes.js";
 import { crearCandado, esPrimerArranque, lanzarPasadaConCupo } from "./pasada-a-demanda.js";
 import { iniciarCandidaturas } from "./applications/iniciar.js";
 import { conPuedeCandidatar, enviarResumenDiario } from "./resumen-diario.js";
@@ -189,26 +192,6 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
       "Falta CLAUDE_CODE_OAUTH_TOKEN: las ofertas no se puntuan",
     );
   }
-  // Asistente conversacional (ADR-0006). Un fallo se registra y el worker sigue sin el asistente.
-  let asistente: Awaited<ReturnType<typeof iniciarAsistente>> = null;
-  try {
-    if (puntuacion !== null) {
-      asistente = await iniciarAsistente({
-        env,
-        db,
-        perfil: puntuacion.perfil,
-        tope: puntuacion.opciones.tope,
-      });
-    } else if (env.ASISTENTE_ACTIVO === "1") {
-      console.warn(
-        "[WARNING] Asistente desactivado: la puntuacion con claude -p no esta disponible",
-      );
-    }
-  } catch (error) {
-    // Solo el nombre del error: el mensaje podria arrastrar valores de configuracion.
-    const nombreError = error instanceof Error ? error.name : "Error";
-    console.error(`[ERROR] No se pudo iniciar el asistente: ${nombreError}`);
-  }
   const repositorio = crearRepositorioPasada(db);
 
   // Envio de candidaturas por correo (ADR-0004). Exige bot, puntuacion y SMTP; si falta algo
@@ -298,6 +281,62 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
       ejecutar,
     });
 
+  // Cuerpo de la pasada completa (la del planificador sin el descubrimiento semanal).
+  const ejecutarPasadaCompleta = async (): Promise<void> => {
+    const inicio = new Date();
+    await pasada();
+    // Solo una pasada ejecutada de verdad (no omitida por el cupo) da por recuperado el planificador.
+    void avisador?.recuperada("scheduler");
+    if (configBot && esPasadaDeManana(inicio, horas, ZONA_POR_DEFECTO)) {
+      await enviarResumenDiario(resumenDe(configBot), inicio);
+    }
+  };
+
+  // Ejecuciones lanzadas a mano desde la web; comparten candado con el planificador.
+  const ejecuciones = crearServicioEjecuciones({
+    candado,
+    contarEjecucionesDesde: (desde) => contarEjecucionesDesde(db, desde),
+    ahora: () => new Date(),
+    zona: ZONA_POR_DEFECTO,
+    ejecutarPasadaCompleta,
+    ejecutarPuntuarPendientes:
+      puntuacion === null
+        ? null
+        : crearEjecutorPuntuarPendientes({
+            repositorio: crearRepositorioPuntuarPendientes(db),
+            puntuacion,
+            ahora: () => new Date(),
+            sleep: esperar,
+          }),
+    log: {
+      info: (mensaje) => console.log(mensaje),
+      warn: (mensaje) => console.warn(mensaje),
+      error: (mensaje) => console.error(mensaje),
+    },
+  });
+
+  // Asistente conversacional (ADR-0006). Un fallo se registra y el worker sigue sin el asistente.
+  let asistente: Awaited<ReturnType<typeof iniciarAsistente>> = null;
+  try {
+    if (puntuacion !== null) {
+      asistente = await iniciarAsistente({
+        env,
+        db,
+        perfil: puntuacion.perfil,
+        tope: puntuacion.opciones.tope,
+        ejecuciones,
+      });
+    } else if (env.ASISTENTE_ACTIVO === "1") {
+      console.warn(
+        "[WARNING] Asistente desactivado: la puntuacion con claude -p no esta disponible",
+      );
+    }
+  } catch (error) {
+    // Solo el nombre del error: el mensaje podria arrastrar valores de configuracion.
+    const nombreError = error instanceof Error ? error.name : "Error";
+    console.error(`[ERROR] No se pudo iniciar el asistente: ${nombreError}`);
+  }
+
   const planificador = iniciarPlanificador({
     horas,
     zona: ZONA_POR_DEFECTO,
@@ -305,12 +344,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
       const lanzada = await candado.enExclusiva(() =>
         conCupo(async () => {
           const inicio = new Date();
-          await pasada();
-          // Solo una pasada ejecutada de verdad (no omitida por el cupo) da por recuperado el planificador.
-          void avisador?.recuperada("scheduler");
-          if (configBot && esPasadaDeManana(inicio, horas, ZONA_POR_DEFECTO)) {
-            await enviarResumenDiario(resumenDe(configBot), inicio);
-          }
+          await ejecutarPasadaCompleta();
           if (esPasadaDeDescubrimiento(inicio, horas, ZONA_POR_DEFECTO)) {
             await ejecutarDescubrimiento(db, env, configBot);
           }

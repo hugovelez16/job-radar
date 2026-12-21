@@ -9,7 +9,7 @@ import {
   type ErrorEjecucion,
   type EstadoOferta,
 } from "../schema.js";
-import type { ResultadoEjecucion } from "./pasada.js";
+import { MARCA_PUNTUAR_PENDIENTES, type ResultadoEjecucion } from "./pasada.js";
 
 export const LIMITE_EJECUCIONES_POR_DEFECTO = 50;
 export const LIMITE_EJECUCIONES_MAXIMO = 200;
@@ -44,6 +44,8 @@ export interface FiltroListaEjecuciones {
 
 export interface FilaListaEjecuciones {
   id: number;
+  // 'puntuacion' si se lanzo a mano solo para puntuar pendientes; 'pasada' en el resto.
+  tipo: "pasada" | "puntuacion";
   inicio: Date;
   fin: Date | null;
   duracionMs: number | null;
@@ -104,6 +106,10 @@ const puntuacionReciente = sql<number | null>`(
 )`;
 
 const estadoEfectivo = sql<EstadoOferta["estado"]>`coalesce(${estadosOferta.estado}, 'nueva')`;
+
+function esMarca(error: ErrorEjecucion): boolean {
+  return error.empresaId === 0 && error.mensaje === MARCA_PUNTUAR_PENDIENTES;
+}
 
 function normalizarLimite(limite: number | undefined): number {
   if (typeof limite !== "number" || !Number.isFinite(limite)) {
@@ -278,12 +284,14 @@ export async function listarEjecuciones(
   const nombresEmpresas = await cargarNombresEmpresas(db, idsEmpresas);
 
   return filas.map((fila) => {
-    const listaErrores = Array.isArray(fila.errores) ? fila.errores : [];
+    const todosErrores = Array.isArray(fila.errores) ? fila.errores : [];
+    const listaErrores = todosErrores.filter((error) => !esMarca(error));
     const duracionMs =
       fila.fin === null ? null : Math.max(0, fila.fin.getTime() - fila.inicio.getTime());
 
     return {
       id: fila.id,
+      tipo: todosErrores.some(esMarca) ? ("puntuacion" as const) : ("pasada" as const),
       inicio: fila.inicio,
       fin: fila.fin,
       duracionMs,
@@ -325,7 +333,9 @@ export async function obtenerDetalleEjecucion(
     return null;
   }
 
-  const listaErrores = Array.isArray(fila.errores) ? fila.errores : [];
+  const listaErrores = (Array.isArray(fila.errores) ? fila.errores : []).filter(
+    (error) => !esMarca(error),
+  );
   const idsEmpresas = new Set<number>();
   for (const error of listaErrores) {
     if (Number.isInteger(error.empresaId) && error.empresaId > 0) {

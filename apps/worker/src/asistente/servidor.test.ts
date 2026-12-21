@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { crearVerificador, firmarPeticion, CABECERA_FIRMA } from "./firma.js";
 import { iniciarServidorInterno } from "./servidor.js";
+import type { ServicioEjecuciones } from "../ejecuciones-manuales.js";
 import type { ServicioAsistente } from "./servicio.js";
 import type { ConfigAsistente } from "./tipos.js";
 
@@ -359,5 +360,152 @@ describe("iniciarServidorInterno: rutas", () => {
     await expect(
       fetch(`http://127.0.0.1:${String(puerto)}${BASE}/estado`),
     ).rejects.toThrow();
+  });
+});
+
+describe("iniciarServidorInterno: ejecuciones a mano", () => {
+  const RUTA_PASADA = `${BASE}/ejecuciones/pasada-completa`;
+  const RUTA_PUNTUAR = `${BASE}/ejecuciones/puntuar-pendientes`;
+
+  function ejecucionesFalsas() {
+    return {
+      pasadaCompleta: vi.fn(
+        async (): Promise<{ estado: number; cuerpo: object }> => ({
+          estado: 202,
+          cuerpo: { resultado: "lanzada" },
+        }),
+      ),
+      puntuarPendientes: vi.fn(
+        async (): Promise<{ estado: number; cuerpo: object }> => ({
+          estado: 202,
+          cuerpo: { resultado: "lanzada" },
+        }),
+      ),
+    };
+  }
+
+  async function levantarConEjecuciones(
+    ejecuciones: ReturnType<typeof ejecucionesFalsas> | undefined,
+  ) {
+    const servidor = await iniciarServidorInterno({
+      config,
+      servicio: servicioFalso() as unknown as ServicioAsistente,
+      verificador: crearVerificador({ secreto }),
+      puerto: 0,
+      ...(ejecuciones === undefined
+        ? {}
+        : { ejecuciones: ejecuciones as unknown as ServicioEjecuciones }),
+    });
+    cerrar = servidor.cerrar;
+    return { puerto: servidor.puerto };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  it("POST pasada-completa con firma valida llama al servicio y devuelve su estado y cuerpo", async () => {
+    const ejecuciones = ejecucionesFalsas();
+    ejecuciones.pasadaCompleta.mockResolvedValueOnce({
+      estado: 429,
+      cuerpo: { resultado: "limite", hechas: 2, maximo: 2 },
+    });
+    const { puerto } = await levantarConEjecuciones(ejecuciones);
+
+    const r = await pedir(puerto, "POST", RUTA_PASADA);
+
+    expect(r.estado).toBe(429);
+    expect(JSON.parse(r.texto)).toEqual({ resultado: "limite", hechas: 2, maximo: 2 });
+    expect(r.respuesta.headers.get("content-type")).toBe("application/json; charset=utf-8");
+    expect(ejecuciones.pasadaCompleta).toHaveBeenCalledTimes(1);
+    expect(ejecuciones.puntuarPendientes).not.toHaveBeenCalled();
+  });
+
+  it("POST puntuar-pendientes con firma valida llama al servicio y devuelve 202 con su cuerpo", async () => {
+    const ejecuciones = ejecucionesFalsas();
+    const { puerto } = await levantarConEjecuciones(ejecuciones);
+
+    const r = await pedir(puerto, "POST", RUTA_PUNTUAR);
+
+    expect(r.estado).toBe(202);
+    expect(JSON.parse(r.texto)).toEqual({ resultado: "lanzada" });
+    expect(ejecuciones.puntuarPendientes).toHaveBeenCalledTimes(1);
+    expect(ejecuciones.pasadaCompleta).not.toHaveBeenCalled();
+  });
+
+  it("devuelve 409 en_curso cuando el servicio responde 409", async () => {
+    const ejecuciones = ejecucionesFalsas();
+    ejecuciones.puntuarPendientes.mockResolvedValueOnce({
+      estado: 409,
+      cuerpo: { resultado: "en_curso" },
+    });
+    const { puerto } = await levantarConEjecuciones(ejecuciones);
+
+    const r = await pedir(puerto, "POST", RUTA_PUNTUAR);
+
+    expect(r.estado).toBe(409);
+    expect(JSON.parse(r.texto)).toEqual({ resultado: "en_curso" });
+  });
+
+  it.each([
+    ["pasada-completa", RUTA_PASADA, "pasadaCompleta"],
+    ["puntuar-pendientes", RUTA_PUNTUAR, "puntuarPendientes"],
+  ] as const)(
+    "%s sin cabecera de firma: 401 sin cuerpo y el servicio no se llama",
+    async (_nombre, ruta, metodo) => {
+      const ejecuciones = ejecucionesFalsas();
+      const { puerto } = await levantarConEjecuciones(ejecuciones);
+
+      const r = await pedir(puerto, "POST", ruta, { cabeceras: null });
+
+      expect(r.estado).toBe(401);
+      expect(r.texto).toBe("");
+      expect(ejecuciones[metodo]).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["pasada-completa", RUTA_PASADA, "pasadaCompleta"],
+    ["puntuar-pendientes", RUTA_PUNTUAR, "puntuarPendientes"],
+  ] as const)(
+    "%s con firma de otro secreto: 401 sin cuerpo y el servicio no se llama",
+    async (_nombre, ruta, metodo) => {
+      const ejecuciones = ejecucionesFalsas();
+      const { puerto } = await levantarConEjecuciones(ejecuciones);
+      const cabeceras = firmarPeticion(randomBytes(32).toString("hex"), {
+        metodo: "POST",
+        rutaConConsulta: ruta,
+        cuerpo: "",
+      });
+
+      const r = await pedir(puerto, "POST", ruta, { cabeceras });
+
+      expect(r.estado).toBe(401);
+      expect(r.texto).toBe("");
+      expect(ejecuciones[metodo]).not.toHaveBeenCalled();
+    },
+  );
+
+  it("GET en una ruta de ejecuciones devuelve 405 con Allow: POST y no llama al servicio", async () => {
+    const ejecuciones = ejecucionesFalsas();
+    const { puerto } = await levantarConEjecuciones(ejecuciones);
+
+    for (const ruta of [RUTA_PASADA, RUTA_PUNTUAR]) {
+      const r = await pedir(puerto, "GET", ruta);
+      expect(r.estado).toBe(405);
+      expect(r.respuesta.headers.get("allow")).toBe("POST");
+    }
+    expect(ejecuciones.pasadaCompleta).not.toHaveBeenCalled();
+    expect(ejecuciones.puntuarPendientes).not.toHaveBeenCalled();
+  });
+
+  it("sin ejecuciones en las opciones, las rutas responden 404 no_encontrado", async () => {
+    const { puerto } = await levantarConEjecuciones(undefined);
+
+    for (const ruta of [RUTA_PASADA, RUTA_PUNTUAR]) {
+      const r = await pedir(puerto, "POST", ruta);
+      expect(r.estado).toBe(404);
+      expect(JSON.parse(r.texto)).toEqual({ error: "no_encontrado" });
+    }
   });
 });

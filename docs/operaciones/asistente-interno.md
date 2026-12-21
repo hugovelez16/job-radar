@@ -42,6 +42,17 @@ Todas bajo `/interno/asistente/`, con las cabeceras `X-Asistente-Marca`, `X-Asis
 | `POST acciones/:id/confirmar` | Cuerpo `{ sesionId }`. Pasa la propuesta a `confirmada` de forma atomica y aplica el cambio de estado de la fila: `200` ejecutada; `404` inexistente o de otra sesion; `410` caducada; `409` `no_pendiente` u `obsoleta` (el estado de la oferta cambio); `502` fallida. No lanza el modelo |
 | `POST acciones/:id/cancelar` | Cuerpo `{ sesionId }`. `200` cancelada; mismos `404`, `410` y `409` |
 
+## Ejecuciones manuales
+
+Mismo servidor, misma firma y mismos `401`. Solo existen con el asistente activo (`ASISTENTE_ACTIVO=1`) y la puntuacion disponible. Ambas rutas son `POST`, no leen el cuerpo y responden en cuanto aceptan o rechazan el trabajo; la ejecucion sigue en segundo plano.
+
+| Ruta | Efecto |
+|---|---|
+| `POST ejecuciones/pasada-completa` | Ciclo entero (conectores, filtro previo, extraccion y puntuacion). Cuenta contra el cupo de 2 pasadas al dia (regla 9). `202` `lanzada`; `409` `en_curso`; `429` `limite` con `hechas` y `maximo` |
+| `POST ejecuciones/puntuar-pendientes` | Retoma con Claude las ofertas con `estado_extraccion = 'pendiente'`. No llama a ningun conector, no cuenta para el cupo de pasadas y respeta `CLAUDE_MAX_LLAMADAS_DIA`. `202`, `409` o `503` `no_disponible` (sin puntuacion) |
+
+Las pasadas programadas y las manuales comparten un candado en memoria: solo hay una ejecucion a la vez (`409` `en_curso` si no). La fila de `puntuar pendientes` en `ejecuciones` lleva una marca (`puntuar-pendientes`) en `errores`, sin migracion: `contarEjecucionesDesde` la excluye del cupo y el listado la muestra con `tipo: puntuacion` y sin esa marca entre los errores. La web ofrece los botones en `/ejecuciones` (con confirmacion) por `POST /api/ejecuciones/lanzar`; el descubrimiento semanal no se lanza a mano. Una pasada completa lanzada a mano en la franja de la manana tambien envia el resumen diario, como la programada.
+
 ## Herramientas de propuesta
 
 Ademas de las cinco de lectura, el agente tiene `proponer_cambio_estado` (`oferta_id`, `estado` en `nueva`, `interesa` o `descartada`, `motivo` de hasta 300 caracteres). Solo guarda una fila `propuesta` (caduca a los 15 minutos) y devuelve `{ propuestaId }`; rechaza una oferta inexistente, un estado igual al actual, una propuesta duplicada y mas de 5 pendientes por sesion. Nada cambia hasta que el propietario confirma en la web. La tarjeta que se muestra se compone en el worker desde la fila, no con el motivo del modelo. Cada ejecucion escribe `[INFO] Asistente: accion tipo=... oferta=<id> resultado=...` sin titulo ni motivo. El CLI se lanza con `--allowedTools` de exactamente seis herramientas y el arranque comprueba que el servidor MCP anuncia esas seis.
