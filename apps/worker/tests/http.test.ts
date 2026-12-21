@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   CuerpoDemasiadoGrandeError,
   fetchJson,
+  fetchTexto,
   HttpError,
   RedError,
   RedireccionError,
@@ -726,5 +727,72 @@ describe("fetchJson: causa del RedError", () => {
       expect(mensaje).not.toContain("SECRETO-CAB");
       expect(mensaje).not.toContain("SECRETO-MSG");
     }
+  });
+});
+
+describe("fetchTexto", () => {
+  it("devuelve el cuerpo tal cual como texto, incluido HTML o XML que no es JSON", async () => {
+    const cuerpo = '<?xml version="1.0"?><urlset><url><loc>https://example.invalid/a</loc></url></urlset>';
+    const fetchImpl = fetchConRespuestas(
+      new Response(cuerpo, { status: 200, headers: { "content-type": "application/xml" } }),
+    );
+
+    const texto = await fetchTexto(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() });
+
+    expect(texto).toBe(cuerpo);
+  });
+
+  it("envia User-Agent identificable y la cabecera Accept de HTML", async () => {
+    const fetchImpl = fetchConRespuestas(new Response("<html></html>", { status: 200 }));
+
+    await fetchTexto(URL_PRUEBA, { fetchImpl, sleep: sleepEspia() });
+
+    const [url, init] = fetchImpl.mock.calls[0] ?? [];
+    const cabeceras = new Headers(init?.headers);
+    expect(url).toBe(URL_PRUEBA);
+    expect(init?.method ?? "GET").toBe("GET");
+    expect(cabeceras.get("User-Agent")).toBe(USER_AGENT_POR_DEFECTO);
+    expect(cabeceras.get("Accept")).toBe(
+      "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    );
+  });
+
+  it("reintenta un 503 y devuelve el texto de la respuesta posterior", async () => {
+    const fetchImpl = fetchConRespuestas(
+      new Response("", { status: 503 }),
+      new Response("<p>ok</p>", { status: 200 }),
+    );
+    const sleep = sleepEspia();
+
+    const texto = await fetchTexto(URL_PRUEBA, { fetchImpl, sleep, esperaBaseMs: 500 });
+
+    expect(texto).toBe("<p>ok</p>");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
+
+  it("un 404 lanza HttpError sin reintentar", async () => {
+    const fetchImpl = fetchConRespuestas(new Response("", { status: 404 }));
+    const sleep = sleepEspia();
+
+    const error = await fetchTexto(URL_PRUEBA, { fetchImpl, sleep }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(HttpError);
+    expect((error as HttpError).status).toBe(404);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it("superar maxBytes lanza CuerpoDemasiadoGrandeError", async () => {
+    const fetchImpl = fetchConRespuestas(new Response("x".repeat(200), { status: 200 }));
+
+    const error = await fetchTexto(URL_PRUEBA, {
+      fetchImpl,
+      sleep: sleepEspia(),
+      maxBytes: 100,
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(CuerpoDemasiadoGrandeError);
+    expect((error as CuerpoDemasiadoGrandeError).limiteBytes).toBe(100);
   });
 });
