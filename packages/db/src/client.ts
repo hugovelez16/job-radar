@@ -2,8 +2,9 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import * as schema from "./schema.js";
 
-export function createDb(url: string) {
-  const pool = new pg.Pool({ connectionString: url });
+// Las opciones se pasan al Pool (tiempos de espera, por ejemplo). Sin ellas, el comportamiento es el de siempre.
+export function createDb(url: string, opciones: pg.PoolConfig = {}) {
+  const pool = new pg.Pool({ ...opciones, connectionString: url });
   const db = drizzle(pool, { schema });
   return { db, pool };
 }
