@@ -7,10 +7,12 @@ import { afterAll, afterEach, beforeAll, describe, it, expect, vi } from "vitest
 import type { OfertaNormalizada } from "../src/connectors/types.js";
 import {
   construirArgumentos,
+  contabilizarConsumo,
   entornoMinimo,
   leerConfigClaude,
   puntuarLote,
   puntuarOferta,
+  TOKENS_ESTIMADOS_SIN_USAGE,
   TopeDiario,
   type ConfigClaude,
   type OpcionesPuntuacion,
@@ -537,10 +539,11 @@ describe("puntuarOferta y consumo de tokens", () => {
     });
   });
 
-  it("sin usage no registra consumo ni suma tokens", async () => {
+  it("sin usage no registra consumo y suma la estimacion TOKENS_ESTIMADOS_SIN_USAGE al tope", async () => {
     const { entorno } = entornoFalso("ok");
     const tope = new TopeDiario(30, AHORA);
     const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    const avisos = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
     const resultado = await puntuarOferta(
       oferta(),
@@ -550,11 +553,86 @@ describe("puntuarOferta y consumo de tokens", () => {
 
     expect(resultado.estado).toBe("puntuada");
     expect(registrarConsumo).not.toHaveBeenCalled();
-    expect(tope.tokensUsados()).toBe(0);
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
+    expect(avisos).toHaveBeenCalledTimes(1);
   });
 
-  it("usage invalido no registra y la puntuacion sigue siendo valida", async () => {
+  it("usage invalido no registra y suma la estimacion; la puntuacion sigue siendo valida", async () => {
     const { entorno } = entornoFalso("con_usage_invalido");
+    const tope = new TopeDiario(30, AHORA);
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const resultado = await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entorno, { tope, registrarConsumo }),
+    );
+
+    expect(resultado.estado).toBe("puntuada");
+    expect(registrarConsumo).not.toHaveBeenCalled();
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
+  });
+
+  it("salida con codigo 0 que no es JSON suma la estimacion al tope sin registrar consumo", async () => {
+    const { entorno } = entornoFalso("no_json");
+    const tope = new TopeDiario(30, AHORA);
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const resultado = await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entorno, { tope, registrarConsumo }),
+    );
+
+    expect(resultado).toMatchObject({ estado: "sin_puntuar", razon: "salida_invalida" });
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("is_error sin usage con codigo 0 suma la estimacion al tope", async () => {
+    const { entorno } = entornoFalso("is_error");
+    const tope = new TopeDiario(30, AHORA);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const resultado = await puntuarOferta(oferta(), perfilReal, opcionesConConsumo(entorno, { tope }));
+
+    expect(resultado).toMatchObject({ estado: "sin_puntuar", razon: "error_api" });
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
+  });
+
+  it("el aviso por falta de usage es un mensaje fijo que empieza por [WARNING] y no lleva la oferta", async () => {
+    const { entorno, token } = entornoFalso("ok");
+    const avisos = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await puntuarOferta(oferta(), perfilReal, opcionesConConsumo(entorno));
+
+    expect(avisos).toHaveBeenCalledTimes(1);
+    const aviso = String(avisos.mock.calls[0]?.[0]);
+    expect(aviso.startsWith("[WARNING]")).toBe(true);
+    expect(aviso).not.toContain(TEXTO_NEUTRO);
+    expect(aviso).not.toContain(token);
+  });
+
+  it("agotar el tiempo de espera no suma tokens ni registra consumo", async () => {
+    const { entorno } = entornoFalso("lento");
+    const tope = new TopeDiario(30, AHORA);
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+
+    const resultado = await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entorno, { tope, registrarConsumo, config: configFalsa({ timeoutMs: 200 }) }),
+    );
+
+    expect(resultado).toMatchObject({ estado: "sin_puntuar", razon: "timeout" });
+    expect(tope.tokensUsados()).toBe(0);
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("un codigo de salida distinto de cero no suma tokens ni registra consumo", async () => {
+    const { entorno } = entornoFalso("salida_1");
     const tope = new TopeDiario(30, AHORA);
     const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
 
@@ -564,9 +642,27 @@ describe("puntuarOferta y consumo de tokens", () => {
       opcionesConConsumo(entorno, { tope, registrarConsumo }),
     );
 
-    expect(resultado.estado).toBe("puntuada");
-    expect(registrarConsumo).not.toHaveBeenCalled();
+    expect(resultado).toMatchObject({ estado: "sin_puntuar", razon: "fallo_ejecucion" });
     expect(tope.tokensUsados()).toBe(0);
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("un registrarConsumo que rechaza no cambia el resultado y los tokens se suman igual", async () => {
+    const { entorno } = entornoFalso("con_usage");
+    const tope = new TopeDiario(30, AHORA);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const registrarConsumo = vi.fn(async () => {
+      throw new Error("sin conexion a la base de datos");
+    });
+
+    const resultado = await puntuarOferta(
+      oferta(),
+      perfilReal,
+      opcionesConConsumo(entorno, { tope, registrarConsumo }),
+    );
+
+    expect(resultado).toMatchObject({ estado: "puntuada" });
+    expect(tope.tokensUsados()).toBe(2250);
   });
 
   it("un fallo de registrarConsumo no cambia el resultado y el aviso no lleva texto de la oferta ni secretos", async () => {
@@ -627,6 +723,61 @@ describe("puntuarOferta y consumo de tokens", () => {
       razon: "tope_diario",
       detalle: "Tope diario de llamadas o tokens alcanzado",
     });
+  });
+});
+
+describe("contabilizarConsumo", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("TOKENS_ESTIMADOS_SIN_USAGE es 50000", () => {
+    expect(TOKENS_ESTIMADOS_SIN_USAGE).toBe(50000);
+  });
+
+  it("con consumo suma entrada mas salida y registra con la finalidad indicada", async () => {
+    const sumar = vi.fn();
+    const registrar = vi.fn(async () => undefined);
+
+    await contabilizarConsumo(sumar, "redaccion", { tokensEntrada: 2000, tokensSalida: 250, costeUsd: "0.0123" }, registrar);
+
+    expect(sumar).toHaveBeenCalledWith(2250);
+    expect(registrar).toHaveBeenCalledWith("redaccion", { tokensEntrada: 2000, tokensSalida: 250, costeUsd: "0.0123" });
+  });
+
+  it("sin consumo suma la estimacion, no registra y avisa con [WARNING] sin datos", async () => {
+    const sumar = vi.fn();
+    const registrar = vi.fn(async () => undefined);
+    const avisos = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await contabilizarConsumo(sumar, "cribado", null, registrar);
+
+    expect(sumar).toHaveBeenCalledWith(TOKENS_ESTIMADOS_SIN_USAGE);
+    expect(registrar).not.toHaveBeenCalled();
+    expect(avisos).toHaveBeenCalledTimes(1);
+    expect(String(avisos.mock.calls[0]?.[0]).startsWith("[WARNING]")).toBe(true);
+  });
+
+  it("sin consumo y sin registrar tambien suma la estimacion", async () => {
+    const sumar = vi.fn();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await contabilizarConsumo(sumar, "asistente", null);
+
+    expect(sumar).toHaveBeenCalledWith(TOKENS_ESTIMADOS_SIN_USAGE);
+  });
+
+  it("un registrar que rechaza no lanza y el tope ya contiene los tokens", async () => {
+    const sumar = vi.fn();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const registrar = vi.fn(async () => {
+      throw new Error("fallo de base de datos");
+    });
+
+    await expect(
+      contabilizarConsumo(sumar, "limpieza", { tokensEntrada: 10, tokensSalida: 5, costeUsd: null }, registrar),
+    ).resolves.toBeUndefined();
+    expect(sumar).toHaveBeenCalledWith(15);
   });
 });
 

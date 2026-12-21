@@ -3,11 +3,17 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { TopeDiario, type ConfigClaude } from "../scoring/claude.js";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  TOKENS_ESTIMADOS_SIN_USAGE,
+  TopeDiario,
+  type ConfigClaude,
+  type RegistrarConsumo,
+} from "../scoring/claude.js";
 import {
   redactarCarta,
   type EntradaRedactor,
+  type OpcionesRedactor,
   type ResultadoRedaccion,
 } from "./redactor.js";
 
@@ -307,5 +313,171 @@ describe("redactarCarta: tope diario", () => {
 
     expect(razonDe(resultado)).toBe("tope_diario");
     expect(() => readFileSync(registro, "utf8")).toThrow();
+  });
+});
+
+describe("redactarCarta: consumo de tokens", () => {
+  // Uso del fixture con_usage: entrada 2000 (1200 + 300 + 500), salida 250, coste 0.0123.
+  const CONSUMO_ESPERADO = { tokensEntrada: 2000, tokensSalida: 250, costeUsd: "0.0123" };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  interface OpcionesDeConsumo {
+    registrarConsumo?: RegistrarConsumo;
+    tope?: TopeDiario;
+    config?: Partial<ConfigClaude>;
+  }
+
+  function opcionesConConsumo(
+    modo: string,
+    extra: OpcionesDeConsumo = {},
+  ): { opciones: OpcionesRedactor; token: string; tope: TopeDiario } {
+    const falso = entornoFalso(modo);
+    const tope = extra.tope ?? new TopeDiario(30);
+    const opciones: OpcionesRedactor = {
+      config: configFalsa(extra.config),
+      tope,
+      entorno: falso.entorno,
+    };
+    if (extra.registrarConsumo !== undefined) {
+      opciones.registrarConsumo = extra.registrarConsumo;
+    }
+    return { opciones, token: falso.token, tope };
+  }
+
+  it("con usage suma entrada mas salida al tope y registra la finalidad redaccion", async () => {
+    const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
+    const { opciones, tope } = opcionesConConsumo("con_usage", { registrarConsumo });
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(resultado.estado).toBe("ok");
+    expect(tope.tokensUsados()).toBe(2250);
+    expect(registrarConsumo).toHaveBeenCalledTimes(1);
+    expect(registrarConsumo).toHaveBeenCalledWith("redaccion", CONSUMO_ESPERADO);
+  });
+
+  it("lo registrado solo tiene tokens y coste, sin asunto, cuerpo ni texto de la oferta", async () => {
+    const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
+    const { opciones } = opcionesConConsumo("con_usage", { registrarConsumo });
+
+    await redactarCarta(entrada(), opciones);
+
+    const [, consumo] = registrarConsumo.mock.calls[0] ?? [];
+    expect(Object.keys(consumo ?? {}).sort()).toEqual(["costeUsd", "tokensEntrada", "tokensSalida"]);
+    const serializado = JSON.stringify(consumo);
+    expect(serializado).not.toContain("Candidatura: Platform Engineer");
+    expect(serializado).not.toContain("Hola,");
+    expect(serializado).not.toContain("Kubernetes");
+  });
+
+  it("con usage e is_error true suma y registra igualmente, y devuelve error_api", async () => {
+    const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
+    const { opciones, tope } = opcionesConConsumo("con_usage_error", { registrarConsumo });
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(razonDe(resultado)).toBe("error_api");
+    expect(tope.tokensUsados()).toBe(2250);
+    expect(registrarConsumo).toHaveBeenCalledWith("redaccion", CONSUMO_ESPERADO);
+  });
+
+  it("con usage y salida estructurada invalida suma y registra igualmente", async () => {
+    const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
+    const { opciones, tope } = opcionesConConsumo("salida_invalida_con_usage", { registrarConsumo });
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(razonDe(resultado)).toBe("salida_invalida");
+    expect(tope.tokensUsados()).toBe(2250);
+    expect(registrarConsumo).toHaveBeenCalledWith("redaccion", CONSUMO_ESPERADO);
+  });
+
+  it("sin usage valido suma la estimacion al tope, no registra y avisa con un mensaje fijo", async () => {
+    const avisos = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
+    const { opciones, tope } = opcionesConConsumo("ok", { registrarConsumo });
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(resultado.estado).toBe("ok");
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
+    expect(registrarConsumo).not.toHaveBeenCalled();
+    expect(avisos).toHaveBeenCalledTimes(1);
+    expect(String(avisos.mock.calls[0]?.[0]).startsWith("[WARNING]")).toBe(true);
+  });
+
+  it("salida que no es JSON con codigo 0 suma la estimacion al tope", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { opciones, tope } = opcionesConConsumo("no_json");
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(razonDe(resultado)).toBe("salida_invalida");
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
+  });
+
+  it("agotar el tiempo de espera no suma tokens ni registra", async () => {
+    const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
+    const { opciones, tope } = opcionesConConsumo("lento", {
+      registrarConsumo,
+      config: { timeoutMs: 200 },
+    });
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(razonDe(resultado)).toBe("timeout");
+    expect(tope.tokensUsados()).toBe(0);
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("un codigo de salida distinto de cero no suma tokens ni registra", async () => {
+    const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
+    const { opciones, tope } = opcionesConConsumo("salida_1", { registrarConsumo });
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(razonDe(resultado)).toBe("fallo_ejecucion");
+    expect(tope.tokensUsados()).toBe(0);
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("con el tope agotado no suma tokens ni registra", async () => {
+    const registrarConsumo = vi.fn<RegistrarConsumo>(async () => undefined);
+    const tope = new TopeDiario(0);
+    const { opciones } = opcionesConConsumo("con_usage", { registrarConsumo, tope });
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(razonDe(resultado)).toBe("tope_diario");
+    expect(tope.tokensUsados()).toBe(0);
+    expect(registrarConsumo).not.toHaveBeenCalled();
+  });
+
+  it("un registrarConsumo que rechaza no cambia el resultado ni deja de sumar tokens", async () => {
+    const avisos = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const registrarConsumo = vi.fn<RegistrarConsumo>(async () => {
+      throw new Error("base de datos no disponible");
+    });
+    const { opciones, token, tope } = opcionesConConsumo("con_usage", { registrarConsumo });
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(resultado).toMatchObject({ estado: "ok", asunto: "Candidatura: Platform Engineer" });
+    expect(tope.tokensUsados()).toBe(2250);
+    const textoAvisos = avisos.mock.calls.flat().map(String).join("\n");
+    expect(textoAvisos).not.toContain(token);
+    expect(textoAvisos).not.toContain("Platform Engineer");
+  });
+
+  it("sin registrarConsumo en las opciones suma los tokens sin fallar", async () => {
+    const { opciones, tope } = opcionesConConsumo("con_usage");
+
+    const resultado = await redactarCarta(entrada(), opciones);
+
+    expect(resultado.estado).toBe("ok");
+    expect(tope.tokensUsados()).toBe(2250);
   });
 });

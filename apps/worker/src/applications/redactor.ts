@@ -4,10 +4,13 @@
 // con extraerCorreoContacto sobre el texto de la oferta.
 
 import { z } from "zod";
+import { leerConsumoSalida } from "../scoring/consumo.js";
 import {
+  contabilizarConsumo,
   ejecutar,
   entornoMinimo,
   type ConfigClaude,
+  type RegistrarConsumo,
   type TopeDiario,
 } from "../scoring/claude.js";
 import { ETIQUETA_OFERTA, neutralizar } from "../scoring/prompt.js";
@@ -40,6 +43,8 @@ export interface OpcionesRedactor {
   tope: TopeDiario;
   // Entorno del hijo. Por defecto entornoMinimo(process.env).
   entorno?: NodeJS.ProcessEnv;
+  // Persiste el consumo de la llamada con finalidad "redaccion". Lo inyecta el worker.
+  registrarConsumo?: RegistrarConsumo;
 }
 
 const ESQUEMA_SALIDA_REDACTOR = {
@@ -187,6 +192,14 @@ export async function redactarCarta(
     if (ejecucion.estado === "fallo") {
       return error("fallo_ejecucion", ocultar(ejecucion.detalle));
     }
+
+    // El consumo se cuenta antes de validar la salida: la llamada gasto tokens igualmente.
+    await contabilizarConsumo(
+      (cantidad) => opciones.tope.registrarTokens(cantidad),
+      "redaccion",
+      leerConsumoSalida(ejecucion.stdout),
+      opciones.registrarConsumo,
+    );
 
     let sobre: unknown;
     try {

@@ -100,4 +100,59 @@ describe("leerConsumoCli", () => {
   ])("cualquier campo presente invalido (%s) devuelve null", (_nombre, parcial) => {
     expect(leerConsumoCli({ usage: { ...USO_COMPLETO, ...parcial } })).toBeNull();
   });
+
+  describe("tope por campo de 100000000 tokens", () => {
+    const TOPE_CAMPO = 100_000_000;
+
+    it("recorta cada campo de entrada y salida mayor que el tope, sin rechazar el sobre", () => {
+      const consumo = leerConsumoCli({
+        usage: {
+          input_tokens: 200_000_000,
+          cache_creation_input_tokens: 150_000_000,
+          cache_read_input_tokens: 5,
+          output_tokens: 300_000_000,
+        },
+      });
+
+      expect(consumo).toEqual({
+        tokensEntrada: TOPE_CAMPO + TOPE_CAMPO + 5,
+        tokensSalida: TOPE_CAMPO,
+        costeUsd: null,
+      });
+    });
+
+    it("la entrada es la suma de los campos ya recortados", () => {
+      const consumo = leerConsumoCli({
+        usage: { input_tokens: Number.MAX_SAFE_INTEGER, cache_read_input_tokens: 1 },
+      });
+
+      expect(consumo?.tokensEntrada).toBe(TOPE_CAMPO + 1);
+    });
+
+    it("no recorta un campo exactamente igual al tope", () => {
+      const consumo = leerConsumoCli({ usage: { input_tokens: TOPE_CAMPO, output_tokens: 10 } });
+
+      expect(consumo).toEqual({ tokensEntrada: TOPE_CAMPO, tokensSalida: 10, costeUsd: null });
+    });
+  });
+
+  describe("costeUsd", () => {
+    it.each([
+      ["cero", 0, "0"],
+      ["un valor decimal", 0.0123, "0.0123"],
+      ["justo por debajo de 1e6", 999_999, "999999"],
+    ])("guarda %s como texto decimal", (_nombre, coste, esperado) => {
+      expect(leerConsumoCli({ usage: USO_COMPLETO, total_cost_usd: coste })?.costeUsd).toBe(esperado);
+    });
+
+    it.each([
+      ["negativo", -0.01],
+      ["igual a 1e6", 1_000_000],
+      ["mayor que 1e6", 2_500_000],
+      ["infinito", Number.POSITIVE_INFINITY],
+      ["NaN", Number.NaN],
+    ])("costeUsd es null si total_cost_usd es %s", (_nombre, coste) => {
+      expect(leerConsumoCli({ usage: USO_COMPLETO, total_cost_usd: coste })?.costeUsd).toBeNull();
+    });
+  });
 });
