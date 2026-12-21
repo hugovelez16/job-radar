@@ -13,7 +13,7 @@ import {
   type EstadoAvisado,
   type MensajeTelegram,
 } from "./mensajes.js";
-import { sanearTexto } from "./sanear.js";
+import { describirError } from "./paquete.js";
 
 const DIA_MS = 24 * 3_600_000;
 const VENTANA_CERRADAS_MS = 7 * DIA_MS;
@@ -143,8 +143,7 @@ interface Entrega {
 }
 
 function registrarFallo(deps: DepsAvisos, contexto: string, error: unknown): void {
-  const detalle = error instanceof Error ? `${error.name}: ${error.message}` : "Error";
-  deps.log.error(`[ERROR] ${contexto}: ${sanearTexto(detalle, deps.secretos, 200)}`);
+  deps.log.error(`[ERROR] ${contexto}: ${describirError(error, deps.secretos)}`);
 }
 
 // Reclama y envia; si el envio falla devuelve la reclamacion para reintentar en otra vuelta.
