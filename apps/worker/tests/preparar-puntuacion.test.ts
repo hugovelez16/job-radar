@@ -3,7 +3,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { contarLlamadasExtraccionDesde, type Db } from "@job-radar/db";
+import {
+  contarLlamadasExtraccionDesde,
+  registrarConsumo,
+  resumirConsumoDesde,
+  type Db,
+} from "@job-radar/db";
 import { parse, stringify } from "yaml";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepararPuntuacion } from "../src/preparar-puntuacion";
@@ -14,6 +19,8 @@ vi.mock("@job-radar/db", async (importOriginal) => ({
   contarLlamadasExtraccionDesde: vi.fn(),
   // El tope diario tambien suma las llamadas del asistente (ADR-0006); aqui no hay ninguna.
   contarLlamadasAsistenteDesde: vi.fn(async () => 0),
+  resumirConsumoDesde: vi.fn(async () => ({ tokensTotales: 0 })),
+  registrarConsumo: vi.fn(async () => undefined),
 }));
 
 const PERFIL = fileURLToPath(new URL("../../../config/perfil.yaml", import.meta.url));
@@ -62,6 +69,73 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("prepararPuntuacion y consumo de tokens", () => {
+  beforeEach(() => {
+    vi.mocked(resumirConsumoDesde).mockReset();
+    vi.mocked(resumirConsumoDesde).mockImplementation(async () => ({ tokensTotales: 0 }) as never);
+    vi.mocked(registrarConsumo).mockReset();
+    vi.mocked(registrarConsumo).mockImplementation(async () => undefined);
+  });
+
+  it("CLAUDE_MAX_TOKENS_DIA limita los tokens del dia del tope", async () => {
+    const dependencias = await prepararPuntuacion(
+      entorno({ CLAUDE_MAX_TOKENS_DIA: "5000" }),
+      db,
+      () => AHORA,
+    );
+    const tope = dependencias!.opciones.tope;
+
+    tope.registrarTokens(5000);
+
+    expect(tope.consumir()).toBe(false);
+  });
+
+  it("sin CLAUDE_MAX_TOKENS_DIA el tope no limita por tokens", async () => {
+    const dependencias = await prepararPuntuacion(entorno(), db, () => AHORA);
+    const tope = dependencias!.opciones.tope;
+
+    tope.registrarTokens(9_000_000);
+
+    expect(tope.consumir()).toBe(true);
+  });
+
+  it("los tokens ya persistidos hoy parten del consumo del dia UTC", async () => {
+    vi.mocked(resumirConsumoDesde).mockImplementation(async () => ({ tokensTotales: 4000 }) as never);
+
+    const dependencias = await prepararPuntuacion(
+      entorno({ CLAUDE_MAX_TOKENS_DIA: "5000" }),
+      db,
+      () => AHORA,
+    );
+
+    expect(resumirConsumoDesde).toHaveBeenCalledWith(db, new Date("2026-03-15T00:00:00.000Z"));
+    expect(dependencias!.opciones.tope.tokensUsados()).toBe(4000);
+  });
+
+  it("registrarConsumo persiste la finalidad junto al consumo con la base de datos", async () => {
+    const dependencias = await prepararPuntuacion(entorno(), db, () => AHORA);
+
+    await dependencias!.opciones.registrarConsumo!("cribado", {
+      tokensEntrada: 10,
+      tokensSalida: 2,
+      costeUsd: "0.5",
+    });
+
+    expect(registrarConsumo).toHaveBeenCalledWith(db, {
+      finalidad: "cribado",
+      tokensEntrada: 10,
+      tokensSalida: 2,
+      costeUsd: "0.5",
+    });
+  });
+
+  it("CLAUDE_MAX_TOKENS_DIA invalido desactiva la puntuacion sin lanzar", async () => {
+    await expect(
+      prepararPuntuacion(entorno({ CLAUDE_MAX_TOKENS_DIA: "0" }), db, () => AHORA),
+    ).resolves.toBeNull();
+  });
 });
 
 describe("prepararPuntuacion", () => {

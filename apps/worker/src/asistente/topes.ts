@@ -10,6 +10,8 @@ export interface ControlTopes {
   estado(
     sesionId: string | null,
   ): Promise<{ mensajesRestantesSesion: number; mensajesRestantesDia: number }>;
+  // Suma los tokens de una llamada ya realizada al tope diario compartido.
+  registrarTokens?(cantidad: number): void;
 }
 
 export function crearControlTopes(opciones: {
@@ -25,6 +27,10 @@ export function crearControlTopes(opciones: {
     sesionId === null ? Promise.resolve(0) : opciones.contarMensajesSesion(sesionId);
 
   return {
+    registrarTokens(cantidad) {
+      tope.registrarTokens(cantidad);
+    },
+
     async evaluar(sesionId) {
       if (ocupado) {
         return { ok: false, razon: "ocupado" };

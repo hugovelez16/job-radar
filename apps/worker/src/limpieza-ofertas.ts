@@ -297,7 +297,8 @@ export async function valorarConClaude(
     sleep: async () => undefined,
     ahora: () => new Date(),
     log,
-    puntuacion,
+    // El consumo de esta fase se registra como limpieza, no como extraccion.
+    puntuacion: { ...puntuacion, opciones: { ...puntuacion.opciones, finalidad: "limpieza" } },
   });
 
   return {

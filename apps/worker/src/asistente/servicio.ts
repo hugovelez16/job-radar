@@ -8,6 +8,7 @@ import type {
 } from "@job-radar/db";
 import { z } from "zod";
 import type { GestorAcciones } from "./acciones.js";
+import { contabilizarConsumo, type RegistrarConsumo } from "../scoring/claude.js";
 import { generarDelimitador } from "./delimitador.js";
 import {
   construirArgumentosCli,
@@ -75,6 +76,8 @@ export interface DepsServicioAsistente {
   ejecutarCli?: typeof ejecutarCliReal;
   ahora?: () => Date;
   servidorHerramientas?: ComandoServidorHerramientas;
+  // Persiste el consumo de cada respuesta ok con finalidad "asistente". Opcional.
+  registrarConsumo?: RegistrarConsumo;
 }
 
 export interface ServicioAsistente {
@@ -264,6 +267,13 @@ export function crearServicioAsistente(deps: DepsServicioAsistente): ServicioAsi
               usage: salida.usage,
               totalCostUsd: salida.totalCostUsd,
             };
+            // Tokens y coste de la llamada: cuentan para el tope diario y se persisten como asistente.
+            await contabilizarConsumo(
+              (cantidad) => topes.registrarTokens?.(cantidad),
+              "asistente",
+              salida.consumo,
+              deps.registrarConsumo,
+            );
             // Solo las propuestas que creo este mensaje; las de mensajes anteriores ya se mostraron.
             const pendientes = await repositorio.listarPropuestasPendientes(sesionId);
             respuesta = {

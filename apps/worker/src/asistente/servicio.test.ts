@@ -174,6 +174,7 @@ function montar(
     lecturas?: LecturasAsistente;
     repo?: ReturnType<typeof crearRepositorio>;
     acciones?: GestorAcciones;
+    registrarConsumo?: (finalidad: string, consumo: unknown) => Promise<void>;
   } = {},
 ) {
   const acciones = sobre.acciones ?? crearGestorFalso();
@@ -190,6 +191,7 @@ function montar(
     ejecutarCli,
     ahora: () => AHORA,
     servidorHerramientas,
+    ...(sobre.registrarConsumo ? { registrarConsumo: sobre.registrarConsumo } : {}),
   });
   return { servicio, repo, ejecutarCli, liberar, topes: sobre.topes ?? topes, acciones };
 }
@@ -749,6 +751,63 @@ describe("obtenerSesion", () => {
     expect(typeof cuerpo.mensajes[0]?.id).toBe("string");
     expect(typeof cuerpo.propuestas[0]?.id).toBe("string");
     expect(typeof cuerpo.propuestas[0]?.ofertaId).toBe("number");
+  });
+});
+
+describe("procesarMensaje: consumo de tokens", () => {
+  it("con respuesta ok registra el consumo con finalidad asistente", async () => {
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    const { servicio } = montar({ registrarConsumo });
+
+    await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
+
+    expect(registrarConsumo).toHaveBeenCalledTimes(1);
+    expect(registrarConsumo).toHaveBeenCalledWith("asistente", {
+      tokensEntrada: 10,
+      tokensSalida: 0,
+      costeUsd: "0.012",
+    });
+  });
+
+  it("el consumo registrado solo lleva tokensEntrada, tokensSalida y costeUsd", async () => {
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    const { servicio } = montar({ registrarConsumo });
+
+    await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
+
+    const consumo = registrarConsumo.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(Object.keys(consumo).sort()).toEqual(["costeUsd", "tokensEntrada", "tokensSalida"]);
+  });
+
+  it("suma entrada mas salida al control de topes", async () => {
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    const ejecutarCli: EjecutarCli = vi.fn(async () =>
+      salida("respuesta", { usage: { input_tokens: 10, output_tokens: 5 } }),
+    ) as EjecutarCli;
+    const { topes: base } = topesFalsos({ ok: true, liberar: () => undefined });
+    const registrarTokens = vi.fn();
+    const topes: ControlTopes = { ...base, registrarTokens } as ControlTopes;
+    const { servicio } = montar({ ejecutarCli, registrarConsumo, topes });
+
+    await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
+
+    expect(registrarTokens).toHaveBeenCalledWith(15);
+  });
+
+  it("si el CLI hace timeout, falla o responde is_error no registra consumo", async () => {
+    const registrarConsumo = vi.fn<(finalidad: string, consumo: unknown) => Promise<void>>(async () => undefined);
+    const porFallo: EjecutarCli[] = [
+      vi.fn(async () => ({ estado: "timeout" }) as EjecucionCli) as EjecutarCli,
+      vi.fn(async () => ({ estado: "fallo", detalle: "x" }) as EjecucionCli) as EjecutarCli,
+      vi.fn(async () => salida("error", { is_error: true })) as EjecutarCli,
+    ];
+
+    for (const ejecutarCli of porFallo) {
+      const { servicio } = montar({ ejecutarCli, registrarConsumo });
+      await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
+    }
+
+    expect(registrarConsumo).not.toHaveBeenCalled();
   });
 });
 

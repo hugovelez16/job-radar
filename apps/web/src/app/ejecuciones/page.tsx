@@ -2,11 +2,14 @@ import {
   contarEjecuciones,
   LIMITE_EJECUCIONES_POR_DEFECTO,
   listarEjecuciones,
+  resumirConsumoDesde,
+  type ResumenConsumo,
 } from "@job-radar/db";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { BotonesEjecucion } from "../../components/botones-ejecucion";
+import { ConsumoDia } from "../../components/consumo-dia";
 import { ListaEjecuciones } from "../../components/lista-ejecuciones";
 import { NOMBRE_COOKIE, obtenerAcceso } from "../../lib/auth/acceso";
 import { obtenerDb } from "../../lib/db";
@@ -47,9 +50,22 @@ export default async function EjecucionesPage({ searchParams }: Props) {
 
   const enCurso = filas.some((fila) => fila.fin === null);
 
+  // Si la consulta de consumo falla, la pagina se muestra sin el bloque.
+  const ahora = new Date();
+  const inicioDiaUtc = new Date(
+    Date.UTC(ahora.getUTCFullYear(), ahora.getUTCMonth(), ahora.getUTCDate()),
+  );
+  let consumo: ResumenConsumo | null = null;
+  try {
+    consumo = await resumirConsumoDesde(db, inicioDiaUtc);
+  } catch {
+    console.warn("[WARNING] No se pudo leer el consumo de Claude del dia; se omite el bloque.");
+  }
+
   return (
     <>
       <BotonesEjecucion enCurso={enCurso} />
+      {consumo ? <ConsumoDia resumen={consumo} /> : null}
       <ListaEjecuciones
         filas={filas}
         total={total}

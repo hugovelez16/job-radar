@@ -20,3 +20,4 @@ export * from "./queries/borradores.js";
 export * from "./queries/asistente.js";
 export * from "./queries/asistente-lectura.js";
 export * from "./queries/incidencias.js";
+export * from "./queries/consumo.js";

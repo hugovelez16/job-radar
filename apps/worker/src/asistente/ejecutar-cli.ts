@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { leerConsumoCli, type ConsumoLlamada } from "../scoring/consumo.js";
 import {
   HERRAMIENTAS_ASISTENTE,
   HERRAMIENTAS_VETADAS,
@@ -180,7 +181,15 @@ export function ejecutarCli(opciones: {
 }
 
 export type SalidaCli =
-  | { ok: true; texto: string; turnos: number; usage: unknown; totalCostUsd: string | null }
+  | {
+      ok: true;
+      texto: string;
+      turnos: number;
+      usage: unknown;
+      totalCostUsd: string | null;
+      // Cifras de tokens y coste de la llamada, o null si el uso del sobre no es valido.
+      consumo: ConsumoLlamada | null;
+    }
   | { ok: false; razon: "salida_invalida" | "error_api"; detalle: string };
 
 // Interpreta el sobre JSON de `claude -p --output-format json`. El detalle oculta los secretos.
@@ -230,5 +239,6 @@ export function interpretarSalidaCli(stdout: string, secretos: string[]): Salida
     turnos: typeof campos.num_turns === "number" ? campos.num_turns : 0,
     usage: campos.usage,
     totalCostUsd: typeof campos.total_cost_usd === "number" ? String(campos.total_cost_usd) : null,
+    consumo: leerConsumoCli(sobre),
   };
 }

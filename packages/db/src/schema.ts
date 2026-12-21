@@ -475,3 +475,32 @@ export type IncidenciaEvento = typeof incidenciasEventos.$inferSelect;
 export type NuevoIncidenciaEvento = typeof incidenciasEventos.$inferInsert;
 export type Ajuste = typeof ajustes.$inferSelect;
 export type EstadoIncidencia = Incidencia["estado"];
+
+export const finalidadConsumoEnum = pgEnum("finalidad_consumo", [
+  "extraccion",
+  "cribado",
+  "asistente",
+  "limpieza",
+]);
+
+// Registro agregado del consumo de cada llamada a `claude -p`: solo contadores y coste,
+// sin texto de ofertas ni de mensajes.
+export const consumoClaude = pgTable(
+  "consumo_claude",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    finalidad: finalidadConsumoEnum("finalidad").notNull(),
+    tokensEntrada: integer("tokens_entrada").notNull(),
+    tokensSalida: integer("tokens_salida").notNull(),
+    costeUsd: numeric("coste_usd", { precision: 12, scale: 6 }),
+    creadoEn: timestamp("creado_en", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("consumo_claude_tokens_entrada_no_negativos", sql`${t.tokensEntrada} >= 0`),
+    check("consumo_claude_tokens_salida_no_negativos", sql`${t.tokensSalida} >= 0`),
+    index("consumo_claude_creado_en_idx").on(t.creadoEn),
+  ],
+);
+
+export type ConsumoClaude = typeof consumoClaude.$inferSelect;
+export type NuevoConsumoClaude = typeof consumoClaude.$inferInsert;
