@@ -12,6 +12,7 @@ export const ATS_CON_CONECTOR: ReadonlySet<string> = new Set([
   "lever",
   "ashby",
   "workday",
+  "successfactors",
 ]);
 
 export interface ParametrosListaEmpresasRaw {
@@ -35,6 +36,7 @@ const ETIQUETAS_ATS: Record<string, string> = {
   lever: "Lever",
   ashby: "Ashby",
   workday: "Workday",
+  successfactors: "SuccessFactors",
   workable: "Workable",
   recruitee: "Recruitee",
   personio: "Personio",

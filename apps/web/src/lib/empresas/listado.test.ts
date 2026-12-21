@@ -55,14 +55,16 @@ describe("construirUrlEmpresas", () => {
 });
 
 describe("tieneConectorAts", () => {
-  it("reconoce los cuatro ATS con conector solo si tienen slug", () => {
+  it("reconoce los ATS con conector (incluido successfactors) solo si tienen slug", () => {
     expect(tieneConectorAts("greenhouse", "acme")).toBe(true);
     expect(tieneConectorAts("lever", "acme")).toBe(true);
     expect(tieneConectorAts("ashby", "acme")).toBe(true);
     expect(tieneConectorAts("workday", "acme.wd3/empleo")).toBe(true);
+    expect(tieneConectorAts("successfactors", "jobs.acme.example")).toBe(true);
   });
 
   it("devuelve false para ATS sin conector o sin slug", () => {
+    expect(tieneConectorAts("successfactors", null)).toBe(false);
     expect(tieneConectorAts("workable", "acme")).toBe(false);
     expect(tieneConectorAts("recruitee", "acme")).toBe(false);
     expect(tieneConectorAts("personio", "acme")).toBe(false);
@@ -111,6 +113,7 @@ describe("etiquetas y formato de empresas", () => {
 
     expect(etiquetaAts("greenhouse")).toBe("Greenhouse");
     expect(etiquetaAts("workday")).toBe("Workday");
+    expect(etiquetaAts("successfactors")).toBe("SuccessFactors");
     expect(etiquetaAts("workable")).toBe("Workable");
     expect(etiquetaAts("otro")).toBe("otro");
     expect(etiquetaAts(null)).toBe("Sin detectar");
