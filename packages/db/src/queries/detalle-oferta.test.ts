@@ -152,6 +152,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("obtenerDetalleOferta", () => {
     expect(detalle).toMatchObject({ ubicacion: null, sueldo: null });
   });
 
+  it("devuelve motivoDescarte con el motivo guardado en una oferta descartada", async () => {
+    const id = await insertarOferta(db, { empresaId });
+    await fijarEstado(id, "descartada");
+    await db
+      .update(ofertas)
+      .set({ motivoDescarte: "ubicacion: presencial fuera de Europa" })
+      .where(eq(ofertas.id, id));
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    expect(detalle).toMatchObject({
+      estado: "descartada",
+      motivoDescarte: "ubicacion: presencial fuera de Europa",
+    });
+  });
+
+  it("devuelve motivoDescarte null si la oferta no tiene motivo guardado", async () => {
+    const id = await insertarOferta(db, { empresaId });
+
+    const detalle = await obtenerDetalleOferta(db, id);
+
+    expect(detalle).toMatchObject({ motivoDescarte: null });
+  });
+
   it("devuelve las ofertas desaparecidas marcadas como tal", async () => {
     const id = await insertarOferta(db, { empresaId, desaparecida: true });
 

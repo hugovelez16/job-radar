@@ -87,15 +87,25 @@ export async function contarEjecucionesDesde(db: Db, desde: Date): Promise<numbe
 
 // Pasa el estado de la oferta a 'descartada' solo si estaba 'nueva' o sin fila.
 // Un estado asignado por el usuario se respeta.
-async function descartarEstadoNueva(db: Ejecutor, ofertaId: number): Promise<void> {
-  await db
+// Devuelve true si el descarte se aplico en esta llamada.
+async function descartarEstadoNueva(db: Ejecutor, ofertaId: number): Promise<boolean> {
+  const filas = await db
     .insert(estadosOferta)
     .values({ ofertaId, estado: "descartada", actualizadoEn: new Date() })
     .onConflictDoUpdate({
       target: estadosOferta.ofertaId,
       set: { estado: "descartada", actualizadoEn: new Date() },
       setWhere: sql`${estadosOferta.estado} = 'nueva'`,
-    });
+    })
+    .returning({ id: estadosOferta.ofertaId });
+  return filas.length > 0;
+}
+
+// Descarta (si procede) y guarda el motivo solo si el descarte se aplico.
+async function descartarConMotivo(db: Ejecutor, ofertaId: number, motivo: string): Promise<void> {
+  if (await descartarEstadoNueva(db, ofertaId)) {
+    await db.update(ofertas).set({ motivoDescarte: motivo }).where(eq(ofertas.id, ofertaId));
+  }
 }
 
 // Repositorio de las consultas que usa una pasada del worker.
@@ -155,10 +165,11 @@ export function crearRepositorioPasada(db: Db) {
       ofertaId: number,
       datos: DatosExtraccion,
       metadatos: MetadatosExtraccion,
+      motivo: string,
     ): Promise<void> {
       await db.transaction(async (tx) => {
         await guardarExtraccionOferta(tx, ofertaId, datos, metadatos);
-        await descartarEstadoNueva(tx, ofertaId);
+        await descartarConMotivo(tx, ofertaId, motivo);
       });
     },
 
@@ -182,14 +193,14 @@ export function crearRepositorioPasada(db: Db) {
     },
 
     // Descarta una oferta de una pasada anterior sin extraerla. Idempotente.
-    async descartarPrevio(ofertaId: number): Promise<void> {
-      await descartarEstadoNueva(db, ofertaId);
+    async descartarPrevio(ofertaId: number, motivo: string): Promise<void> {
+      await descartarConMotivo(db, ofertaId, motivo);
       await marcarDescartadaPrevio(db, ofertaId);
     },
 
     // Descarta una oferta ya extraida (estado 'descartada'), sin tocar estado_extraccion.
-    async descartarPostExtraccion(ofertaId: number): Promise<void> {
-      await descartarEstadoNueva(db, ofertaId);
+    async descartarPostExtraccion(ofertaId: number, motivo: string): Promise<void> {
+      await descartarConMotivo(db, ofertaId, motivo);
     },
 
     // Guarda la puntuacion de la oferta solo si aun no tiene ninguna.

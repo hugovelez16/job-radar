@@ -158,6 +158,8 @@ export const ofertas = pgTable(
     requisitosObligatorios: jsonb("requisitos_obligatorios"),
     requisitosDeseables: jsonb("requisitos_deseables"),
     evidenciasExtraccion: jsonb("evidencias_extraccion"),
+    // Motivo por el que el worker descarto la oferta; null si no se descarto o fue a mano.
+    motivoDescarte: text("motivo_descarte"),
   },
   (t) => [
     unique("ofertas_ats_ats_slug_id_externo_unico").on(t.ats, t.atsSlug, t.idExterno),

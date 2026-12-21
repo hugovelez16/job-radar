@@ -24,6 +24,9 @@ const TERCERA_PASADA = new Date("2026-03-15T09:00:00Z");
 
 const METADATOS = { modelo: "modelo-prueba", version: 1 };
 
+const MOTIVO_PREVIO = "ubicacion: presencial fuera de Europa";
+const MOTIVO_POST = "titulo: el perfil descarta este puesto";
+
 describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
   let base: TestDb;
   let db: Db;
@@ -221,7 +224,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
     it("pone estado_extraccion 'descartada_previo' y estados_oferta 'descartada' si la oferta estaba 'nueva'", async () => {
       const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
 
-      await repo.descartarPrevio(id);
+      await repo.descartarPrevio(id, MOTIVO_PREVIO);
 
       expect((await leerOferta("4455")).estadoExtraccion).toBe("descartada_previo");
       const estados = await leerEstados(id);
@@ -232,7 +235,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
       await db.delete(estadosOferta).where(eq(estadosOferta.ofertaId, id));
 
-      await repo.descartarPrevio(id);
+      await repo.descartarPrevio(id, MOTIVO_PREVIO);
 
       const estados = await leerEstados(id);
       expect(estados.map((fila) => fila.estado)).toEqual(["descartada"]);
@@ -242,11 +245,48 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
       await db.update(estadosOferta).set({ estado: "interesa" }).where(eq(estadosOferta.ofertaId, id));
 
-      await repo.descartarPrevio(id);
+      await repo.descartarPrevio(id, MOTIVO_PREVIO);
 
       expect((await leerOferta("4455")).estadoExtraccion).toBe("descartada_previo");
       const estados = await leerEstados(id);
       expect(estados.map((fila) => fila.estado)).toEqual(["interesa"]);
+    });
+
+    it("guarda motivo_descarte si la oferta estaba 'nueva'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await repo.descartarPrevio(id, MOTIVO_PREVIO);
+
+      expect((await leerOferta("4455")).motivoDescarte).toBe(MOTIVO_PREVIO);
+    });
+
+    it("guarda motivo_descarte si no hay fila en estados_oferta", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await db.delete(estadosOferta).where(eq(estadosOferta.ofertaId, id));
+
+      await repo.descartarPrevio(id, MOTIVO_PREVIO);
+
+      expect((await leerOferta("4455")).motivoDescarte).toBe(MOTIVO_PREVIO);
+    });
+
+    it("no guarda motivo_descarte si el propietario ya marco la oferta como 'interesa'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await db.update(estadosOferta).set({ estado: "interesa" }).where(eq(estadosOferta.ofertaId, id));
+
+      await repo.descartarPrevio(id, MOTIVO_PREVIO);
+
+      expect((await leerOferta("4455")).motivoDescarte).toBeNull();
+    });
+
+    it("es idempotente: repetir con otro motivo no pisa el primero", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await repo.descartarPrevio(id, MOTIVO_PREVIO);
+      await repo.descartarPrevio(id, "otro motivo distinto");
+
+      expect((await leerOferta("4455")).motivoDescarte).toBe(MOTIVO_PREVIO);
+      const estados = await leerEstados(id);
+      expect(estados.map((fila) => fila.estado)).toEqual(["descartada"]);
     });
   });
 
@@ -255,7 +295,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
       await repo.guardarExtraccion(id, { zonaUbicacion: "espana" }, METADATOS);
 
-      await repo.descartarPostExtraccion(id);
+      await repo.descartarPostExtraccion(id, MOTIVO_POST);
 
       expect((await leerOferta("4455")).estadoExtraccion).toBe("extraida");
       const estados = await leerEstados(id);
@@ -267,10 +307,39 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       await repo.guardarExtraccion(id, { zonaUbicacion: "espana" }, METADATOS);
       await db.update(estadosOferta).set({ estado: "interesa" }).where(eq(estadosOferta.ofertaId, id));
 
-      await repo.descartarPostExtraccion(id);
+      await repo.descartarPostExtraccion(id, MOTIVO_POST);
 
       const estados = await leerEstados(id);
       expect(estados.map((fila) => fila.estado)).toEqual(["interesa"]);
+    });
+
+    it("guarda motivo_descarte si la oferta estaba 'nueva'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.guardarExtraccion(id, { zonaUbicacion: "espana" }, METADATOS);
+
+      await repo.descartarPostExtraccion(id, MOTIVO_POST);
+
+      expect((await leerOferta("4455")).motivoDescarte).toBe(MOTIVO_POST);
+    });
+
+    it("no guarda motivo_descarte si el propietario ya marco la oferta como 'interesa'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.guardarExtraccion(id, { zonaUbicacion: "espana" }, METADATOS);
+      await db.update(estadosOferta).set({ estado: "interesa" }).where(eq(estadosOferta.ofertaId, id));
+
+      await repo.descartarPostExtraccion(id, MOTIVO_POST);
+
+      expect((await leerOferta("4455")).motivoDescarte).toBeNull();
+    });
+
+    it("es idempotente: repetir con otro motivo no pisa el primero", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.guardarExtraccion(id, { zonaUbicacion: "espana" }, METADATOS);
+
+      await repo.descartarPostExtraccion(id, MOTIVO_POST);
+      await repo.descartarPostExtraccion(id, "otro motivo distinto");
+
+      expect((await leerOferta("4455")).motivoDescarte).toBe(MOTIVO_POST);
     });
   });
 
@@ -396,7 +465,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
     it("deja estado_extraccion 'extraida' y estados_oferta 'descartada' si la oferta estaba 'nueva'", async () => {
       const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
 
-      await repo.guardarExtraccionYDescartar(id, { zonaUbicacion: "espana" }, METADATOS);
+      await repo.guardarExtraccionYDescartar(id, { zonaUbicacion: "espana" }, METADATOS, MOTIVO_POST);
 
       const fila = await leerOferta("4455");
       expect(fila).toMatchObject({ estadoExtraccion: "extraida", zonaUbicacion: "espana" });
@@ -408,11 +477,29 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
       await db.update(estadosOferta).set({ estado: "interesa" }).where(eq(estadosOferta.ofertaId, id));
 
-      await repo.guardarExtraccionYDescartar(id, { zonaUbicacion: "espana" }, METADATOS);
+      await repo.guardarExtraccionYDescartar(id, { zonaUbicacion: "espana" }, METADATOS, MOTIVO_POST);
 
       expect((await leerOferta("4455")).estadoExtraccion).toBe("extraida");
       const estados = await leerEstados(id);
       expect(estados.map((estado) => estado.estado)).toEqual(["interesa"]);
+    });
+
+    it("guarda motivo_descarte junto con la extraccion si la oferta estaba 'nueva'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await repo.guardarExtraccionYDescartar(id, { zonaUbicacion: "espana" }, METADATOS, MOTIVO_POST);
+
+      expect((await leerOferta("4455")).motivoDescarte).toBe(MOTIVO_POST);
+    });
+
+    it("no guarda motivo_descarte si el propietario ya marco la oferta como 'interesa', pero si guarda la extraccion", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await db.update(estadosOferta).set({ estado: "interesa" }).where(eq(estadosOferta.ofertaId, id));
+
+      await repo.guardarExtraccionYDescartar(id, { zonaUbicacion: "espana" }, METADATOS, MOTIVO_POST);
+
+      const fila = await leerOferta("4455");
+      expect(fila).toMatchObject({ estadoExtraccion: "extraida", motivoDescarte: null });
     });
 
     it("si falla el descarte no guarda la extraccion: la oferta sigue 'pendiente' y 'nueva'", async () => {
@@ -427,7 +514,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       );
       try {
         await expect(
-          repo.guardarExtraccionYDescartar(id, { zonaUbicacion: "espana" }, METADATOS),
+          repo.guardarExtraccionYDescartar(id, { zonaUbicacion: "espana" }, METADATOS, MOTIVO_POST),
         ).rejects.toThrow();
       } finally {
         await db.execute(sql`DROP TRIGGER IF EXISTS falla_estados_oferta ON estados_oferta`);
@@ -635,7 +722,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
 
     it("no devuelve una oferta descartada como previa", async () => {
       const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
-      await repo.descartarPrevio(id);
+      await repo.descartarPrevio(id, MOTIVO_PREVIO);
 
       await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toEqual([]);
     });
