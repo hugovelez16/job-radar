@@ -110,7 +110,13 @@ export interface RepositorioPasada {
   ): Promise<void>;
 }
 
-export type Conector = (atsSlug: string) => Promise<OfertaNormalizada[]>;
+// Resultado de un conector que puede dejar ofertas fuera por fallos de detalle.
+export interface ResultadoConector {
+  ofertas: OfertaNormalizada[];
+  omitidas: number;
+}
+
+export type Conector = (atsSlug: string) => Promise<OfertaNormalizada[] | ResultadoConector>;
 
 export type FuncionPuntuarLote = (
   ofertas: OfertaNormalizada[],
@@ -572,9 +578,16 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
       continue;
     }
 
-    let ofertas: Awaited<ReturnType<NonNullable<typeof conector>>>;
+    let ofertas: OfertaNormalizada[];
+    let omitidas = 0;
     try {
-      ofertas = await conector(atsSlug);
+      const salida = await conector(atsSlug);
+      if (Array.isArray(salida)) {
+        ofertas = salida;
+      } else {
+        ofertas = salida.ofertas;
+        omitidas = salida.omitidas;
+      }
     } catch (error) {
       registrarFallo(empresa.id, mensajeDe(error));
       continue;
@@ -596,6 +609,15 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     } catch (error) {
       // El error de escritura puede incluir titulo o texto de la oferta: se registra solo el tipo de fallo.
       registrarFallo(empresa.id, mensajeErrorBd(error));
+      continue;
+    }
+
+    if (omitidas > 0) {
+      // Las ofertas omitidas existen en el portal pero no se pudieron leer: no marcarlas como desaparecidas.
+      // Aviso, no fallo: no cambia el resultado de la pasada.
+      const mensaje = `[WARNING] Empresa ${empresa.id}: ${omitidas} ofertas omitidas por fallo de detalle`;
+      errores.push({ empresaId: empresa.id, mensaje });
+      log.warn(mensaje);
       continue;
     }
 
