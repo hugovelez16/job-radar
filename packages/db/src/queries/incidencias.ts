@@ -29,8 +29,8 @@ export const ESTADOS_INCIDENCIA: readonly EstadoIncidencia[] = [
 ];
 
 // Maquina de estados cerrada. `resuelta` desde `explicado` o `escalada` es el cierre de
-// incidencias sin PR (externo, configuracion, catalogo fijo); la exigencia de PR fusionado
-// para el camino por `observando` la aplica la API de incidencias (ADR-0007, issue 3).
+// incidencias sin PR (externo, configuracion, catalogo fijo); la API de incidencias no lo
+// ofrece y solo admite `resuelta` desde `observando` con PR fusionado (ADR-0007).
 export const TRANSICIONES_INCIDENCIA: Readonly<
   Record<EstadoIncidencia, readonly EstadoIncidencia[]>
 > = {
@@ -210,6 +210,10 @@ export interface TransicionIncidencia {
   causaProbable?: string;
   clasificacion?: Incidencia["clasificacion"];
   ahora?: Date;
+  /** Estado que leyo quien pide la transicion; si ya no coincide se rechaza. */
+  de?: EstadoIncidencia;
+  /** Evento que se inserta en la misma transaccion que el cambio de estado. */
+  evento?: { tipo: IncidenciaEvento["tipo"]; texto: string };
 }
 
 export class TransicionIncidenciaInvalidaError extends Error {
@@ -237,6 +241,12 @@ export async function transicionarIncidencia(
       throw new TransicionIncidenciaInvalidaError(
         `[ERROR] la incidencia ${t.id} no existe`,
         "inexistente",
+      );
+    }
+    if (t.de !== undefined && actual.estado !== t.de) {
+      throw new TransicionIncidenciaInvalidaError(
+        `[ERROR] la incidencia ${t.id} ya no esta en ${t.de}`,
+        "concurrencia",
       );
     }
     if (!TRANSICIONES_INCIDENCIA[actual.estado].includes(t.a)) {
@@ -276,6 +286,14 @@ export async function transicionarIncidencia(
         `[ERROR] la incidencia ${t.id} cambio de estado durante la transicion`,
         "concurrencia",
       );
+    }
+    if (t.evento) {
+      await tx.insert(incidenciasEventos).values({
+        incidenciaId: t.id,
+        tipo: t.evento.tipo,
+        texto: t.evento.texto,
+        ...(t.ahora !== undefined && { creadoEn: t.ahora }),
+      });
     }
     return fila;
   });
@@ -326,4 +344,118 @@ export async function guardarAjuste(
     .insert(ajustes)
     .values({ clave, valor, actualizadoEn: ahora })
     .onConflictDoUpdate({ target: ajustes.clave, set: { valor, actualizadoEn: ahora } });
+}
+
+export interface InformeIncidencia {
+  id: number;
+  clasificacion: NonNullable<Incidencia["clasificacion"]>;
+  causaProbable: string;
+  explicacion: string;
+  accionPropietario?: string;
+  ahora?: Date;
+}
+
+/**
+ * Guarda el diagnostico del agente de incidencias. Solo admite `nuevo` y `diagnosticando`
+ * y no cambia el estado. Usa compare-and-set sobre el estado leido.
+ */
+export async function guardarInformeIncidencia(db: Db, informe: InformeIncidencia): Promise<void> {
+  const ahora = informe.ahora ?? new Date();
+  await db.transaction(async (tx) => {
+    const [actual] = await tx
+      .select()
+      .from(incidencias)
+      .where(eq(incidencias.id, informe.id))
+      .limit(1);
+    if (!actual) {
+      throw new TransicionIncidenciaInvalidaError(
+        `[ERROR] la incidencia ${informe.id} no existe`,
+        "inexistente",
+      );
+    }
+    if (actual.estado !== "nuevo" && actual.estado !== "diagnosticando") {
+      throw new TransicionIncidenciaInvalidaError(
+        `[ERROR] el informe no se admite en el estado ${actual.estado}`,
+        "transicion",
+      );
+    }
+
+    const resultado = JSON.stringify({
+      explicacion: informe.explicacion,
+      accionPropietario: informe.accionPropietario ?? null,
+    });
+    const [fila] = await tx
+      .update(incidencias)
+      .set({
+        clasificacion: informe.clasificacion,
+        causaProbable: informe.causaProbable,
+        resultado,
+        avisoPendiente: true,
+        actualizadaEn: ahora,
+      })
+      .where(and(eq(incidencias.id, informe.id), eq(incidencias.estado, actual.estado)))
+      .returning({ id: incidencias.id });
+    if (!fila) {
+      throw new TransicionIncidenciaInvalidaError(
+        `[ERROR] la incidencia ${informe.id} cambio de estado durante el informe`,
+        "concurrencia",
+      );
+    }
+
+    await tx.insert(incidenciasEventos).values({
+      incidenciaId: informe.id,
+      tipo: "diagnostico",
+      texto: informe.causaProbable,
+      creadoEn: ahora,
+    });
+  });
+}
+
+/**
+ * Registra que el agente lanzo un arreglo para una incidencia en `issue_creada`:
+ * incremento atomico de `intentos` y evento `arreglo_lanzado`. No cambia el estado.
+ */
+export async function registrarArregloLanzado(
+  db: Db,
+  datos: { id: number; ahora?: Date },
+): Promise<void> {
+  const ahora = datos.ahora ?? new Date();
+  await db.transaction(async (tx) => {
+    const [actual] = await tx
+      .select({ estado: incidencias.estado })
+      .from(incidencias)
+      .where(eq(incidencias.id, datos.id))
+      .limit(1);
+    if (!actual) {
+      throw new TransicionIncidenciaInvalidaError(
+        `[ERROR] la incidencia ${datos.id} no existe`,
+        "inexistente",
+      );
+    }
+    if (actual.estado !== "issue_creada") {
+      throw new TransicionIncidenciaInvalidaError(
+        `[ERROR] el arreglo no se admite en el estado ${actual.estado}`,
+        "transicion",
+      );
+    }
+
+    const [fila] = await tx
+      .update(incidencias)
+      .set({ intentos: sql`${incidencias.intentos} + 1`, actualizadaEn: ahora })
+      .where(and(eq(incidencias.id, datos.id), eq(incidencias.estado, "issue_creada")))
+      .returning({ id: incidencias.id });
+    if (!fila) {
+      throw new TransicionIncidenciaInvalidaError(
+        `[ERROR] la incidencia ${datos.id} cambio de estado durante el arreglo`,
+        "concurrencia",
+      );
+    }
+
+    await tx.insert(incidenciasEventos).values({
+      incidenciaId: datos.id,
+      tipo: "arreglo_lanzado",
+      texto: "arreglo lanzado por el agente",
+      creadoEn: ahora,
+    });
+  });
 }
