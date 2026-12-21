@@ -15,11 +15,14 @@ import {
   finalizarMensajeAsistente,
   listarMensajesSesionAsistente,
   listarPropuestasPendientesSesion,
+  devolverAPropuesta,
   obtenerAccion,
   obtenerDetalleOferta,
+  obtenerOfertaParaRecalculo,
   obtenerPuntuacionAsistente,
   registrarConsumo,
   registrarMensaje,
+  reemplazarPuntuacion,
   resolverAccion,
   resumirSesionAsistente,
   transicionarPropuesta,
@@ -28,10 +31,15 @@ import {
   type FiltroBusquedaAsistente,
 } from "@job-radar/db";
 import type { ServicioEjecuciones } from "../ejecuciones-manuales.js";
-import type { TopeDiario } from "../scoring/claude.js";
+import { pendienteAOferta } from "../run.js";
+import { puntuarOferta, type OpcionesPuntuacion, type TopeDiario } from "../scoring/claude.js";
 import type { Perfil } from "../scoring/perfil.js";
 import { inicioDiaUtc } from "../scoring/tope.js";
-import { crearGestorAcciones, type RepositorioAcciones } from "./acciones.js";
+import {
+  crearGestorAcciones,
+  type RecalculoAcciones,
+  type RepositorioAcciones,
+} from "./acciones.js";
 import { leerConfigAsistente } from "./config.js";
 import {
   construirArgumentosCli,
@@ -299,6 +307,9 @@ export function crearRepositorioAcciones(db: Db, ahora: () => Date): Repositorio
       const o = await obtenerDetalleOferta(db, id);
       return o ? { id: o.id, titulo: o.titulo, empresa: o.empresa, estado: o.estado } : null;
     },
+    leerOfertaRecalculo: (id) => obtenerOfertaParaRecalculo(db, id),
+    reemplazarPuntuacion: (datos) => reemplazarPuntuacion(db, { ...datos, ahora: ahora() }),
+    devolverAPropuesta: (id) => devolverAPropuesta(db, id),
   };
 }
 
@@ -316,10 +327,20 @@ export interface OpcionesIniciarAsistente {
   perfil: Perfil;
   // Tope diario global de claude -p, compartido con la puntuacion.
   tope: TopeDiario;
+  // Opciones del puntuador: con ellas el asistente puede recalcular una puntuacion confirmada.
+  puntuacion?: OpcionesPuntuacion;
   ahora?: () => Date;
   sustituir?: SustitucionesAsistente;
   // Ejecuciones lanzadas a mano desde la web, servidas por el mismo servidor interno.
   ejecuciones?: ServicioEjecuciones;
+}
+
+// Recalculo real: consume el mismo tope diario que la puntuacion y puntua con su mismo puntuador.
+export function crearRecalculo(puntuacion: OpcionesPuntuacion, perfil: Perfil): RecalculoAcciones {
+  return {
+    disponible: () => puntuacion.tope.disponible(),
+    puntuar: (oferta) => puntuarOferta(pendienteAOferta(oferta), perfil, puntuacion),
+  };
 }
 
 export interface AsistenteIniciado {
@@ -384,7 +405,11 @@ async function iniciar(opciones: OpcionesIniciarAsistente): Promise<AsistenteIni
     topes,
     repositorio: crearRepositorioReal(db, ahora),
     lecturas: crearLecturasReales(db, perfil),
-    acciones: crearGestorAcciones({ repositorio: crearRepositorioAcciones(db, ahora), ahora }),
+    acciones: crearGestorAcciones({
+      repositorio: crearRepositorioAcciones(db, ahora),
+      ...(opciones.puntuacion ? { recalculo: crearRecalculo(opciones.puntuacion, perfil) } : {}),
+      ahora,
+    }),
     entorno: env,
     ahora,
     servidorHerramientas,

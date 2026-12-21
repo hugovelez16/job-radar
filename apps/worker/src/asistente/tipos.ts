@@ -9,9 +9,8 @@ export const HERRAMIENTAS_LECTURA = [
   "ver_perfil",
 ] as const;
 
-// Herramientas de propuesta: solo registran una fila `propuesta`, nunca ejecutan nada (issue 145).
-// `proponer_recalculo` llega en la issue 146; hasta entonces no existe.
-export const HERRAMIENTAS_PROPUESTA = ["proponer_cambio_estado"] as const;
+// Herramientas de propuesta: solo registran una fila `propuesta`, nunca ejecutan nada (issues 145 y 146).
+export const HERRAMIENTAS_PROPUESTA = ["proponer_cambio_estado", "proponer_recalculo"] as const;
 
 // Lista total y cerrada que usan `--allowedTools`, el servidor MCP y `ejecutarHerramienta`.
 export const HERRAMIENTAS_ASISTENTE = [...HERRAMIENTAS_LECTURA, ...HERRAMIENTAS_PROPUESTA] as const;

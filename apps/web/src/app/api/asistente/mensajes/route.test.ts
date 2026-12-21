@@ -286,6 +286,29 @@ describe("POST /api/asistente/mensajes con sesion valida", () => {
       return ((await respuesta.json()) as { propuestas: unknown }).propuestas;
     }
 
+    it("acepta propuestas de recalcular_puntuacion y conserva su tipo", async () => {
+      const recalculo = {
+        ...PROPUESTA,
+        id: "18",
+        tipo: "recalcular_puntuacion",
+        tarjeta: "Recalcular la puntuacion de la oferta #3 Backend (Acme), hoy 2",
+      };
+
+      expect(await propuestasDe([recalculo])).toEqual([
+        {
+          id: "18",
+          tipo: "recalcular_puntuacion",
+          tarjeta: "Recalcular la puntuacion de la oferta #3 Backend (Acme), hoy 2",
+          motivo: "No encaja con el perfil",
+          caducaEn: "2026-12-20T10:15:00.000Z",
+        },
+      ]);
+    });
+
+    it("descarta propuestas de un tipo desconocido", async () => {
+      expect(await propuestasDe([{ ...PROPUESTA, id: "19", tipo: "borrar_oferta" }])).toEqual([]);
+    });
+
     it("reenvia la propuesta reducida a id, tipo, tarjeta, motivo y caducaEn", async () => {
       expect(await propuestasDe([PROPUESTA])).toEqual([
         {
@@ -311,7 +334,7 @@ describe("POST /api/asistente/mensajes con sesion valida", () => {
       const lista = [
         { ...PROPUESTA, id: "abc" },
         { ...PROPUESTA, id: 5 },
-        { ...PROPUESTA, tipo: "recalcular_puntuacion" },
+        { ...PROPUESTA, tipo: "borrar_oferta" },
         { ...PROPUESTA, tarjeta: 3 },
         { ...PROPUESTA, motivoModelo: undefined },
         { ...PROPUESTA, caducaEn: 123 },

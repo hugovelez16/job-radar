@@ -741,6 +741,32 @@ describe("ChatAsistente propuestas de accion", () => {
     expect(botonPorTexto("Confirmar")).toBeUndefined();
   });
 
+  it("Confirmar un recalculo muestra Puntuacion recalculada con el resultado del worker", async () => {
+    const recalculo = { ...propuesta("21"), tipo: "recalcular_puntuacion" };
+    const { acciones } = servidorConPropuestas([recalculo], () =>
+      json(200, { id: "21", estado: "ejecutada", resultado: "puntuacion de 40 a 72" }),
+    );
+    await conversarYMostrar();
+
+    await pulsar("Confirmar");
+
+    expect(acciones[0]?.url).toBe("/api/asistente/acciones/21/confirmar");
+    expect(tarjetas()[0]?.textContent).toContain(`${TEXTOS_ACCION.recalculada}: puntuacion de 40 a 72.`);
+    expect(botonPorTexto("Confirmar")).toBeUndefined();
+  });
+
+  it("con el tope diario agotado el recalculo sigue pendiente con su aviso y sus botones", async () => {
+    const recalculo = { ...propuesta("22"), tipo: "recalcular_puntuacion" };
+    servidorConPropuestas([recalculo], () => json(429, { error: "tope_global" }));
+    await conversarYMostrar();
+
+    await pulsar("Confirmar");
+
+    expect(tarjetas()[0]?.textContent).toContain(TEXTOS_ACCION.topeRecalculo);
+    expect(botonPorTexto("Confirmar")).toBeDefined();
+    expect(botonPorTexto("Cancelar")).toBeDefined();
+  });
+
   it("una doble pulsacion no envia dos peticiones y los botones se deshabilitan mientras tanto", async () => {
     let liberar: (r: Response) => void = () => undefined;
     const pendiente = new Promise<Response>((resolver) => {

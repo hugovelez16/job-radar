@@ -67,9 +67,13 @@ export interface ErrorSistemaHilo {
   textoOriginal?: string;
 }
 
+// Clase de la accion propuesta (campo `tipo` de la respuesta de mensajes).
+export type ClaseAccion = "cambiar_estado" | "recalcular_puntuacion";
+
 export interface PropuestaHilo {
   id: number;
   tipo: "propuesta";
+  clase: ClaseAccion;
   propuestaId: string;
   sesionId: string;
   tarjeta: string;
@@ -87,6 +91,8 @@ export type ElementoHilo = MensajeTextoHilo | ErrorSistemaHilo | PropuestaHilo;
 export const TEXTOS_ACCION = {
   etiquetaMotivo: "Motivo segun el asistente:",
   ejecutada: "Estado cambiado.",
+  recalculada: "Puntuacion recalculada",
+  topeRecalculo: "Se alcanzo el limite diario de uso: la propuesta sigue pendiente.",
   cancelada: "Propuesta cancelada.",
   noPendiente: "Esta propuesta ya estaba resuelta.",
   obsoleta: "La oferta cambio desde la propuesta: no se aplico.",
@@ -101,6 +107,7 @@ const RUTA_ACCIONES = "/api/asistente/acciones";
 
 interface DatosPropuesta {
   id: string;
+  clase: ClaseAccion;
   tarjeta: string;
   motivo: string;
 }
@@ -114,20 +121,42 @@ function leerPropuestas(cuerpo: unknown): DatosPropuesta[] {
     if (typeof candidata !== "object" || candidata === null) {
       continue;
     }
-    const { id, tarjeta, motivo } = candidata as Record<string, unknown>;
-    if (typeof id === "string" && typeof tarjeta === "string" && typeof motivo === "string") {
-      resultado.push({ id, tarjeta, motivo });
+    const { id, tipo, tarjeta, motivo } = candidata as Record<string, unknown>;
+    if (
+      typeof id === "string" &&
+      (tipo === "cambiar_estado" || tipo === "recalcular_puntuacion") &&
+      typeof tarjeta === "string" &&
+      typeof motivo === "string"
+    ) {
+      resultado.push({ id, clase: tipo, tarjeta, motivo });
     }
   }
   return resultado;
 }
 
+function datosDe(cuerpo: unknown): Record<string, unknown> {
+  return typeof cuerpo === "object" && cuerpo !== null ? (cuerpo as Record<string, unknown>) : {};
+}
+
 // Traduce la respuesta de confirmar/cancelar al texto final; null si es un error reintentable.
-function textoResultadoAccion(estado: number, cuerpo: unknown, accion: AccionPropuesta): string | null {
-  const codigo =
-    typeof cuerpo === "object" && cuerpo !== null ? (cuerpo as Record<string, unknown>).error : undefined;
+function textoResultadoAccion(
+  estado: number,
+  cuerpo: unknown,
+  accion: AccionPropuesta,
+  clase: ClaseAccion,
+): string | null {
+  const codigo = datosDe(cuerpo).error;
   if (estado === 200) {
-    return accion === "confirmar" ? TEXTOS_ACCION.ejecutada : TEXTOS_ACCION.cancelada;
+    if (accion === "cancelar") {
+      return TEXTOS_ACCION.cancelada;
+    }
+    if (clase === "recalcular_puntuacion") {
+      const resultado = datosDe(cuerpo).resultado;
+      return typeof resultado === "string"
+        ? `${TEXTOS_ACCION.recalculada}: ${resultado}.`
+        : TEXTOS_ACCION.recalculada;
+    }
+    return TEXTOS_ACCION.ejecutada;
   }
   if (estado === 409 && codigo === "no_pendiente") {
     return TEXTOS_ACCION.noPendiente;
@@ -259,6 +288,7 @@ export function ChatAsistente() {
         (p): PropuestaHilo => ({
           id: nuevoId(),
           tipo: "propuesta",
+          clase: p.clase,
           propuestaId: p.id,
           sesionId: sesion,
           tarjeta: p.tarjeta,
@@ -286,6 +316,7 @@ export function ChatAsistente() {
     accionesEnCurso.current.add(propuesta.id);
     actualizarPropuesta(propuesta.id, { enviando: true, errorAccion: null });
     let resultado: string | null;
+    let topeAlcanzado = false;
     try {
       const respuesta = await fetch(
         `${RUTA_ACCIONES}/${encodeURIComponent(propuesta.propuestaId)}/${accion}`,
@@ -295,13 +326,20 @@ export function ChatAsistente() {
           body: JSON.stringify({ sesionId: propuesta.sesionId }),
         },
       );
-      resultado = textoResultadoAccion(respuesta.status, await pedirJson(respuesta), accion);
+      const cuerpo = await pedirJson(respuesta);
+      // El recalculo queda pendiente con el tope diario agotado: los botones siguen.
+      topeAlcanzado = respuesta.status === 429 && datosDe(cuerpo).error === "tope_global";
+      resultado = topeAlcanzado
+        ? null
+        : textoResultadoAccion(respuesta.status, cuerpo, accion, propuesta.clase);
     } catch {
       resultado = null;
     } finally {
       accionesEnCurso.current.delete(propuesta.id);
     }
-    if (resultado === null) {
+    if (topeAlcanzado) {
+      actualizarPropuesta(propuesta.id, { enviando: false, errorAccion: TEXTOS_ACCION.topeRecalculo });
+    } else if (resultado === null) {
       actualizarPropuesta(propuesta.id, { enviando: false, errorAccion: TEXTOS_ACCION.errorGenerico });
     } else {
       actualizarPropuesta(propuesta.id, { enviando: false, resultado, errorAccion: null });

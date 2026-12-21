@@ -19,6 +19,8 @@ vi.mock("@job-radar/db", async (importOriginal) => ({
   contarLlamadasExtraccionDesde: vi.fn(),
   // El tope diario tambien suma las llamadas del asistente (ADR-0006); aqui no hay ninguna.
   contarLlamadasAsistenteDesde: vi.fn(async () => 0),
+  // Y los recalculos de puntuacion desde el asistente (issue 146); aqui no hay ninguno.
+  contarRecalculosDesde: vi.fn(async () => 0),
   resumirConsumoDesde: vi.fn(async () => ({ tokensTotales: 0 })),
   registrarConsumo: vi.fn(async () => undefined),
 }));

@@ -96,6 +96,10 @@ function crearRepo(ofertas: OfertaFalsa[], reloj: { ahora: Date }) {
       const o = ofertas.find((x) => x.id === id);
       return o ? { id: o.id, titulo: o.titulo, empresa: o.empresa, estado: o.estado } : null;
     },
+    // Consultas del recalculo: estos tests no recalculan (ver acciones-recalculo.test.ts).
+    leerOfertaRecalculo: vi.fn(async () => null),
+    reemplazarPuntuacion: vi.fn(async () => null),
+    devolverAPropuesta: vi.fn(async () => null),
   } as RepositorioAcciones;
   return { repo, filas };
 }
