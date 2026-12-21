@@ -64,6 +64,13 @@
       "when": 1797788682523,
       "tag": "0008_rechazar_experiencia_nivel",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797806254615,
+      "tag": "0009_borradores_candidatura",
+      "breakpoints": true
     }
   ]
 }

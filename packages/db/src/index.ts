@@ -16,6 +16,7 @@ export * from "./queries/detalle-oferta.js";
 export * from "./queries/resumen.js";
 export * from "./queries/candidaturas.js";
 export * from "./queries/envios.js";
+export * from "./queries/borradores.js";
 export * from "./queries/asistente.js";
 export * from "./queries/asistente-lectura.js";
 export * from "./queries/incidencias.js";
