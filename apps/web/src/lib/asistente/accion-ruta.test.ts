@@ -97,6 +97,42 @@ const ACCIONES = [
   { accion: "cancelar", estadoOk: "cancelada" },
 ] as const;
 
+describe("resolverAccionAsistente(confirmar) de un recalculo", () => {
+  it("con 200 del recalculo devuelve el resultado del worker", async () => {
+    vi.mocked(llamarWorker).mockResolvedValue({
+      estado: 200,
+      cuerpo: { id: "7", estado: "ejecutada", resultado: "puntuacion de 40 a 72" },
+    });
+
+    const respuesta = await resolverAccionAsistente("confirmar", conCookie({ sesionId: SESION }), "7");
+
+    expect(respuesta.status).toBe(200);
+    expect(await respuesta.json()).toEqual({
+      id: "7",
+      estado: "ejecutada",
+      resultado: "puntuacion de 40 a 72",
+    });
+  });
+
+  it("con 429 tope_global responde 429 tope_global", async () => {
+    vi.mocked(llamarWorker).mockResolvedValue({ estado: 429, cuerpo: { error: "tope_global" } });
+
+    const respuesta = await resolverAccionAsistente("confirmar", conCookie({ sesionId: SESION }), "7");
+
+    expect(respuesta.status).toBe(429);
+    expect(await respuesta.json()).toEqual({ error: "tope_global" });
+  });
+
+  it("con 502 fallida responde 502 fallida", async () => {
+    vi.mocked(llamarWorker).mockResolvedValue({ estado: 502, cuerpo: { error: "fallida" } });
+
+    const respuesta = await resolverAccionAsistente("confirmar", conCookie({ sesionId: SESION }), "7");
+
+    expect(respuesta.status).toBe(502);
+    expect(await respuesta.json()).toEqual({ error: "fallida" });
+  });
+});
+
 describe.each(ACCIONES)("resolverAccionAsistente($accion)", ({ accion, estadoOk }) => {
   it("sin cookie responde 401 y no llama al worker", async () => {
     const respuesta = await resolverAccionAsistente(

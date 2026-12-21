@@ -104,6 +104,9 @@ export async function resolverAccionAsistente(
   if (estado === 400) {
     return error(400, "peticion_invalida");
   }
+  if (estado === 429 && datos?.error === "tope_global") {
+    return error(429, "tope_global");
+  }
   if (estado === 502 && datos?.error === "fallida") {
     return error(502, "fallida");
   }

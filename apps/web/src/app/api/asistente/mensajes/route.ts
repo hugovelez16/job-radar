@@ -35,7 +35,7 @@ function normalizarMensajeId(valor: unknown): string | null {
 
 interface PropuestaWeb {
   id: string;
-  tipo: "cambiar_estado";
+  tipo: "cambiar_estado" | "recalcular_puntuacion";
   tarjeta: string;
   motivo: string;
   caducaEn: string;
@@ -55,14 +55,14 @@ function normalizarPropuestas(valor: unknown): PropuestaWeb[] {
       esObjeto(candidata) &&
       typeof candidata.id === "string" &&
       ID_PROPUESTA.test(candidata.id) &&
-      candidata.tipo === "cambiar_estado" &&
+      (candidata.tipo === "cambiar_estado" || candidata.tipo === "recalcular_puntuacion") &&
       typeof candidata.tarjeta === "string" &&
       typeof candidata.motivoModelo === "string" &&
       typeof candidata.caducaEn === "string"
     ) {
       resultado.push({
         id: candidata.id,
-        tipo: "cambiar_estado",
+        tipo: candidata.tipo,
         tarjeta: candidata.tarjeta.slice(0, MAX_TARJETA),
         motivo: candidata.motivoModelo.slice(0, MAX_MOTIVO),
         caducaEn: candidata.caducaEn,
