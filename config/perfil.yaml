@@ -326,6 +326,26 @@ empresas_semilla:
     ats: workday
     ats_slug: ag.wd3/Airbus
     url_empleo: https://ag.wd3.myworkdayjobs.com/en-US/Airbus
+  - nombre: Real-Time Innovations (RTI)   # Greenhouse (#238)
+    ats: greenhouse
+    ats_slug: rti
+    url_empleo: https://job-boards.greenhouse.io/rti
+  - nombre: Ebury   # Greenhouse (#238)
+    ats: greenhouse
+    ats_slug: ebury
+    url_empleo: https://job-boards.eu.greenhouse.io/ebury
+  - nombre: Elastic   # Greenhouse (#238)
+    ats: greenhouse
+    ats_slug: elastic
+    url_empleo: https://jobs.elastic.co/jobs/engineering
+  - nombre: LeoVegas Group   # Ashby (#238)
+    ats: ashby
+    ats_slug: leovegasgroup
+    url_empleo: https://jobs.ashbyhq.com/leovegasgroup
+  - nombre: Telefonica   # SuccessFactors (#238)
+    ats: successfactors
+    ats_slug: jobs.telefonica.com
+    url_empleo: https://jobs.telefonica.com
   - Trevenque   # a confirmar que es la de Granada
 
 candidaturas:   # ADR-0004: envio por correo siempre uno a uno, con aprobacion en Telegram
