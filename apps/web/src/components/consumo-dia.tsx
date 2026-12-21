@@ -10,6 +10,7 @@ const ORDEN_FINALIDADES: readonly FinalidadConsumo[] = [
   "cribado",
   "asistente",
   "limpieza",
+  "redaccion",
 ];
 
 const ETIQUETAS_FINALIDAD: Record<FinalidadConsumo, string> = {
@@ -17,6 +18,7 @@ const ETIQUETAS_FINALIDAD: Record<FinalidadConsumo, string> = {
   cribado: "Cribado",
   asistente: "Asistente",
   limpieza: "Limpieza",
+  redaccion: "Redaccion",
 };
 
 const FORMATEADOR_NUMERO = new Intl.NumberFormat("es-ES");

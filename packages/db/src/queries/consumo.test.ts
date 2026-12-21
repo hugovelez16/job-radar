@@ -18,11 +18,18 @@ const CERO_POR_FINALIDAD = {
   cribado: { llamadas: 0, tokensEntrada: 0, tokensSalida: 0 },
   asistente: { llamadas: 0, tokensEntrada: 0, tokensSalida: 0 },
   limpieza: { llamadas: 0, tokensEntrada: 0, tokensSalida: 0 },
+  redaccion: { llamadas: 0, tokensEntrada: 0, tokensSalida: 0 },
 };
 
 describe("FINALIDADES_CONSUMO", () => {
-  it("lista las cuatro finalidades de consumo en el orden fijado", () => {
-    expect([...FINALIDADES_CONSUMO]).toEqual(["extraccion", "cribado", "asistente", "limpieza"]);
+  it("lista las cinco finalidades de consumo en el orden fijado", () => {
+    expect([...FINALIDADES_CONSUMO]).toEqual([
+      "extraccion",
+      "cribado",
+      "asistente",
+      "limpieza",
+      "redaccion",
+    ]);
   });
 });
 
@@ -119,10 +126,45 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas de consumo de Claude"
         cribado: { llamadas: 1, tokensEntrada: 3000, tokensSalida: 40 },
         asistente: { llamadas: 1, tokensEntrada: 800, tokensSalida: 900 },
         limpieza: { llamadas: 0, tokensEntrada: 0, tokensSalida: 0 },
+        redaccion: { llamadas: 0, tokensEntrada: 0, tokensSalida: 0 },
       },
     });
     expect(typeof resumen.tokensTotales).toBe("number");
     expect(typeof resumen.porFinalidad.cribado.tokensEntrada).toBe("number");
+  });
+
+  it("registra la finalidad redaccion y la suma en su fila y en el total", async () => {
+    const desde = new Date("2026-12-20T00:00:00Z");
+    const dentro = new Date("2026-12-20T11:00:00Z");
+
+    await registrarConsumo(db, {
+      finalidad: "redaccion",
+      tokensEntrada: 2000,
+      tokensSalida: 250,
+      costeUsd: "0.012300",
+      creadoEn: dentro,
+    });
+    await registrarConsumo(db, {
+      finalidad: "cribado",
+      tokensEntrada: 100,
+      tokensSalida: 10,
+      costeUsd: null,
+      creadoEn: dentro,
+    });
+
+    const resumen = await resumirConsumoDesde(db, desde);
+
+    expect(resumen.porFinalidad.redaccion).toEqual({
+      llamadas: 1,
+      tokensEntrada: 2000,
+      tokensSalida: 250,
+    });
+    expect(resumen).toMatchObject({
+      llamadas: 2,
+      tokensEntrada: 2100,
+      tokensSalida: 260,
+      tokensTotales: 2360,
+    });
   });
 
   it("registra la fecha actual cuando no se indica creadoEn", async () => {

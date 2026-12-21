@@ -481,6 +481,7 @@ export const finalidadConsumoEnum = pgEnum("finalidad_consumo", [
   "cribado",
   "asistente",
   "limpieza",
+  "redaccion",
 ]);
 
 // Registro agregado del consumo de cada llamada a `claude -p`: solo contadores y coste,

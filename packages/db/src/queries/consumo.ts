@@ -10,6 +10,7 @@ export const FINALIDADES_CONSUMO: readonly FinalidadConsumo[] = [
   "cribado",
   "asistente",
   "limpieza",
+  "redaccion",
 ];
 
 export interface TotalesConsumo {
@@ -50,12 +51,13 @@ function totalesVacios(): Record<FinalidadConsumo, TotalesConsumo> {
     cribado: { llamadas: 0, tokensEntrada: 0, tokensSalida: 0 },
     asistente: { llamadas: 0, tokensEntrada: 0, tokensSalida: 0 },
     limpieza: { llamadas: 0, tokensEntrada: 0, tokensSalida: 0 },
+    redaccion: { llamadas: 0, tokensEntrada: 0, tokensSalida: 0 },
   };
 }
 
 /**
  * Suma las llamadas y los tokens creados desde `desde` (incluido), por finalidad y en total.
- * Las cuatro finalidades siempre aparecen, aunque no tengan filas.
+ * Todas las finalidades siempre aparecen, aunque no tengan filas.
  */
 export async function resumirConsumoDesde(db: Db, desde: Date): Promise<ResumenConsumo> {
   const filas = await db
