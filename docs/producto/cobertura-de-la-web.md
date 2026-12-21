@@ -240,7 +240,19 @@ Tabla creada en #142; el chat web (#144) y las dos acciones con confirmacion (#1
     - **Resumen numerico de la pasada:** `ResumenPasada` calcula en memoria `empresas`, `ofertasDesaparecidas`, `ofertasPuntuadas`, `ofertasRechazadas`, `ofertasDescartadas`, `ofertasSinPuntuar`, `ofertasPendientes` y `claude`, pero ninguno se persiste en `ejecuciones` ni se muestra en la web.
   - Filtros por resultado (`error`, `parcial`, `ok`, `en_curso`) o rango de fechas, y boton para lanzar una pasada a demanda.
 
-### 2.6 Exportacion CSV (`GET /api/exportar`)
+### 2.6 Calibracion (`/calibracion`)
+
+- **Que se puede hacer hoy (solo lectura):**
+  - Ver cuantas ofertas positivas (`interesa`, `aplicada`, `entrevista`) y cuantas `descartada` hay, con su puntuacion mas reciente y su desglose. Solo cuentan ofertas con puntuacion, sin `motivo_descarte` y en esos estados.
+  - Ver por variable del baremo los puntos y el factor medios de cada grupo, la diferencia (positivas menos descartadas) y el orden por diferencia absoluta. Las medias solo usan las ofertas cuyo desglose incluye la variable.
+  - Ver las discrepancias: descartadas con puntuacion igual o superior a 70 y positivas con 40 o menos, con enlace a `/ofertas/[id]`, estado, puntuacion y desglose resumido (variables y penalizaciones con puntos).
+  - Avisos de `pocos datos` si un grupo tiene menos de 10 ofertas, y numero de ofertas sin desglose.
+  - No muestra texto de la oferta ni el resumen de la puntuacion.
+- **Que falta:**
+  - Sin escritura: no recalcula puntuaciones ni cambia estados desde esta pantalla.
+  - Sin historial de puntuaciones (solo la mas reciente de cada oferta), sin filtros por fecha o por empresa y sin exportacion.
+
+### 2.7 Exportacion CSV (`GET /api/exportar`)
 
 - **Que se puede hacer hoy:**
   - Descargar `candidaturas.csv` con `empresa`, `puesto`, `fecha`, `estado`, `nota` y `enlace` de todas las ofertas en estado `aplicada` o `entrevista` (incluidas desaparecidas), con escape RFC 4180 y proteccion contra inyeccion de formulas.
@@ -248,7 +260,7 @@ Tabla creada en #142; el chat web (#144) y las dos acciones con confirmacion (#1
   - Exportar segun los filtros activos de `/ofertas` o permitir elegir estados (por ejemplo `interesa`).
   - Incluir `puntuacion`, `modalidad`, `sueldo` y estado del envio en `envios`.
 
-### 2.7 Vistas inexistentes hoy en la web
+### 2.8 Vistas inexistentes hoy en la web
 
 - **Envios de candidaturas (`envios`):** no existe `/envios` ni API en `apps/web` para consultar candidaturas enviadas, pendientes por tope/pausa o fallidas con su mensaje de error.
 - **Asistente conversacional (`asistente_mensajes`, `asistente_acciones`):** el servidor interno en el worker existe (#143), pero la interfaz web de chat, historial y confirmacion de propuestas (#144-#146) aun no esta implementada.
