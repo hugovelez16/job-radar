@@ -1,0 +1,1 @@
+ALTER TYPE "public"."finalidad_consumo" ADD VALUE 'redaccion';

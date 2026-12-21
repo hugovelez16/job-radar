@@ -5,7 +5,8 @@
 // Modo segun CLAUDE_FALSO_MODO: ok (def.), asunto_salto, asunto_control, asunto_formato,
 // cuerpo_formato, asunto_vacio,
 // asunto_largo, cuerpo_vacio, cuerpo_largo, cuerpo_limite, campo_extra, sin_structured,
-// no_json, is_error, salida_1, lento, destinatario_inventado.
+// no_json, is_error, salida_1, lento, destinatario_inventado, con_usage, con_usage_error,
+// salida_invalida_con_usage.
 // Si CLAUDE_FALSO_REGISTRO existe, escribe en esa ruta { argv, stdin, envKeys }.
 
 import { writeFileSync } from "node:fs";
@@ -40,6 +41,14 @@ function sobre(salida) {
 const carta = {
   asunto: "Candidatura: Platform Engineer",
   cuerpo: "Hola,\n\nMe interesa el puesto de Platform Engineer. Adjunto mi CV.\n\nUn saludo.",
+};
+
+// Uso de tokens del sobre: entrada 1200 + 300 + 500 = 2000; salida 250. Coste 0.0123 USD.
+const usoFalso = {
+  input_tokens: 1200,
+  cache_creation_input_tokens: 300,
+  cache_read_input_tokens: 500,
+  output_tokens: 250,
 };
 
 switch (modo) {
@@ -97,6 +106,22 @@ switch (modo) {
     break;
   case "lento":
     setTimeout(() => responder(sobre(carta)), 10_000);
+    break;
+  case "con_usage":
+    responder({ ...sobre(carta), usage: usoFalso, total_cost_usd: 0.0123 });
+    break;
+  case "con_usage_error":
+    responder({
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      result: "Credit balance is too low",
+      usage: usoFalso,
+      total_cost_usd: 0.0123,
+    });
+    break;
+  case "salida_invalida_con_usage":
+    responder({ ...sobre({ ...carta, asunto: "" }), usage: usoFalso, total_cost_usd: 0.0123 });
     break;
   default:
     process.stderr.write(`Modo desconocido: ${modo}\n`);

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import type { DesglosePuntuacion, FinalidadConsumo } from "@job-radar/db";
 import type { OfertaNormalizada } from "../connectors/types.js";
 import { calcularPuntuacion, type ResultadoBaremo } from "./baremo.js";
-import { leerConsumoCli, type ConsumoLlamada } from "./consumo.js";
+import { leerConsumoSalida, type ConsumoLlamada } from "./consumo.js";
 import {
   salidaExtraccionSchema,
   verificarEvidencias,
@@ -84,6 +84,9 @@ const TIMEOUT_MS_MAXIMO = 600000;
 const LONGITUD_DETALLE = 300;
 const VARIABLES_ENTORNO = ["PATH", "HOME", "LANG", "CLAUDE_CODE_OAUTH_TOKEN"] as const;
 const MAX_BYTES_SALIDA = 1024 * 1024;
+// Tokens que se suman al tope cuando una llamada no trae usage valido: evita que un CLI
+// que no informa el consumo deje el tope diario sin efecto.
+export const TOKENS_ESTIMADOS_SIN_USAGE = 50_000;
 
 // Lee un entero del entorno. Lanza con el nombre de la variable si no es valido.
 export function leerEntero(
@@ -253,7 +256,8 @@ export class TopeDiario {
 }
 
 // Suma el consumo de una llamada a los tokens del dia y, si se indica, lo persiste con su finalidad.
-// Sin consumo (sobre sin usage valido) no hace nada. Nunca lanza: un fallo al persistir solo avisa,
+// Sin consumo (sobre sin usage valido) suma TOKENS_ESTIMADOS_SIN_USAGE para no subestimar el tope,
+// no registra nada y avisa con un mensaje fijo. Nunca lanza: un fallo al persistir solo avisa,
 // sin texto de la oferta ni datos sensibles.
 export async function contabilizarConsumo(
   sumarTokens: (cantidad: number) => void,
@@ -262,6 +266,8 @@ export async function contabilizarConsumo(
   registrar?: RegistrarConsumo,
 ): Promise<void> {
   if (consumo === null) {
+    sumarTokens(TOKENS_ESTIMADOS_SIN_USAGE);
+    console.warn("[WARNING] La llamada a claude no informo su consumo; se suma una estimacion");
     return;
   }
   sumarTokens(consumo.tokensEntrada + consumo.tokensSalida);
@@ -439,6 +445,15 @@ export async function puntuarOferta(
     return sinPuntuar("fallo_ejecucion", redactar(ejecucion.detalle));
   }
 
+  // El consumo se cuenta antes de validar la salida: la llamada gasto tokens aunque el CLI
+  // reporte error o devuelva una salida no valida.
+  await contabilizarConsumo(
+    (cantidad) => opciones.tope.registrarTokens(cantidad),
+    opciones.finalidad ?? "extraccion",
+    leerConsumoSalida(ejecucion.stdout),
+    opciones.registrarConsumo,
+  );
+
   let sobre: unknown;
   try {
     sobre = JSON.parse(ejecucion.stdout.trim());
@@ -448,14 +463,6 @@ export async function puntuarOferta(
   if (typeof sobre !== "object" || sobre === null) {
     return sinPuntuar("salida_invalida", "La salida del CLI no es un objeto JSON");
   }
-
-  // El consumo se cuenta tambien si el CLI reporta error: la llamada gasto tokens igualmente.
-  await contabilizarConsumo(
-    (cantidad) => opciones.tope.registrarTokens(cantidad),
-    opciones.finalidad ?? "extraccion",
-    leerConsumoCli(sobre),
-    opciones.registrarConsumo,
-  );
 
   const campos = sobre as { is_error?: unknown; result?: unknown; structured_output?: unknown };
   if (campos.is_error === true) {

@@ -128,6 +128,7 @@ export async function iniciarCandidaturas(
     });
     const perfilYaml = stringify(perfilParaModelo(puntuacion.perfil)).trimEnd();
     const entornoRedactor = puntuacion.opciones.entorno;
+    const registrarConsumoRedactor = puntuacion.opciones.registrarConsumo;
 
     const acciones = crearGestorCandidaturas({
       cliente,
@@ -140,6 +141,9 @@ export async function iniciarCandidaturas(
           config: puntuacion.opciones.config,
           tope: puntuacion.opciones.tope,
           ...(entornoRedactor !== undefined ? { entorno: entornoRedactor } : {}),
+          ...(registrarConsumoRedactor !== undefined
+            ? { registrarConsumo: registrarConsumoRedactor }
+            : {}),
         }),
       datos: {
         obtenerOfertaParaCandidatura: (ofertaId) => obtenerOfertaParaCandidatura(db, ofertaId),

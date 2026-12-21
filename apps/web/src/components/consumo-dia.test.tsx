@@ -15,6 +15,7 @@ function resumenVacio(): ResumenConsumo {
       cribado: { ...sinLlamadas },
       asistente: { ...sinLlamadas },
       limpieza: { ...sinLlamadas },
+      redaccion: { ...sinLlamadas },
     },
   };
 }
@@ -30,6 +31,7 @@ function resumenDePrueba(): ResumenConsumo {
       cribado: { llamadas: 7, tokensEntrada: 600_000, tokensSalida: 40_000 },
       asistente: { llamadas: 3, tokensEntrada: 134_567, tokensSalida: 29_012 },
       limpieza: { llamadas: 0, tokensEntrada: 0, tokensSalida: 0 },
+      redaccion: { llamadas: 4, tokensEntrada: 8_000, tokensSalida: 1_000 },
     },
   };
 }
@@ -48,19 +50,20 @@ describe("ConsumoDia", () => {
   it("pinta una fila por finalidad con sus llamadas y tokens", () => {
     const html = renderToStaticMarkup(<ConsumoDia resumen={resumenDePrueba()} />);
 
-    expect(html.match(/<tbody>[\s\S]*<\/tbody>/)?.[0].match(/<tr\b/g) ?? []).toHaveLength(4);
+    expect(html.match(/<tbody>[\s\S]*<\/tbody>/)?.[0].match(/<tr\b/g) ?? []).toHaveLength(5);
     expect(html).toMatch(/<th scope="row">Extraccion<\/th><td>2<\/td><td>500\.000<\/td><td>20\.000<\/td>/);
     expect(html).toMatch(/<th scope="row">Cribado<\/th><td>7<\/td><td>600\.000<\/td><td>40\.000<\/td>/);
     expect(html).toMatch(/<th scope="row">Asistente<\/th><td>3<\/td><td>134\.567<\/td><td>29\.012<\/td>/);
     expect(html).toMatch(/<th scope="row">Limpieza<\/th><td>0<\/td><td>0<\/td><td>0<\/td>/);
+    expect(html).toMatch(/<th scope="row">Redaccion<\/th><td>4<\/td><td>8000<\/td><td>1000<\/td>/);
   });
 
-  it("en estado vacio muestra ceros en los totales y en las cuatro finalidades", () => {
+  it("en estado vacio muestra ceros en los totales y en las cinco finalidades", () => {
     const html = renderToStaticMarkup(<ConsumoDia resumen={resumenVacio()} />);
 
     expect(html).toMatch(/Llamadas<\/dt><dd[^>]*>0<\/dd>/);
     expect(html).toMatch(/Tokens totales<\/dt><dd[^>]*>0<\/dd>/);
-    expect(html.match(/<tbody>[\s\S]*<\/tbody>/)?.[0].match(/<tr\b/g) ?? []).toHaveLength(4);
-    expect(html.match(/<td>0<\/td>/g) ?? []).toHaveLength(12);
+    expect(html.match(/<tbody>[\s\S]*<\/tbody>/)?.[0].match(/<tr\b/g) ?? []).toHaveLength(5);
+    expect(html.match(/<td>0<\/td>/g) ?? []).toHaveLength(15);
   });
 });

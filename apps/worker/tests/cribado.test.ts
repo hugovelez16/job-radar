@@ -12,7 +12,11 @@ import {
   type ConfigCribado,
   type EntradaCribado,
 } from "../src/scoring/cribado.js";
-import { TopeDiario, type OpcionesPuntuacion } from "../src/scoring/claude.js";
+import {
+  TOKENS_ESTIMADOS_SIN_USAGE,
+  TopeDiario,
+  type OpcionesPuntuacion,
+} from "../src/scoring/claude.js";
 
 const RUTA_FALSO = fileURLToPath(new URL("./fixtures/claude-falso.mjs", import.meta.url));
 
@@ -135,13 +139,14 @@ describe("cribarOfertas y consumo de tokens", () => {
     expect(tope.tokensUsados()).toBe(3 * 2250);
   });
 
-  it("sin usage no registra consumo ni suma tokens", async () => {
+  it("sin usage no registra consumo y suma la estimacion TOKENS_ESTIMADOS_SIN_USAGE", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { opciones: op, registrarConsumo, tope } = conRegistro("cribado_todo_falso");
 
     await cribarOfertas([entrada(1, "Ingeniero DevOps")], op, CONFIG_CRIBADO);
 
     expect(registrarConsumo).not.toHaveBeenCalled();
-    expect(tope.tokensUsados()).toBe(0);
+    expect(tope.tokensUsados()).toBe(TOKENS_ESTIMADOS_SIN_USAGE);
   });
 
   it("un fallo de registrarConsumo no cambia las decisiones y el aviso no lleva titulos de ofertas", async () => {
