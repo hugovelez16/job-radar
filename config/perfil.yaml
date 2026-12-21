@@ -330,6 +330,10 @@ empresas_semilla:
     ats: oraclehcm
     ats_slug: fa-extu-saasfaprod1.fa.ocs.oraclecloud.com/CX_1
     url_empleo: https://fa-extu-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs
+  - nombre: Campos de Granada   # Factorial (#240)
+    ats: factorial
+    ats_slug: camposdegranada
+    url_empleo: https://camposdegranada.factorial.es
   - nombre: Airbus   # Workday (conector de Workday, #18)
     ats: workday
     ats_slug: ag.wd3/Airbus
