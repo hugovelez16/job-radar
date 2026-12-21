@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "TotalJobsCount": 3,
+      "requisitionList": {
+        "Id": "300000100000101",
+        "Title": "Esto no es una lista de ofertas"
+      }
+    }
+  ],
+  "hasMore": false
+}

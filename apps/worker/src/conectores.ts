@@ -6,6 +6,7 @@ import { fetchWorkdayConOmitidas } from "./connectors/workday.js";
 import { fetchSuccessFactorsConOmitidas } from "./connectors/successfactors.js";
 import { fetchSmartRecruitersConOmitidas } from "./connectors/smartrecruiters.js";
 import { fetchTeamtailor } from "./connectors/teamtailor.js";
+import { fetchOracleHcmConOmitidas } from "./connectors/oracle-hcm.js";
 
 // Conectores disponibles por ATS. Un ATS sin entrada se registra como "Sin conector" en la pasada.
 export const conectores: Partial<Record<string, Conector>> = {
@@ -16,4 +17,5 @@ export const conectores: Partial<Record<string, Conector>> = {
   successfactors: (slug) => fetchSuccessFactorsConOmitidas(slug),
   smartrecruiters: (slug) => fetchSmartRecruitersConOmitidas(slug),
   teamtailor: (slug) => fetchTeamtailor(slug),
+  oraclehcm: (slug) => fetchOracleHcmConOmitidas(slug),
 };

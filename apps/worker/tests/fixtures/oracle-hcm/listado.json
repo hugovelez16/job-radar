@@ -1,0 +1,37 @@
+{
+  "items": [
+    {
+      "TotalJobsCount": 3,
+      "requisitionList": [
+        {
+          "Id": "300000100000101",
+          "Title": "Ingeniero/a de backend",
+          "PostedDate": "2026-02-20",
+          "PrimaryLocation": "Madrid, Espana",
+          "WorkplaceTypeCode": "ORA_REMOTE",
+          "ContractType": "Indefinido",
+          "JobSchedule": "Jornada completa"
+        },
+        {
+          "Id": "300000100000102",
+          "Title": "Analista de datos",
+          "PostedDate": "2026-03-05",
+          "PrimaryLocation": "Valencia, Espana",
+          "WorkplaceTypeCode": "ORA_HYBRID",
+          "ContractType": "Temporal",
+          "JobSchedule": "Jornada completa"
+        },
+        {
+          "Id": "300000100000103",
+          "Title": "Coordinador/a de operaciones",
+          "PostedDate": "2026-03-09",
+          "PrimaryLocation": "Sevilla, Espana",
+          "WorkplaceTypeCode": "ORA_ON_SITE",
+          "ContractType": "Indefinido",
+          "JobSchedule": "Jornada parcial"
+        }
+      ]
+    }
+  ],
+  "hasMore": false
+}
