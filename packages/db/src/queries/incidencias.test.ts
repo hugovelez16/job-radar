@@ -12,8 +12,14 @@ import {
   AJUSTE_INCIDENCIAS_ACTIVO,
   calcularHuella,
   contarIncidenciasNuevasDesde,
+  contarIncidenciasPorEstado,
   contarIntentosCausa,
   ESTADOS_INCIDENCIA,
+  liberarAviso,
+  listarIncidenciasVigiladas,
+  reclamarAviso,
+  reclamarInforme,
+  restaurarInforme,
   guardarAjuste,
   guardarInformeIncidencia,
   listarEventosIncidencia,
@@ -767,6 +773,179 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas del registro de incid
 
       await guardarAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO, "false", AHORA);
       expect(await obtenerAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO)).toBe("false");
+    });
+  });
+});
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas de aviso por Telegram", () => {
+  let base: TestDb;
+  let db: Db;
+
+  beforeAll(async () => {
+    base = await openTestDb();
+    db = base.db;
+  }, 60_000);
+
+  beforeEach(async () => {
+    await truncateTables(db);
+  });
+
+  afterAll(async () => {
+    await base.close();
+  });
+
+  const DIA_MS = 24 * HORA_MS;
+  const ANTIGUA = new Date(AHORA.getTime() - 30 * DIA_MS);
+  const DESDE = new Date(AHORA.getTime() - 7 * DIA_MS);
+
+  async function crear(ahora: Date = AHORA): Promise<number> {
+    const { incidencia } = await registrarIncidencia(db, datosIncidencia({ ahora }));
+    return incidencia.id;
+  }
+
+  async function avisos(id: number): Promise<string[]> {
+    const eventos = await listarEventosIncidencia(db, id);
+    return eventos.filter((e) => e.tipo === "aviso").map((e) => e.texto);
+  }
+
+  describe("listarIncidenciasVigiladas", () => {
+    it("incluye abiertas, cerradas recientes y con aviso pendiente, ordenadas por id", async () => {
+      const abierta = await crear(ANTIGUA);
+      const cerradaAntigua = await crear(ANTIGUA);
+      await transicionarIncidencia(db, { id: cerradaAntigua, a: "ignorada", ahora: ANTIGUA });
+      const cerradaReciente = await crear(ANTIGUA);
+      await transicionarIncidencia(db, { id: cerradaReciente, a: "ignorada", ahora: AHORA });
+      const pendiente = await crear(ANTIGUA);
+      await guardarInformeIncidencia(db, {
+        id: pendiente,
+        clasificacion: "externo",
+        causaProbable: "causa",
+        explicacion: "explicacion",
+        ahora: ANTIGUA,
+      });
+      await transicionarIncidencia(db, { id: pendiente, a: "ignorada", ahora: ANTIGUA });
+
+      const vigiladas = await listarIncidenciasVigiladas(db, DESDE);
+
+      expect(vigiladas.map((v) => v.incidencia.id)).toEqual([abierta, cerradaReciente, pendiente]);
+    });
+
+    it("trae los eventos de cada incidencia ordenados por fecha e id", async () => {
+      const id = await crear();
+      const otra = await crear();
+      const anotar = (texto: string, ahora: Date) =>
+        registrarEventoIncidencia(db, { incidenciaId: id, tipo: "issue", texto, ahora });
+      await anotar("tercero", new Date(AHORA.getTime() + HORA_MS));
+      await anotar("primero", AHORA);
+      await anotar("segundo", AHORA);
+
+      const vigiladas = await listarIncidenciasVigiladas(db, DESDE);
+
+      expect(vigiladas.map((v) => v.incidencia.id)).toEqual([id, otra]);
+      expect(vigiladas[0]?.eventos.map((e) => e.texto)).toEqual(["primero", "segundo", "tercero"]);
+      expect(vigiladas[1]?.eventos).toEqual([]);
+    });
+
+    it("sin incidencias devuelve una lista vacia", async () => {
+      expect(await listarIncidenciasVigiladas(db, DESDE)).toEqual([]);
+    });
+  });
+
+  describe("reclamarAviso y liberarAviso", () => {
+    it("solo la primera reclamacion de una clave devuelve true", async () => {
+      const id = await crear();
+
+      expect(await reclamarAviso(db, { incidenciaId: id, clave: "escalada" })).toBe(true);
+      expect(await reclamarAviso(db, { incidenciaId: id, clave: "escalada" })).toBe(false);
+      expect(await reclamarAviso(db, { incidenciaId: id, clave: "sin_atender" })).toBe(true);
+      expect(await avisos(id)).toEqual(["escalada", "sin_atender"]);
+    });
+
+    it("dos reclamaciones simultaneas dan un solo true y un solo evento", async () => {
+      const id = await crear();
+
+      const resultados = await Promise.all([
+        reclamarAviso(db, { incidenciaId: id, clave: "escalada" }),
+        reclamarAviso(db, { incidenciaId: id, clave: "escalada" }),
+      ]);
+
+      expect(resultados.filter(Boolean)).toHaveLength(1);
+      expect(await avisos(id)).toHaveLength(1);
+    });
+
+    it("la misma clave es independiente entre incidencias", async () => {
+      const primera = await crear();
+      const segunda = await crear();
+
+      expect(await reclamarAviso(db, { incidenciaId: primera, clave: "escalada" })).toBe(true);
+      expect(await reclamarAviso(db, { incidenciaId: segunda, clave: "escalada" })).toBe(true);
+    });
+
+    it("una incidencia inexistente devuelve false", async () => {
+      expect(await reclamarAviso(db, { incidenciaId: 2_147_000_000, clave: "escalada" })).toBe(
+        false,
+      );
+    });
+
+    it("liberarAviso borra solo ese aviso y permite reclamarlo de nuevo", async () => {
+      const id = await crear();
+      await registrarEventoIncidencia(db, { incidenciaId: id, tipo: "issue", texto: "escalada" });
+      await reclamarAviso(db, { incidenciaId: id, clave: "escalada" });
+      await reclamarAviso(db, { incidenciaId: id, clave: "sin_atender" });
+
+      await liberarAviso(db, { incidenciaId: id, clave: "escalada" });
+
+      expect(await avisos(id)).toEqual(["sin_atender"]);
+      expect(await listarEventosIncidencia(db, id)).toHaveLength(2);
+      expect(await reclamarAviso(db, { incidenciaId: id, clave: "escalada" })).toBe(true);
+    });
+  });
+
+  describe("reclamarInforme y restaurarInforme", () => {
+    async function conInforme(): Promise<number> {
+      const id = await crear();
+      await guardarInformeIncidencia(db, {
+        id,
+        clasificacion: "codigo",
+        causaProbable: "causa",
+        explicacion: "explicacion",
+        ahora: AHORA,
+      });
+      return id;
+    }
+
+    it("reclama una sola vez, tambien en paralelo, y restaurar lo devuelve", async () => {
+      const id = await conInforme();
+
+      const resultados = await Promise.all([reclamarInforme(db, id), reclamarInforme(db, id)]);
+      expect(resultados.filter(Boolean)).toHaveLength(1);
+      expect((await obtenerIncidencia(db, id))?.avisoPendiente).toBe(false);
+
+      await restaurarInforme(db, id);
+      expect((await obtenerIncidencia(db, id))?.avisoPendiente).toBe(true);
+      expect(await reclamarInforme(db, id)).toBe(true);
+    });
+
+    it("sin aviso pendiente o sin incidencia devuelve false", async () => {
+      const id = await crear();
+
+      expect(await reclamarInforme(db, id)).toBe(false);
+      expect(await reclamarInforme(db, 2_147_000_000)).toBe(false);
+    });
+  });
+
+  describe("contarIncidenciasPorEstado", () => {
+    it("sin incidencias devuelve un objeto vacio", async () => {
+      expect(await contarIncidenciasPorEstado(db)).toEqual({});
+    });
+
+    it("cuenta como numeros solo los estados presentes", async () => {
+      await crear();
+      await crear();
+      const id = await crear();
+      await transicionarIncidencia(db, { id, a: "escalada", ahora: AHORA });
+
+      expect(await contarIncidenciasPorEstado(db)).toEqual({ nuevo: 2, escalada: 1 });
     });
   });
 });
