@@ -262,6 +262,7 @@ describe("reextraerOferta", () => {
       1,
       expect.objectContaining({ modalidad: "remoto", zonaUbicacion: "espana" }),
       { modelo: "sonnet", version: VERSION_EXTRACCION, extraidaEn: AHORA },
+      "ubicacion fuera de zona",
     );
     expect(m.repositorio.guardarExtraccionYPuntuar).not.toHaveBeenCalled();
     expect(salida).toMatchObject({

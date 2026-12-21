@@ -268,8 +268,8 @@ export async function valorarConClaude(
     },
     guardarExtraccion: (ofertaId, datos, metadatos) =>
       base.guardarExtraccion(ofertaId, datos, metadatos),
-    guardarExtraccionYDescartar: (ofertaId, datos, metadatos) =>
-      base.guardarExtraccionYDescartar(ofertaId, datos, metadatos),
+    guardarExtraccionYDescartar: (ofertaId, datos, metadatos, motivo) =>
+      base.guardarExtraccionYDescartar(ofertaId, datos, metadatos, motivo),
     guardarExtraccionYPuntuar: async (
       ofertaId: number,
       datos,
@@ -282,8 +282,8 @@ export async function valorarConClaude(
       }
       return resultado;
     },
-    descartarPrevio: (ofertaId) => base.descartarPrevio(ofertaId),
-    descartarPostExtraccion: (ofertaId) => base.descartarPostExtraccion(ofertaId),
+    descartarPrevio: (ofertaId, motivo) => base.descartarPrevio(ofertaId, motivo),
+    descartarPostExtraccion: (ofertaId, motivo) => base.descartarPostExtraccion(ofertaId, motivo),
     registrarFalloExtraccion: (ofertaId) => base.registrarFalloExtraccion(ofertaId),
     marcarDesaparecidas: async () => 0,
     ultimaVistaOferta: async () => null,

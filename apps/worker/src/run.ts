@@ -88,6 +88,7 @@ export interface RepositorioPasada {
     ofertaId: number,
     datos: DatosExtraccion,
     metadatos: MetadatosExtraccion,
+    motivo: string,
   ): Promise<void>;
   // Extraccion y puntuacion en una sola transaccion.
   guardarExtraccionYPuntuar(
@@ -96,8 +97,8 @@ export interface RepositorioPasada {
     metadatos: MetadatosExtraccion,
     puntuacion: PuntuacionAGuardar,
   ): Promise<{ creada: boolean }>;
-  descartarPrevio(ofertaId: number): Promise<void>;
-  descartarPostExtraccion(ofertaId: number): Promise<void>;
+  descartarPrevio(ofertaId: number, motivo: string): Promise<void>;
+  descartarPostExtraccion(ofertaId: number, motivo: string): Promise<void>;
   registrarFalloExtraccion(ofertaId: number): Promise<ResultadoFalloExtraccion>;
   marcarDesaparecidas(empresaId: number, visto: Date): Promise<number>;
   ultimaVistaOferta(empresaId: number): Promise<Date | null>;
@@ -239,6 +240,13 @@ type ResultadoPuntuada = Extract<ResultadoPuntuacion, { estado: "puntuada" }>;
 // La oferta se rechaza por reglas de experiencia o por veredicto del agente.
 export function esRechazada(resultado: ResultadoPuntuada): boolean {
   return resultado.rechazoExperiencia !== null || resultado.veredicto === "rechazar";
+}
+
+const MAX_MOTIVO_DESCARTE = 300;
+
+// Motivo que se guarda al descartar una oferta: los motivos de las reglas unidos, acotados.
+export function motivoDescarte(motivos: string[]): string {
+  return motivos.join("; ").slice(0, MAX_MOTIVO_DESCARTE);
 }
 
 // Motivo que se guarda con la puntuacion: el del baremo, con prefijo si la oferta se rechaza.
@@ -421,9 +429,9 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     const pasan: CandidataPuntuar[] = [];
     for (const candidata of lista) {
       try {
-        const { decision } = evaluarFiltroPrevio(candidata.oferta, perfil);
+        const { decision, motivos } = evaluarFiltroPrevio(candidata.oferta, perfil);
         if (decision === "descartar") {
-          await repo.descartarPrevio(candidata.ofertaId);
+          await repo.descartarPrevio(candidata.ofertaId, motivoDescarte(motivos));
           ofertasDescartadas++;
           ofertasDescartadasPrevio++;
         } else {
@@ -490,6 +498,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
               candidata.ofertaId,
               datosExtraccion,
               metadatosExtraccion,
+              motivoDescarte(resultado.filtroDuro.motivos),
             );
           } catch (error) {
             ofertasSinPuntuar++;

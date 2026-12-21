@@ -1637,7 +1637,7 @@ describe("ejecutarPasada", () => {
 
         expect(puntuarLote).toHaveBeenCalledWith([ofertaPuntuable("1")], PERFIL, expect.anything());
         expect(repoMontado.guardarExtraccionYPuntuar).not.toHaveBeenCalledWith(500, expect.anything(), expect.anything(), expect.anything());
-        expect(repoMontado.descartarPrevio).toHaveBeenCalledWith(500);
+        expect(repoMontado.descartarPrevio).toHaveBeenCalledWith(500, expect.stringMatching(/\S/));
         expect(resumen).toMatchObject({
           ofertasPendientes: 1,
           ofertasDescartadas: 1,
@@ -1896,7 +1896,7 @@ describe("ejecutarPasada", () => {
 
         const resumen = await ejecutar();
 
-        expect(repo.descartarPrevio).toHaveBeenCalledWith(101);
+        expect(repo.descartarPrevio).toHaveBeenCalledWith(101, expect.stringMatching(/\S/));
         expect(puntuarLote).not.toHaveBeenCalled();
         expect(repo.guardarExtraccionYPuntuar).not.toHaveBeenCalled();
         expect(resumen).toMatchObject({
@@ -1982,6 +1982,7 @@ describe("ejecutarPasada", () => {
           101,
           expect.objectContaining({ zonaUbicacion: "remoto_espana" }),
           expect.objectContaining({ version: VERSION_EXTRACCION }),
+          "ubicacion: presencial o hibrido fuera de Europa",
         );
         expect(repo.guardarExtraccionYPuntuar).not.toHaveBeenCalled();
         expect(repo.guardarPuntuacion).not.toHaveBeenCalled();
@@ -1992,6 +1993,28 @@ describe("ejecutarPasada", () => {
           ofertasDescartadasPrevio: 0,
           ofertasPuntuadas: 0,
         });
+      });
+
+      it("el motivo del descarte tras extraccion une los motivos del filtro duro con '; ' y se trunca a 300 caracteres", async () => {
+        const motivoLargo = "a".repeat(200);
+        const otroMotivo = "b".repeat(200);
+        const puntuarLote = loteSimulado(() =>
+          puntuadaCon("descartar", {
+            filtroDuro: { decision: "descartar", motivos: [motivoLargo, otroMotivo] },
+          }),
+        );
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("9001")]) },
+          repo: repoConId101(),
+          puntuacion: dependencias(puntuarLote),
+        });
+
+        await ejecutar();
+
+        const motivoGuardado = vi.mocked(repo.guardarExtraccionYDescartar!).mock.calls[0]?.[3];
+        expect(motivoGuardado).toBe(`${motivoLargo}; ${otroMotivo}`.slice(0, 300));
+        expect(motivoGuardado).toHaveLength(300);
       });
 
       it("con avisosEvidencia registra un [WARNING] con el id y el aviso, y guarda la oferta igual", async () => {
