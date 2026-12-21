@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFINICIONES_HERRAMIENTAS, ESTADOS_OFERTA } from "./definiciones.js";
-import { HERRAMIENTAS_ASISTENTE } from "./tipos.js";
+import { HERRAMIENTAS_ASISTENTE, HERRAMIENTAS_PROPUESTA } from "./tipos.js";
 
 function esquemaDe(nombre: string) {
   const def = DEFINICIONES_HERRAMIENTAS.find((d) => d.nombre === nombre);
@@ -108,6 +108,28 @@ describe("DEFINICIONES_HERRAMIENTAS", () => {
     expect(esquema.safeParse({ ...base, motivo: "a".repeat(300) }).success).toBe(true);
     expect(esquema.safeParse({ ...base, extra: 1 }).success).toBe(false);
     expect(esquema.safeParse({ oferta_id: 3, estado: "interesa" }).success).toBe(false);
+  });
+
+  it("proponer_recalculo se registra como propuesta junto a proponer_cambio_estado", () => {
+    expect(HERRAMIENTAS_PROPUESTA).toEqual(["proponer_cambio_estado", "proponer_recalculo"]);
+    expect(HERRAMIENTAS_ASISTENTE).toContain("proponer_recalculo");
+    const def = DEFINICIONES_HERRAMIENTAS.find((d) => d.nombre === "proponer_recalculo");
+    expect(def?.descripcion).toMatch(/confirm/i);
+  });
+
+  it("proponer_recalculo valida oferta_id y motivo y no admite otros campos", () => {
+    const esquema = esquemaDe("proponer_recalculo");
+    const base = { oferta_id: 3, motivo: "datos nuevos en la oferta" };
+    expect(esquema.safeParse(base).success).toBe(true);
+    expect(esquema.safeParse({}).success).toBe(false);
+    for (const oferta_id of [0, -1, 1.5, "3", undefined]) {
+      expect(esquema.safeParse({ ...base, oferta_id }).success).toBe(false);
+    }
+    expect(esquema.safeParse({ ...base, motivo: "   " }).success).toBe(false);
+    expect(esquema.safeParse({ ...base, motivo: "a".repeat(301) }).success).toBe(false);
+    expect(esquema.safeParse({ ...base, motivo: "a".repeat(300) }).success).toBe(true);
+    expect(esquema.safeParse({ ...base, estado: "interesa" }).success).toBe(false);
+    expect(esquema.safeParse({ ...base, extra: 1 }).success).toBe(false);
   });
 
   it("exporta los estados literales", () => {

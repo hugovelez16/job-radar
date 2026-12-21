@@ -227,6 +227,34 @@ export async function existePropuestaPendiente(
   return fila !== undefined;
 }
 
+/** Cuenta los recalculos ejecutados con resuelta_en igual o posterior a `desde`. */
+export async function contarRecalculosDesde(db: Db, desde: Date): Promise<number> {
+  const [conteo] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(asistenteAcciones)
+    .where(
+      and(
+        eq(asistenteAcciones.tipo, "recalcular_puntuacion"),
+        eq(asistenteAcciones.estado, "ejecutada"),
+        gte(asistenteAcciones.resueltaEn, desde),
+      ),
+    );
+  return conteo?.total ?? 0;
+}
+
+/**
+ * Devuelve una accion `confirmada` a `propuesta` y limpia resuelta_en, en una unica sentencia.
+ * Devuelve null si la accion no existe o no estaba confirmada.
+ */
+export async function devolverAPropuesta(db: Db, id: number): Promise<AsistenteAccion | null> {
+  const [fila] = await db
+    .update(asistenteAcciones)
+    .set({ estado: "propuesta", resueltaEn: null })
+    .where(and(eq(asistenteAcciones.id, id), eq(asistenteAcciones.estado, "confirmada")))
+    .returning();
+  return fila ?? null;
+}
+
 /** Lista las acciones del asistente, de la mas reciente a la mas antigua, con paginacion. */
 export async function listarAccionesAsistente(
   db: Db,

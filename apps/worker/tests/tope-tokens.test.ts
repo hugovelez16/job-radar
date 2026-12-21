@@ -7,6 +7,7 @@ vi.mock("@job-radar/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@job-radar/db")>()),
   contarLlamadasExtraccionDesde: vi.fn(async () => 0),
   contarLlamadasAsistenteDesde: vi.fn(async () => 0),
+  contarRecalculosDesde: vi.fn(async () => 0),
   resumirConsumoDesde: vi.fn(async () => ({ tokensTotales: 0 })),
 }));
 

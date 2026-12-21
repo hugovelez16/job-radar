@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   buscarOfertasAsistente,
   contarLlamadasAsistenteDesde,
@@ -21,13 +22,14 @@ import {
   vi,
   type MockInstance,
 } from "vitest";
-import { TopeDiario } from "../scoring/claude.js";
-import type { Perfil } from "../scoring/perfil.js";
+import { TopeDiario, type OpcionesPuntuacion } from "../scoring/claude.js";
+import { cargarPerfil, type Perfil } from "../scoring/perfil.js";
 import { construirArgumentosCli } from "./ejecutar-cli.js";
 import { crearVerificador, firmarPeticion } from "./firma.js";
 import {
   comprobarArgumentosCli,
   crearLecturasReales,
+  crearRecalculo,
   iniciarAsistente,
   leerVersionCli,
   verificarHerramientasMcp,
@@ -51,6 +53,38 @@ const perfil = {
   ubicacion: { ciudad: "Granada" },
   candidato: { nombre: "No debe salir" },
 } as unknown as Perfil;
+
+// Cableado real: crearRecalculo usa puntuarOferta de verdad. Con un ejecutable que siempre falla,
+// la llamada consume el tope y no llega a puntuar; asi se mide el consumo sin lanzar claude.
+describe("crearRecalculo con puntuarOferta real", () => {
+  it("un recalculo consume exactamente una llamada del TopeDiario", async () => {
+    const tope = new TopeDiario(3, () => AHORA, 0);
+    const opciones: OpcionesPuntuacion = {
+      config: { ejecutable: "/bin/false", modelo: "sonnet", maxLlamadasDia: 3, timeoutMs: 5000, maxTurnos: 1 },
+      tope,
+    };
+    // El perfil real: el prompt de puntuacion necesita sus secciones.
+    const perfilReal = cargarPerfil(fileURLToPath(new URL("../../../../config/perfil.yaml", import.meta.url)));
+    const recalculo = crearRecalculo(opciones, perfilReal);
+    expect(tope.restantes()).toBe(3);
+
+    const resultado = await recalculo.puntuar({
+      id: 1,
+      ats: "greenhouse",
+      atsSlug: "acme",
+      idExterno: "1",
+      titulo: "Backend",
+      texto: "Texto de la oferta",
+      ubicacion: null,
+      sueldo: null,
+      url: "https://example.com/ofertas/1",
+      empresa: "Acme",
+    });
+
+    expect(resultado.estado).toBe("sin_puntuar");
+    expect(tope.restantes()).toBe(2);
+  });
+});
 
 let tmp = "";
 

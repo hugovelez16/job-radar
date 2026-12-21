@@ -7,6 +7,13 @@ function contar(texto: string, trozo: string): number {
 }
 
 describe("PROMPT_SISTEMA", () => {
+  it("dice que no puede cambiar nada y que solo propone con proponer_* para confirmacion", () => {
+    expect(PROMPT_SISTEMA).not.toMatch(/no hay herramientas de escritura/i);
+    expect(PROMPT_SISTEMA).toMatch(/no puedes cambiar nada/i);
+    expect(PROMPT_SISTEMA).toMatch(/proponer_/);
+    expect(PROMPT_SISTEMA).toMatch(/confirm/i);
+  });
+
   it("fija las reglas esenciales", () => {
     expect(PROMPT_SISTEMA).toMatch(/espa/i);
     expect(PROMPT_SISTEMA).toMatch(/desglose/i);
