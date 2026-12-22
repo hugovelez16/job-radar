@@ -22,9 +22,23 @@ export interface VariableCalibracion {
   diferenciaFactor: number | null;
 }
 
+export interface NotasPorEstado {
+  estado: OfertaCalibracion["estado"];
+  // Solo ofertas con nota, en el orden de entrada.
+  ofertas: OfertaCalibracion[];
+}
+
 export interface Calibracion {
   totalPositivas: number;
   totalDescartadas: number;
+  // Positivas mas descartadas.
+  totalDecisiones: number;
+  // Decisiones con nota no vacia.
+  conNota: number;
+  // Solo estados con al menos una oferta con nota, en orden fijo.
+  notasPorEstado: NotasPorEstado[];
+  // Todas las decisiones calibrables, con o sin nota, en el orden de entrada.
+  decisiones: OfertaCalibracion[];
   // Ofertas de ambos grupos sin desglose; no entran en las medias.
   sinDesglose: number;
   pocosDatos: boolean;
@@ -34,6 +48,13 @@ export interface Calibracion {
 }
 
 type Grupo = "positivas" | "descartadas";
+
+export const ORDEN_ESTADOS: readonly OfertaCalibracion["estado"][] = [
+  "interesa",
+  "aplicada",
+  "entrevista",
+  "descartada",
+];
 
 interface Acumulador {
   puntos: number;
@@ -91,12 +112,14 @@ export function calcularCalibracion(ofertas: readonly OfertaCalibracion[]): Cali
   let sinDesglose = 0;
   const acumulados = new Map<string, Record<Grupo, Acumulador>>();
   const discrepancias: OfertaCalibracion[] = [];
+  const decisiones: OfertaCalibracion[] = [];
 
   for (const oferta of ofertas) {
     const grupo = grupoDe(oferta);
     if (grupo === null) {
       continue;
     }
+    decisiones.push(oferta);
     if (grupo === "positivas") {
       totalPositivas += 1;
     } else {
@@ -141,9 +164,22 @@ export function calcularCalibracion(ofertas: readonly OfertaCalibracion[]): Cali
   });
   variables.sort(ordenarVariables);
 
+  const conNotaTexto = decisiones.filter((oferta) => oferta.nota !== null);
+  const notasPorEstado: NotasPorEstado[] = [];
+  for (const estado of ORDEN_ESTADOS) {
+    const conNotaDelEstado = conNotaTexto.filter((oferta) => oferta.estado === estado);
+    if (conNotaDelEstado.length > 0) {
+      notasPorEstado.push({ estado, ofertas: conNotaDelEstado });
+    }
+  }
+
   return {
     totalPositivas,
     totalDescartadas,
+    totalDecisiones: totalPositivas + totalDescartadas,
+    conNota: conNotaTexto.length,
+    notasPorEstado,
+    decisiones,
     sinDesglose,
     pocosDatos: totalPositivas < MINIMO_POR_GRUPO || totalDescartadas < MINIMO_POR_GRUPO,
     variables,

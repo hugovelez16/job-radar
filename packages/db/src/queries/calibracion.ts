@@ -16,6 +16,25 @@ export interface OfertaCalibracion {
   desglose: DesglosePuntuacion | null;
   estado: EstadoCalibracion;
   estadoActualizadoEn: Date;
+  // Nota libre del propietario sin la marca de CV; null si queda vacia.
+  nota: string | null;
+}
+
+// Limite de la nota en puntos de codigo (no en unidades de codigo UTF-16).
+export const MAX_NOTA_CALIBRACION = 500;
+
+// Primera linea de la nota cuando la web registra la fecha de envio del CV.
+const PATRON_MARCA_CV = /^CV enviado: \d{4}-\d{2}-\d{2}(\r?\n|$)/;
+
+function limpiarNota(notas: string | null): string | null {
+  if (notas === null) {
+    return null;
+  }
+  const texto = notas.replace(PATRON_MARCA_CV, "").trim();
+  if (texto === "") {
+    return null;
+  }
+  return Array.from(texto).slice(0, MAX_NOTA_CALIBRACION).join("");
 }
 
 // Puntuacion mas reciente de la oferta: por fecha descendente y, con la misma fecha, por id mayor.
@@ -45,6 +64,7 @@ export async function listarOfertasCalibracion(db: Db): Promise<OfertaCalibracio
       desglose: desgloseReciente,
       estado: estadosOferta.estado,
       estadoActualizadoEn: estadosOferta.actualizadoEn,
+      notas: estadosOferta.notas,
     })
     .from(ofertas)
     .innerJoin(empresas, eq(empresas.id, ofertas.empresaId))
@@ -58,5 +78,8 @@ export async function listarOfertasCalibracion(db: Db): Promise<OfertaCalibracio
     )
     .orderBy(asc(ofertas.id));
 
-  return filas as OfertaCalibracion[];
+  return filas.map(({ notas, ...oferta }) => ({
+    ...oferta,
+    nota: limpiarNota(notas),
+  })) as OfertaCalibracion[];
 }

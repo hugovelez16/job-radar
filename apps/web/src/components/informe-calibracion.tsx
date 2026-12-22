@@ -6,6 +6,7 @@ import {
   type Calibracion,
   type VariableCalibracion,
 } from "../lib/calibracion/calcular";
+import { generarMarkdownCalibracion } from "../lib/calibracion/exportar";
 import styles from "./informe-calibracion.module.css";
 
 export interface PropsInformeCalibracion {
@@ -66,8 +67,29 @@ function FilaVariable({ variable }: { variable: VariableCalibracion }) {
   );
 }
 
+function FilaNota({ oferta }: { oferta: OfertaCalibracion }) {
+  return (
+    <li className={styles.itemNota}>
+      <div className={styles.cabeceraDiscrepancia}>
+        <a className={styles.enlaceOferta} href={`/ofertas/${oferta.id}`}>
+          {oferta.titulo}
+        </a>
+        <span className={styles.empresa}>{oferta.empresa}</span>
+      </div>
+      <div className={styles.metaDiscrepancia}>
+        <span>
+          Puntuacion <strong className={styles.valorNumerico}>{oferta.puntuacion}</strong>
+        </span>
+      </div>
+      <DesgloseResumido oferta={oferta} />
+      <p className={styles.textoNota}>{oferta.nota}</p>
+    </li>
+  );
+}
+
 export function InformeCalibracion({ calibracion }: PropsInformeCalibracion) {
   const sinDatos = calibracion.totalPositivas === 0 && calibracion.totalDescartadas === 0;
+  const markdown = generarMarkdownCalibracion(calibracion.decisiones);
 
   return (
     <section className={styles.pagina} aria-labelledby="calibracion-titulo">
@@ -186,6 +208,37 @@ export function InformeCalibracion({ calibracion }: PropsInformeCalibracion) {
                 ))}
               </ul>
             )}
+          </section>
+
+          <section className={styles.bloque} aria-labelledby="calibracion-notas">
+            <h2 id="calibracion-notas" className={styles.bloqueTitulo}>
+              Notas
+            </h2>
+            <p className={styles.indicador}>
+              {`${formatearNumero(calibracion.conNota)} de ${formatearNumero(calibracion.totalDecisiones)} decisiones con nota`}
+            </p>
+            {calibracion.notasPorEstado.length === 0 ? (
+              <p className={styles.nota}>Ninguna decision tiene nota.</p>
+            ) : (
+              calibracion.notasPorEstado.map((grupo) => (
+                <div key={grupo.estado} className={styles.grupoNotas}>
+                  <h3 className={styles.subtituloNotas}>{grupo.estado}</h3>
+                  <ul className={styles.listaNotas}>
+                    {grupo.ofertas.map((oferta) => (
+                      <FilaNota key={oferta.id} oferta={oferta} />
+                    ))}
+                  </ul>
+                </div>
+              ))
+            )}
+            <p className={styles.nota}>Copia el texto para llevarlo a otra herramienta.</p>
+            <textarea
+              className={styles.exportacion}
+              readOnly
+              aria-label="Exportacion en Markdown"
+              rows={12}
+              value={markdown}
+            />
           </section>
         </>
       )}

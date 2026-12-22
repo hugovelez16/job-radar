@@ -28,6 +28,7 @@ import {
 } from "../lib/ofertas/listado";
 import { EnlaceFila } from "./enlace-fila";
 import styles from "./lista-ofertas.module.css";
+import { Selector } from "./selector";
 
 export interface PropsListaOfertas {
   filas: FilaListaOfertas[];
@@ -139,50 +140,55 @@ export function ListaOfertas({
           <label className={styles.etiqueta} htmlFor="estado">
             Estado
           </label>
-          <select id="estado" name="estado" defaultValue={estado ?? ""} className={styles.selector}>
-            <option value="">{ETIQUETA_FILTRO_POR_DEFECTO}</option>
-            {ESTADOS_OFERTA.map((valor) => (
-              <option key={valor} value={valor}>
-                {etiquetaEstado(valor)}
-              </option>
-            ))}
-            <option value={ESTADO_FILTRO_TODAS}>
-              {etiquetaFiltroEstado(ESTADO_FILTRO_TODAS)}
-            </option>
-          </select>
+          <Selector
+            id="estado"
+            name="estado"
+            etiqueta="Estado"
+            defaultValue={estado ?? ""}
+            opciones={[
+              { valor: "", etiqueta: ETIQUETA_FILTRO_POR_DEFECTO },
+              ...ESTADOS_OFERTA.map((valor) => ({ valor, etiqueta: etiquetaEstado(valor) })),
+              {
+                valor: ESTADO_FILTRO_TODAS,
+                etiqueta: etiquetaFiltroEstado(ESTADO_FILTRO_TODAS),
+              },
+            ]}
+          />
         </div>
 
         <div className={styles.campoModalidad}>
           <label className={styles.etiqueta} htmlFor="modalidad">
             Modalidad
           </label>
-          <select
+          <Selector
             id="modalidad"
             name="modalidad"
+            etiqueta="Modalidad"
             defaultValue={modalidad ?? ""}
-            className={styles.selector}
-          >
-            <option value="">Todas</option>
-            {MODALIDADES_OFERTA.map((valor) => (
-              <option key={valor} value={valor}>
-                {etiquetaModalidad(valor)}
-              </option>
-            ))}
-          </select>
+            opciones={[
+              { valor: "", etiqueta: "Todas" },
+              ...MODALIDADES_OFERTA.map((valor) => ({
+                valor,
+                etiqueta: etiquetaModalidad(valor) ?? valor,
+              })),
+            ]}
+          />
         </div>
 
         <div className={styles.campoZona}>
           <label className={styles.etiqueta} htmlFor="zona">
             Zona
           </label>
-          <select id="zona" name="zona" defaultValue={zona ?? ""} className={styles.selector}>
-            <option value="">Todas</option>
-            {ZONAS_LISTA.map((valor) => (
-              <option key={valor} value={valor}>
-                {etiquetaZona(valor)}
-              </option>
-            ))}
-          </select>
+          <Selector
+            id="zona"
+            name="zona"
+            etiqueta="Zona"
+            defaultValue={zona ?? ""}
+            opciones={[
+              { valor: "", etiqueta: "Todas" },
+              ...ZONAS_LISTA.map((valor) => ({ valor, etiqueta: etiquetaZona(valor) ?? valor })),
+            ]}
+          />
         </div>
 
         <div className={styles.campoSueldo}>
@@ -196,7 +202,7 @@ export function ListaOfertas({
             min={1}
             max={MAX_SUELDO_MINIMO}
             step={1}
-            {...{ inputmode: "numeric" }}
+            inputMode="numeric"
             defaultValue={sueldoMinimo ?? ""}
             placeholder="Ej. 40000"
             className={styles.entrada}
@@ -207,13 +213,13 @@ export function ListaOfertas({
           <label className={styles.etiqueta} htmlFor="orden">
             Ordenar por
           </label>
-          <select id="orden" name="orden" defaultValue={orden} className={styles.selector}>
-            {ORDENES_LISTA.map((valor) => (
-              <option key={valor} value={valor}>
-                {etiquetaOrden(valor)}
-              </option>
-            ))}
-          </select>
+          <Selector
+            id="orden"
+            name="orden"
+            etiqueta="Ordenar por"
+            defaultValue={orden}
+            opciones={ORDENES_LISTA.map((valor) => ({ valor, etiqueta: etiquetaOrden(valor) }))}
+          />
         </div>
 
         <div className={styles.accionesFiltro}>

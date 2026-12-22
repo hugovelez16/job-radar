@@ -13,7 +13,7 @@ import {
   type DesglosePuntuacion,
   type EstadoOferta,
 } from "../schema";
-import { listarOfertasCalibracion } from "./calibracion";
+import { listarOfertasCalibracion, MAX_NOTA_CALIBRACION } from "./calibracion";
 
 type Estado = EstadoOferta["estado"];
 
@@ -73,8 +73,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertasCalibracion", () =
     ofertaId: number,
     estado: Estado,
     actualizadoEn = new Date("2026-01-20T10:00:00Z"),
+    notas: string | null = null,
   ): Promise<void> {
-    await db.insert(estadosOferta).values({ ofertaId, estado, actualizadoEn });
+    await db.insert(estadosOferta).values({ ofertaId, estado, actualizadoEn, notas });
   }
 
   it("devuelve vacio si no hay ofertas calibrables", async () => {
@@ -95,6 +96,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertasCalibracion", () =
         desglose: desglosePrueba(82),
         estado: "entrevista",
         estadoActualizadoEn: new Date("2026-02-03T12:30:00Z"),
+        nota: null,
       },
     ]);
   });
@@ -185,9 +187,81 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("listarOfertasCalibracion", () =
     const [fila] = await listarOfertasCalibracion(db);
 
     expect(Object.keys(fila ?? {}).sort()).toEqual(
-      ["desglose", "empresa", "estado", "estadoActualizadoEn", "id", "puntuacion", "titulo"].sort(),
+      ["desglose", "empresa", "estado", "estadoActualizadoEn", "id", "nota", "puntuacion", "titulo"].sort(),
     );
     expect(JSON.stringify(fila)).not.toContain("Texto completo de la oferta");
     expect(JSON.stringify(fila)).not.toContain("Resumen que no debe salir");
+  });
+
+  describe("nota", () => {
+    async function ofertaInteresada(notas: string | null): Promise<number> {
+      const id = await insertarOferta(db, { empresaId, idExterno: `nota-${crypto.randomUUID()}` });
+      await puntuar(id, 66);
+      await fijarEstado(id, "interesa", new Date("2026-01-20T10:00:00Z"), notas);
+      return id;
+    }
+
+    async function notaDe(notas: string | null): Promise<string | null> {
+      const id = await ofertaInteresada(notas);
+      const fila = (await listarOfertasCalibracion(db)).find((oferta) => oferta.id === id);
+      expect(fila).toBeDefined();
+      return fila?.nota ?? null;
+    }
+
+    it("exporta la constante MAX_NOTA_CALIBRACION con valor 500", () => {
+      expect(MAX_NOTA_CALIBRACION).toBe(500);
+    });
+
+    it("devuelve nota null cuando estados_oferta.notas es null", async () => {
+      expect(await notaDe(null)).toBeNull();
+    });
+
+    it("devuelve la nota libre tal cual cuando no hay marca de CV", async () => {
+      expect(await notaDe("Buen encaje con el stack")).toBe("Buen encaje con el stack");
+    });
+
+    it("quita la linea de marca 'CV enviado: AAAA-MM-DD' seguida de salto de linea y devuelve el resto", async () => {
+      expect(await notaDe("CV enviado: 2026-02-01\nEnviado por la web")).toBe("Enviado por la web");
+    });
+
+    it("devuelve nota null si solo hay la marca de CV", async () => {
+      expect(await notaDe("CV enviado: 2026-02-01")).toBeNull();
+    });
+
+    it("devuelve nota null si la marca de CV va seguida solo de espacios o saltos de linea", async () => {
+      expect(await notaDe("CV enviado: 2026-02-01\n   \n  ")).toBeNull();
+    });
+
+    it("recorta espacios al principio y al final de la nota", async () => {
+      expect(await notaDe("   Nota con margenes  \n")).toBe("Nota con margenes");
+    });
+
+    it("devuelve nota null si la nota son solo espacios", async () => {
+      expect(await notaDe("   \n\t  ")).toBeNull();
+    });
+
+    it("devuelve nota null si la nota es cadena vacia", async () => {
+      expect(await notaDe("")).toBeNull();
+    });
+
+    it("trunca la nota a MAX_NOTA_CALIBRACION caracteres", async () => {
+      const resultado = await notaDe("a".repeat(MAX_NOTA_CALIBRACION + 120));
+
+      expect(resultado).toBe("a".repeat(MAX_NOTA_CALIBRACION));
+    });
+
+    it("cuenta el limite en puntos de codigo sin partir un par subrogado", async () => {
+      const resultado = await notaDe(`${"a".repeat(MAX_NOTA_CALIBRACION - 1)}\u{1F600}bbb`);
+
+      expect(resultado).toBe(`${"a".repeat(MAX_NOTA_CALIBRACION - 1)}\u{1F600}`);
+      expect(resultado).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+      expect(resultado).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    });
+
+    it("no cuenta la marca de CV para el limite de caracteres", async () => {
+      const nota = "b".repeat(MAX_NOTA_CALIBRACION);
+
+      expect(await notaDe(`CV enviado: 2026-02-01\n${nota}`)).toBe(nota);
+    });
   });
 });

@@ -2,12 +2,17 @@ import type { DesglosePuntuacion, OfertaCalibracion } from "@job-radar/db";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Calibracion, VariableCalibracion } from "../lib/calibracion/calcular";
+import { generarMarkdownCalibracion } from "../lib/calibracion/exportar";
 import { InformeCalibracion } from "./informe-calibracion";
 
 function calibracionVacia(): Calibracion {
   return {
     totalPositivas: 0,
     totalDescartadas: 0,
+    totalDecisiones: 0,
+    conNota: 0,
+    notasPorEstado: [],
+    decisiones: [],
     sinDesglose: 0,
     pocosDatos: true,
     variables: [],
@@ -45,8 +50,21 @@ function ofertaDePrueba(sobrescribe: Partial<OfertaCalibracion> = {}): OfertaCal
     desglose: desgloseDePrueba(),
     estado: "descartada",
     estadoActualizadoEn: new Date("2026-01-20T10:00:00Z"),
+    nota: null,
     ...sobrescribe,
   };
+}
+
+// React escapa el contenido del textarea; se deshace para comparar con el texto exportado.
+function contenidoTextarea(html: string): string {
+  const coincidencia = html.match(/<textarea[^>]*aria-label="Exportacion en Markdown"[^>]*>([\s\S]*?)<\/textarea>/);
+  const escapado = coincidencia?.[1] ?? "";
+  return escapado
+    .replace(/&#x27;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
 }
 
 describe("InformeCalibracion", () => {
@@ -207,5 +225,130 @@ describe("InformeCalibracion", () => {
 
     expect(html).toContain("70");
     expect(html).toContain("40");
+  });
+
+  it("muestra el indicador 'N de M decisiones con nota' con los numeros del informe", () => {
+    const calibracion: Calibracion = {
+      ...calibracionVacia(),
+      totalPositivas: 3,
+      totalDescartadas: 2,
+      totalDecisiones: 5,
+      conNota: 2,
+      variables: [variableDePrueba()],
+    };
+
+    const html = renderToStaticMarkup(<InformeCalibracion calibracion={calibracion} />);
+
+    expect(html).toContain("2 de 5 decisiones con nota");
+  });
+
+  it("muestra la seccion Notas con un subtitulo por estado y un enlace al detalle por oferta", () => {
+    const calibracion: Calibracion = {
+      ...calibracionVacia(),
+      totalPositivas: 10,
+      totalDescartadas: 10,
+      totalDecisiones: 20,
+      conNota: 2,
+      decisiones: [ofertaDePrueba({ id: 42, nota: "Buen encaje" })],
+      notasPorEstado: [
+        {
+          estado: "descartada",
+          ofertas: [ofertaDePrueba({ id: 42, nota: "Buen encaje" })],
+        },
+      ],
+      variables: [variableDePrueba()],
+    };
+
+    const html = renderToStaticMarkup(<InformeCalibracion calibracion={calibracion} />);
+
+    expect(html).toContain("Notas");
+    expect(html).toMatch(/<h3[^>]*>[^<]*descartada[^<]*<\/h3>/);
+    expect(html).toMatch(/<a[^>]*href="\/ofertas\/42"[^>]*>[^<]*Ingeniero de plataforma/);
+    expect(html).toContain("Nube Iberia");
+    expect(html).toContain("88");
+    expect(html).toContain("sueldo");
+    expect(html).toContain("viaje");
+    expect(html).toContain("Buen encaje");
+  });
+
+  it("no pinta subtitulos de estados sin notas en la seccion Notas", () => {
+    const calibracion: Calibracion = {
+      ...calibracionVacia(),
+      totalPositivas: 10,
+      totalDescartadas: 10,
+      totalDecisiones: 20,
+      conNota: 1,
+      decisiones: [ofertaDePrueba({ id: 5, estado: "interesa", nota: "Solo esta" })],
+      notasPorEstado: [{ estado: "interesa", ofertas: [ofertaDePrueba({ id: 5, estado: "interesa", nota: "Solo esta" })] }],
+      variables: [variableDePrueba()],
+    };
+
+    const html = renderToStaticMarkup(<InformeCalibracion calibracion={calibracion} />);
+
+    expect(html).toMatch(/<h3[^>]*>[^<]*interesa[^<]*<\/h3>/);
+    expect(html).not.toMatch(/<h3[^>]*>[^<]*descartada[^<]*<\/h3>/);
+    expect(html).not.toMatch(/<h3[^>]*>[^<]*entrevista[^<]*<\/h3>/);
+    expect(html).not.toMatch(/<h3[^>]*>[^<]*aplicada[^<]*<\/h3>/);
+  });
+
+  it("indica que ninguna decision tiene nota cuando notasPorEstado esta vacio", () => {
+    const calibracion: Calibracion = {
+      ...calibracionVacia(),
+      totalPositivas: 10,
+      totalDescartadas: 10,
+      totalDecisiones: 20,
+      conNota: 0,
+      decisiones: [ofertaDePrueba({ nota: null })],
+      notasPorEstado: [],
+      variables: [variableDePrueba()],
+    };
+
+    const html = renderToStaticMarkup(<InformeCalibracion calibracion={calibracion} />);
+
+    expect(html).toContain("Ninguna decision tiene nota.");
+    expect(html).toContain("0 de 20 decisiones con nota");
+  });
+
+  it("pinta un textarea de solo lectura con la exportacion Markdown de las decisiones", () => {
+    const conNotaDePrueba = ofertaDePrueba({ id: 42, estado: "descartada", nota: "Linea uno\nLinea dos" });
+    const decisiones = [
+      conNotaDePrueba,
+      ofertaDePrueba({ id: 43, estado: "interesa", nota: null, titulo: "Backend & APIs" }),
+    ];
+    const calibracion: Calibracion = {
+      ...calibracionVacia(),
+      totalPositivas: 10,
+      totalDescartadas: 10,
+      totalDecisiones: 20,
+      conNota: 1,
+      decisiones,
+      notasPorEstado: [{ estado: "descartada", ofertas: [conNotaDePrueba] }],
+      variables: [variableDePrueba()],
+    };
+
+    const html = renderToStaticMarkup(<InformeCalibracion calibracion={calibracion} />);
+
+    expect(html).toMatch(/<textarea[^>]*readonly[^>]*aria-label="Exportacion en Markdown"|<textarea[^>]*aria-label="Exportacion en Markdown"[^>]*readonly/i);
+    expect(contenidoTextarea(html)).toBe(generarMarkdownCalibracion(decisiones));
+    expect(contenidoTextarea(html)).toContain("> Linea uno");
+  });
+
+  it("sigue mostrando las discrepancias junto a la seccion Notas", () => {
+    const calibracion: Calibracion = {
+      ...calibracionVacia(),
+      totalPositivas: 10,
+      totalDescartadas: 10,
+      totalDecisiones: 20,
+      conNota: 1,
+      variables: [variableDePrueba()],
+      discrepancias: [ofertaDePrueba({ id: 42, estado: "descartada", puntuacion: 88 })],
+      notasPorEstado: [{ estado: "descartada", ofertas: [ofertaDePrueba({ id: 42, nota: "Nota" })] }],
+      decisiones: [ofertaDePrueba({ id: 42, nota: "Nota" })],
+    };
+
+    const html = renderToStaticMarkup(<InformeCalibracion calibracion={calibracion} />);
+
+    expect(html).toContain("Discrepancias");
+    expect(html).toMatch(/<a[^>]*href="\/ofertas\/42"[^>]*>[^<]*Ingeniero de plataforma/);
   });
 });
