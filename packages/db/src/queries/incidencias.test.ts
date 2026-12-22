@@ -10,6 +10,7 @@ import {
 } from "../../tests/helpers";
 import {
   AJUSTE_INCIDENCIAS_ACTIVO,
+  agruparPorTope,
   apagarAgentePorRegresion,
   calcularHuella,
   hayArregloEnObservacion,
@@ -445,6 +446,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas del registro de incid
       await registrarIncidencia(db, datosIncidencia({ ahora: new Date("2026-12-20T09:00:00.000Z") }));
 
       expect(await contarIncidenciasNuevasDesde(db, desde)).toBe(2);
+    });
+
+    it("contarIncidenciasNuevasDesde con hasta cuenta solo primeraVez entre desde y hasta, ambos incluidos", async () => {
+      const desde = new Date("2026-12-20T00:00:00.000Z");
+      const hasta = new Date("2026-12-20T12:00:00.000Z");
+      await registrarIncidencia(db, datosIncidencia({ ahora: new Date(desde.getTime() - 1) }));
+      await registrarIncidencia(db, datosIncidencia({ ahora: desde }));
+      await registrarIncidencia(db, datosIncidencia({ ahora: new Date("2026-12-20T06:00:00.000Z") }));
+      await registrarIncidencia(db, datosIncidencia({ ahora: hasta }));
+      await registrarIncidencia(db, datosIncidencia({ ahora: new Date(hasta.getTime() + 1) }));
+
+      expect(await contarIncidenciasNuevasDesde(db, desde, hasta)).toBe(3);
+    });
+
+    it("contarIncidenciasNuevasDesde con hasta sin incidencias en el rango devuelve 0", async () => {
+      await registrarIncidencia(db, datosIncidencia({ ahora: AHORA }));
+
+      expect(
+        await contarIncidenciasNuevasDesde(
+          db,
+          new Date(AHORA.getTime() - HORA_MS),
+          new Date(AHORA.getTime() - 1),
+        ),
+      ).toBe(0);
     });
 
     it("listarIncidenciasPorEstado ordena por ultimaVez asc, id asc y respeta el limite", async () => {
@@ -959,6 +984,108 @@ describe("RESULTADO_TOPE_HORA (sin base de datos)", () => {
   });
 });
 
+describe("agruparPorTope se exporta desde @job-radar/db (sin base de datos)", () => {
+  it("el indice del paquete reexporta agruparPorTope como funcion", async () => {
+    const indice = await import("../index");
+
+    expect(typeof indice.agruparPorTope).toBe("function");
+  });
+});
+
+type EstadoPrueba = (typeof ESTADOS_INCIDENCIA)[number];
+
+// Camino de transiciones validas que lleva una incidencia nueva a cada estado.
+const CAMINO_HASTA: Record<EstadoPrueba, readonly EstadoPrueba[]> = {
+  nuevo: [],
+  diagnosticando: ["diagnosticando"],
+  explicado: ["diagnosticando", "explicado"],
+  issue_creada: ["diagnosticando", "explicado", "issue_creada"],
+  en_pr: ["diagnosticando", "explicado", "issue_creada", "en_pr"],
+  observando: ["diagnosticando", "explicado", "issue_creada", "en_pr", "observando"],
+  resuelta: ["diagnosticando", "explicado", "resuelta"],
+  escalada: ["escalada"],
+  ignorada: ["ignorada"],
+};
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("agruparPorTope", () => {
+  let base: TestDb;
+  let db: Db;
+  const AHORA_TOPE = new Date(AHORA.getTime() + HORA_MS);
+
+  beforeAll(async () => {
+    base = await openTestDb();
+    db = base.db;
+  }, 60_000);
+
+  beforeEach(async () => {
+    await truncateTables(db);
+  });
+
+  afterAll(async () => {
+    await base.close();
+  });
+
+  async function en(estado: EstadoPrueba): Promise<number> {
+    const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+    for (const a of CAMINO_HASTA[estado]) {
+      await transicionarIncidencia(db, {
+        id: incidencia.id,
+        a,
+        ahora: AHORA,
+        issueNumero: 10,
+        prNumero: 11,
+      });
+    }
+    return incidencia.id;
+  }
+
+  it.each(["nuevo", "diagnosticando"] as const)(
+    "una incidencia en %s pasa a escalada con el resultado del tope y actualizadaEn = ahora",
+    async (estado) => {
+      const id = await en(estado);
+
+      expect(await agruparPorTope(db, { id, ahora: AHORA_TOPE })).toBe(true);
+
+      const fila = await obtenerIncidencia(db, id);
+      expect(fila).toMatchObject({ estado: "escalada", resultado: RESULTADO_TOPE_HORA });
+      expect(fila?.actualizadaEn).toEqual(AHORA_TOPE);
+    },
+  );
+
+  it.each(["nuevo", "diagnosticando"] as const)(
+    "desde %s anota un evento escalada con el estado previo en el texto",
+    async (estado) => {
+      const id = await en(estado);
+
+      await agruparPorTope(db, { id, ahora: AHORA_TOPE });
+
+      const escaladas = (await listarEventosIncidencia(db, id)).filter(
+        (evento) => evento.tipo === "escalada",
+      );
+      expect(escaladas).toHaveLength(1);
+      expect(escaladas[0]?.texto).toBe(`estado ${estado} -> escalada (tope por hora)`);
+    },
+  );
+
+  it.each(["explicado", "issue_creada", "en_pr", "observando", "resuelta", "escalada", "ignorada"] as const)(
+    "en %s no cambia la incidencia ni anota eventos y devuelve false",
+    async (estado) => {
+      const id = await en(estado);
+      const antes = await obtenerIncidencia(db, id);
+      const eventosAntes = await listarEventosIncidencia(db, id);
+
+      expect(await agruparPorTope(db, { id, ahora: AHORA_TOPE })).toBe(false);
+
+      expect(await obtenerIncidencia(db, id)).toEqual(antes);
+      expect(await listarEventosIncidencia(db, id)).toEqual(eventosAntes);
+    },
+  );
+
+  it("una incidencia inexistente devuelve false", async () => {
+    expect(await agruparPorTope(db, { id: 999_999, ahora: AHORA_TOPE })).toBe(false);
+  });
+});
+
 describe.skipIf(!process.env.TEST_DATABASE_URL)("frenos del agente de incidencias", () => {
   let base: TestDb;
   let db: Db;
@@ -1010,8 +1137,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("frenos del agente de incidencia
       return id;
     }
 
-    const consultar = (componente: string, excluirId = 0) =>
-      hayArregloEnObservacion(db, { componente, desde: DESDE, excluirId });
+    const consultar = (componente: string, excluirId = 0, hasta: Date = AHORA) =>
+      hayArregloEnObservacion(db, { componente, desde: DESDE, hasta, excluirId });
 
     it("sin incidencias devuelve false", async () => {
       expect(await consultar(componenteUnico())).toBe(false);
@@ -1048,15 +1175,41 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("frenos del agente de incidencia
       expect(await consultar(componente, id)).toBe(false);
     });
 
-    it("ignora la que ya no esta en observacion aunque tenga el evento merge", async () => {
+    it.each(["resuelta", "issue_creada", "escalada", "ignorada"] as const)(
+      "sigue contando el arreglo si la incidencia ya esta en %s",
+      async (estado) => {
+        const componente = componenteUnico();
+        const id = await enObservacion(componente);
+        await transicionarIncidencia(db, {
+          id,
+          a: estado,
+          ahora: AHORA,
+          ...(estado === "issue_creada" && { issueNumero: 10 }),
+          evento: { tipo: "merge", texto: `estado observando -> ${estado} (api)` },
+        });
+
+        expect(await consultar(componente)).toBe(true);
+      },
+    );
+
+    it("incluye el merge ocurrido exactamente en hasta y excluye el posterior", async () => {
+      const enElLimite = componenteUnico();
+      const posterior = componenteUnico();
+      await enObservacion(enElLimite, AHORA);
+      await enObservacion(posterior, new Date(AHORA.getTime() + 1));
+
+      expect(await consultar(enElLimite)).toBe(true);
+      expect(await consultar(posterior)).toBe(false);
+    });
+
+    it("en en_pr sin evento merge devuelve false", async () => {
       const componente = componenteUnico();
-      const id = await enObservacion(componente);
-      await transicionarIncidencia(db, {
-        id,
-        a: "resuelta",
-        ahora: AHORA,
-        evento: { tipo: "merge", texto: "estado observando -> resuelta (api)" },
-      });
+      const id = await crear(componente);
+      const paso = { id, ahora: AHORA };
+      await transicionarIncidencia(db, { ...paso, a: "diagnosticando" });
+      await transicionarIncidencia(db, { ...paso, a: "explicado" });
+      await transicionarIncidencia(db, { ...paso, a: "issue_creada", issueNumero: 10 });
+      await transicionarIncidencia(db, { ...paso, a: "en_pr", prNumero: 11 });
 
       expect(await consultar(componente)).toBe(false);
     });

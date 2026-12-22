@@ -473,7 +473,7 @@ describe("avisosPendientes: aviso agrupado por el tope por hora", () => {
     },
   );
 
-  it("pasada la hora avisa solo de las agrupadas posteriores al ultimo aviso", () => {
+  it("pasada la hora entra toda agrupada sin marca tope, aunque sea anterior al ultimo aviso", () => {
     const yaComunicada = agrupada(1, { primeraVez: hace(3 * HORA_MS) }, [
       avisoTope(hace(5 * HORA_MS)),
       avisoTope(hace(2 * HORA_MS)),
@@ -486,8 +486,42 @@ describe("avisosPendientes: aviso agrupado por el tope por hora", () => {
     const avisos = pendientes([yaComunicada, intermedia, ...nuevas]);
 
     expect(avisos).toHaveLength(1);
-    expect(avisos[0]).toMatchObject({ incidenciaId: 20, clave: "tope" });
-    expect(avisos[0]?.mensaje.texto).toMatch(/\b12\b/);
+    expect(avisos[0]).toMatchObject({ incidenciaId: 2, clave: "tope" });
+    expect(avisos[0]?.mensaje.texto).toMatch(/\b13\b/);
+    expect(avisos[0]?.cubiertas).toEqual(expect.arrayContaining(nuevas.map((n) => n.incidencia.id)));
+    expect(avisos[0]?.cubiertas).toHaveLength(12);
+    expect(avisos[0]?.cubiertas).not.toContain(1);
+  });
+
+  it("las agrupadas que ya tienen su marca tope no vuelven a entrar", () => {
+    const marcadas = [1, 2].map((id) =>
+      agrupada(id, { primeraVez: hace(3 * HORA_MS) }, [avisoTope(hace(2 * HORA_MS))]),
+    );
+
+    expect(pendientes(marcadas)).toEqual([]);
+  });
+
+  it("el aviso tope usa la de menor id como ancla y lleva en cubiertas el resto de ids incluidos", () => {
+    const [aviso] = pendientes([agrupada(5), agrupada(3), agrupada(9)]).filter(
+      (a) => a.clave === "tope",
+    );
+
+    expect(aviso).toMatchObject({ incidenciaId: 3, clave: "tope" });
+    expect(aviso?.cubiertas).toHaveLength(2);
+    expect(aviso?.cubiertas).toEqual(expect.arrayContaining([5, 9]));
+  });
+
+  it("con una sola agrupada incluida cubiertas es una lista vacia", () => {
+    const [aviso] = soloTope([agrupada(7)]);
+
+    expect(aviso?.cubiertas).toEqual([]);
+  });
+
+  it("los avisos que no son tope no llevan el campo cubiertas", () => {
+    const avisos = pendientes([escalada(1)]);
+
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]).not.toHaveProperty("cubiertas");
   });
 
   it("pasada la hora sin agrupadas nuevas no hay aviso", () => {
@@ -514,6 +548,87 @@ describe("avisosPendientes: aviso agrupado por el tope por hora", () => {
 
     expect(enviarMensaje).toHaveBeenCalledTimes(2);
     expect(deps.reclamarAviso).toHaveBeenLastCalledWith({ incidenciaId: 2, clave: "tope" });
+  });
+
+  it("el envio agrupado reclama la marca tope de cada cubierta antes de enviar", async () => {
+    const { deps, enviarMensaje } = montar([agrupada(1), agrupada(2), agrupada(3)]);
+
+    await enviarAvisosIncidencias(deps);
+
+    for (const id of [1, 2, 3]) {
+      expect(deps.reclamarAviso).toHaveBeenCalledWith({ incidenciaId: id, clave: "tope" });
+    }
+    expect(enviarMensaje).toHaveBeenCalledTimes(1);
+    const ultimaReclamacion = Math.max(
+      ...deps.reclamarAviso.mock.invocationCallOrder,
+    );
+    expect(ultimaReclamacion).toBeLessThan(enviarMensaje.mock.invocationCallOrder[0]!);
+  });
+
+  it("tras el envio agrupado las cubiertas no se reenvian en la siguiente vuelta", async () => {
+    const { deps, enviarMensaje } = montar([agrupada(1), agrupada(2), agrupada(3)]);
+
+    await enviarAvisosIncidencias(deps);
+    await enviarAvisosIncidencias(deps);
+
+    expect(enviarMensaje).toHaveBeenCalledTimes(1);
+  });
+
+  it("si el envio agrupado falla libera el ancla y todas las cubiertas y se reintenta", async () => {
+    const { deps, enviarMensaje } = montar([agrupada(1), agrupada(2), agrupada(3)]);
+    enviarMensaje.mockRejectedValueOnce(new Error("fallo de envio"));
+
+    await enviarAvisosIncidencias(deps);
+    for (const id of [1, 2, 3]) {
+      expect(deps.liberarAviso).toHaveBeenCalledWith({ incidenciaId: id, clave: "tope" });
+    }
+    await enviarAvisosIncidencias(deps);
+
+    expect(enviarMensaje).toHaveBeenCalledTimes(2);
+  });
+
+  it("si otro proceso ya reclamo el ancla no reclama las cubiertas ni envia", async () => {
+    const { deps, enviarMensaje } = montar([agrupada(1), agrupada(2)]);
+    deps.reclamarAviso.mockResolvedValueOnce(false);
+
+    await enviarAvisosIncidencias(deps);
+
+    expect(deps.reclamarAviso).toHaveBeenCalledTimes(1);
+    expect(deps.reclamarAviso).toHaveBeenCalledWith({ incidenciaId: 1, clave: "tope" });
+    expect(enviarMensaje).not.toHaveBeenCalled();
+  });
+});
+
+describe("enviarAvisosIncidencias: liberacion de reclamos del aviso agrupado", () => {
+  it("si el envio falla libera solo las cubiertas que esta llamada reclamo", async () => {
+    const { deps, enviarMensaje } = montar([agrupada(1), agrupada(2), agrupada(3)]);
+    deps.reclamarAviso
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    enviarMensaje.mockRejectedValueOnce(new Error("fallo de envio"));
+
+    await enviarAvisosIncidencias(deps);
+
+    expect(deps.liberarAviso).toHaveBeenCalledTimes(2);
+    expect(deps.liberarAviso).toHaveBeenCalledWith({ incidenciaId: 1, clave: "tope" });
+    expect(deps.liberarAviso).toHaveBeenCalledWith({ incidenciaId: 3, clave: "tope" });
+    expect(deps.liberarAviso).not.toHaveBeenCalledWith({ incidenciaId: 2, clave: "tope" });
+  });
+
+  it("si reclamarAviso rechaza en la segunda cubierta libera las ya reclamadas y no envia", async () => {
+    const { deps, enviarMensaje } = montar([agrupada(1), agrupada(2), agrupada(3)]);
+    deps.reclamarAviso
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockRejectedValueOnce(new Error("fallo de reclamo"));
+
+    await enviarAvisosIncidencias(deps);
+
+    expect(deps.liberarAviso).toHaveBeenCalledTimes(2);
+    expect(deps.liberarAviso).toHaveBeenCalledWith({ incidenciaId: 1, clave: "tope" });
+    expect(deps.liberarAviso).toHaveBeenCalledWith({ incidenciaId: 2, clave: "tope" });
+    expect(enviarMensaje).not.toHaveBeenCalled();
   });
 });
 
