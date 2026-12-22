@@ -7,7 +7,7 @@ import {
   type Candado,
   type LoggerCupo,
 } from "./pasada-a-demanda.js";
-import { MAX_PASADAS_DIA, ZONA_POR_DEFECTO } from "./scheduler.js";
+import { ZONA_POR_DEFECTO } from "./scheduler.js";
 
 export interface RespuestaEjecucion {
   estado: number;
@@ -28,6 +28,8 @@ export interface DependenciasServicioEjecuciones {
   candado: Candado;
   contarEjecucionesDesde: (desde: Date) => Promise<number>;
   ahora: () => Date;
+  // Tope diario de pasadas (PASADAS_MAX_DIA).
+  maximoPasadas: number;
   zona?: string;
   // Cuerpo de la pasada completa (sin cupo ni candado: los aplica el servicio).
   ejecutarPasadaCompleta: () => Promise<void>;
@@ -58,6 +60,7 @@ export function crearServicioEjecuciones(
       const dependenciasCupo = {
         contarEjecucionesDesde: deps.contarEjecucionesDesde,
         ahora: deps.ahora,
+        maximo: deps.maximoPasadas,
         zona: deps.zona ?? ZONA_POR_DEFECTO,
       };
 
@@ -67,7 +70,7 @@ export function crearServicioEjecuciones(
           liberar();
           return {
             estado: 429,
-            cuerpo: { resultado: "limite", hechas: cupo.hechas, maximo: MAX_PASADAS_DIA },
+            cuerpo: { resultado: "limite", hechas: cupo.hechas, maximo: deps.maximoPasadas },
           };
         }
       } catch (error) {

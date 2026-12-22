@@ -1,7 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cerrarEjecucionesHuerfanas } from "@job-radar/db";
+import { cerrarEjecucionesHuerfanas, contarEjecucionesDesde } from "@job-radar/db";
 import { arrancar } from "../src/arranque.js";
+import { esPrimerArranque } from "../src/pasada-a-demanda.js";
 import { iniciarPlanificador } from "../src/scheduler.js";
 
 interface FilaEjecucion {
@@ -208,5 +209,62 @@ describe("arrancar y las ejecuciones huerfanas", () => {
     expect(espiaError).toHaveBeenCalledWith(expect.stringContaining("[ERROR]"));
     expect(iniciarPlanificador).toHaveBeenCalledTimes(1);
     expect(falsos.filas[0]?.fin).toBeNull();
+  });
+
+  it.each(["0", "11", "-1", "2.5", "abc", "1e1"])(
+    "con PASADAS_MAX_DIA=%j rechaza con [ERROR] que nombra la variable y no planifica",
+    async (valor) => {
+      await expect(arrancar({ ...ENTORNO, PASADAS_MAX_DIA: valor })).rejects.toThrow(
+        /^\[ERROR\] .*PASADAS_MAX_DIA/,
+      );
+
+      expect(iniciarPlanificador).not.toHaveBeenCalled();
+    },
+  );
+
+  it("con PASADAS_MAX_DIA=3 y tres horas en JOB_RADAR_HORAS arranca y planifica las tres", async () => {
+    await expect(
+      arrancar({ ...ENTORNO, PASADAS_MAX_DIA: "3", JOB_RADAR_HORAS: "08:00,14:00,20:00" }),
+    ).resolves.toBeUndefined();
+
+    expect(iniciarPlanificador).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(iniciarPlanificador).mock.calls[0]?.[0]?.horas).toEqual([
+      "08:00",
+      "14:00",
+      "20:00",
+    ]);
+  });
+
+  it("con tres horas y sin PASADAS_MAX_DIA rechaza con [ERROR] porque el maximo por defecto es 2", async () => {
+    await expect(
+      arrancar({ ...ENTORNO, JOB_RADAR_HORAS: "08:00,14:00,20:00" }),
+    ).rejects.toThrow(/^\[ERROR\]/);
+
+    expect(iniciarPlanificador).not.toHaveBeenCalled();
+  });
+
+  it("el primer arranque cuenta con incluirInterrumpidas y el cupo de la pasada no", async () => {
+    vi.mocked(esPrimerArranque).mockImplementationOnce(
+      async (contar) => (await contar(new Date(0))) === 0,
+    );
+    // Base recien creada: sin filas, para que se lance la pasada del primer arranque.
+    falsos.filas.length = 0;
+
+    await arrancar(ENTORNO);
+
+    // Las llamadas se leen como unknown[][] porque la opcion nueva no esta en la firma antigua.
+    const llamadas = vi.mocked(contarEjecucionesDesde).mock.calls as unknown[][];
+    expect(llamadas).toContainEqual([falsos.db, new Date(0), { incluirInterrumpidas: true }]);
+
+    await vi.waitFor(() => {
+      const delCupo = llamadas.filter(
+        (llamada) => llamada[1] instanceof Date && llamada[1].getTime() !== 0,
+      );
+      expect(delCupo.length).toBeGreaterThan(0);
+      for (const llamada of delCupo) {
+        const opciones = llamada[2] as { incluirInterrumpidas?: boolean } | undefined;
+        expect(opciones?.incluirInterrumpidas).not.toBe(true);
+      }
+    });
   });
 });
