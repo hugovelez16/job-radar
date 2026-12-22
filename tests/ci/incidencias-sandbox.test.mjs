@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync, rmSync } from 'nod
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { argsPasta, argsSandboxArreglo, argsSandboxDiagnostico } from '../../scripts/incidencias/sandbox.mjs';
+import { motivoSaltoBwrap } from './incidencias-namespaces.mjs';
 
 const HOME_REAL = homedir();
 
@@ -122,13 +123,9 @@ test('argsPasta lleva la red de pasta sin puertos reenviados ni pasarela mapeada
 // Prueba real con bwrap: lectura dentro de la copia y ausencia de lectura fuera.
 const MINIMO = { PATH: '/usr/bin', HOME: '/home/agent', LANG: 'C.UTF-8' };
 
-function bwrapDisponible() {
-  const r = spawnSync('bwrap', ['--version'], { encoding: 'utf8', env: MINIMO });
-  return !r.error && r.status === 0;
-}
-
 test('bwrap: lee dentro de la copia y no ve ficheros fuera de ella', async (t) => {
-  if (!bwrapDisponible()) return t.skip('bwrap no disponible');
+  const motivo = motivoSaltoBwrap();
+  if (motivo) return t.skip(motivo);
 
   const dirTrabajo = mkdtempSync(join(tmpdir(), 'inc-sandbox-'));
   try {
