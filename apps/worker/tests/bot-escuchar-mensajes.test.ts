@@ -37,7 +37,7 @@ function candidaturasFalsas() {
   };
 }
 
-// Ejecuta un solo sondeo con las actualizaciones indicadas y detiene el bucle.
+// Ejecuta un sondeo de vaciado inicial (vacio) y luego un sondeo con el lote indicado; detiene el bucle.
 async function ejecutarLote(lote: ActualizacionTelegram[]) {
   let llamadas = 0;
   const cliente: ClienteTelegram = {
@@ -45,6 +45,9 @@ async function ejecutarLote(lote: ActualizacionTelegram[]) {
     obtenerActualizaciones: vi.fn<ClienteTelegram["obtenerActualizaciones"]>(async () => {
       llamadas += 1;
       if (llamadas === 1) {
+        return [];
+      }
+      if (llamadas === 2) {
         return lote;
       }
       void escucha.detener();
@@ -64,7 +67,7 @@ async function ejecutarLote(lote: ActualizacionTelegram[]) {
     onError,
     esperar: vi.fn(async () => undefined),
   });
-  await vi.waitFor(() => expect(llamadas).toBeGreaterThan(1));
+  await vi.waitFor(() => expect(llamadas).toBeGreaterThan(2));
   await escucha.detener();
   return { cliente, candidaturas, onError };
 }
