@@ -6,6 +6,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 
 ### Anadido
 - El informe de `/calibracion` muestra la nota que el propietario escribio en cada decision (sin la marca de CV enviado, hasta 500 caracteres), agrupada por estado, con un indicador de cuantas decisiones tienen nota y un bloque Markdown copiable con decision, puntuacion, desglose y nota, sin texto de ofertas ni resumenes. Sin migracion (#291)
+- Selector propio con la estetica de la aplicacion y manejo por teclado en lugar de los `<select>` del navegador en los filtros de ofertas y empresas y en el estado de seguimiento; sin JavaScript sigue enviando los mismos valores (#289)
 - El compose de produccion pasa a la web `INCIDENCIAS_API_TOKEN` y al worker los topes `INCIDENCIAS_*`, y la documentacion del agente de incidencias explica como activarlo, apagarlo y diagnosticarlo (#153)
 - Script del agente de incidencias para la maquina de desarrollo (`scripts/incidencias/`, ADR-0007): lee los pendientes, explica sin modelo las causas conocidas, diagnostica el resto con `claude -p` de solo lectura bajo `bwrap` y con salida validada, crea la issue con plantilla y labels fijas y lanza `/issue-work` en un sandbox con la identidad dedicada de GitHub, con topes diarios, mensual y de intentos, seguimiento del PR y ventana de observacion. Modo `--dry-run`; no se activa solo. Sin migracion (#151)
 - Cierre por el propietario de incidencias sin PR con `/incidencia <id> resuelta` (desde `explicado` o `escalada`) y aviso unico de reaparicion de una incidencia resuelta, sin reabrirla. Sin migracion (#260)
@@ -38,6 +39,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 - Endurecimiento de los cabos sueltos de las revisiones de #53, #85 y #93: `CLAUDE_MAX_LLAMADAS_DIA` (maximo 1000) y `CLAUDE_TIMEOUT_MS` (maximo 600000) tienen tope codificado; el migrador usa `pg_try_advisory_lock` con espera acotada (60 s) y termina con `[ERROR]` si no obtiene el bloqueo; las reservas de envio `pendiente` huerfanas caducan a los 30 minutos y un envio `fallido` solo se reintenta con una aprobacion nueva (`packages/db/src/queries/envios.ts`); el servicio `migrate` de `deploy/docker-compose.prod.yml` lleva `cap_drop: [ALL]` y `no-new-privileges`; nueva guia `docs/operaciones/envio-candidaturas.md` (montaje del CV con `:z`, reservas huerfanas, fallidos). La clasificacion de errores TLS de `errores.ts` ya usaba codigos de error y no cambia. Sin migracion (#104)
 
 ### Corregido
+- El campo de sueldo minimo de /ofertas ya no provoca el aviso de React por el atributo inputmode (#299)
 - La pagina de ejecuciones (`/ejecuciones`) separa con 1.5rem (variable `--espacio-bloque`) los bloques, y cada titulo de su tabla o rejilla, en lugar de dejarlos pegados (#288)
 - Los boards grandes de Greenhouse ya no fallan la empresa entera: la peticion `jobs?content=true` admite hasta 20 MiB en lugar de los 5 MiB por defecto (#286)
 - La ficha estructurada del detalle de oferta muestra la cita de requisitos una sola vez y las secciones de requisitos ocupan todo el ancho, sin hueco bajo "Idiomas" (#287)

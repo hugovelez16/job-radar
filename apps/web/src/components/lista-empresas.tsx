@@ -12,6 +12,7 @@ import {
 import { AccionesEmpresa, type AccionDecisionEmpresa } from "./acciones-empresa";
 import { EnlaceFila } from "./enlace-fila";
 import styles from "./lista-empresas.module.css";
+import { Selector } from "./selector";
 
 export interface PropsListaEmpresas {
   filas: FilaListaEmpresas[];
@@ -59,14 +60,19 @@ export function ListaEmpresas({
           <label className={styles.etiqueta} htmlFor="estado">
             Estado
           </label>
-          <select id="estado" name="estado" defaultValue={estado ?? ""} className={styles.selector}>
-            <option value="">Todas</option>
-            {ESTADOS_EMPRESA.map((valor) => (
-              <option key={valor} value={valor}>
-                {etiquetaEstadoEmpresa(valor)}
-              </option>
-            ))}
-          </select>
+          <Selector
+            id="estado"
+            name="estado"
+            etiqueta="Estado"
+            defaultValue={estado ?? ""}
+            opciones={[
+              { valor: "", etiqueta: "Todas" },
+              ...ESTADOS_EMPRESA.map((valor) => ({
+                valor,
+                etiqueta: etiquetaEstadoEmpresa(valor),
+              })),
+            ]}
+          />
         </div>
 
         <div className={styles.accionesFiltro}>

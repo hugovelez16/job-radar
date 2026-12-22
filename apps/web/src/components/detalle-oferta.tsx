@@ -21,6 +21,7 @@ import {
   formatearSueldoEstructurado,
 } from "../lib/ofertas/listado";
 import styles from "./detalle-oferta.module.css";
+import { Selector } from "./selector";
 
 const ESTADOS_RAPIDOS = ["interesa", "aplicada", "descartada"] as const;
 
@@ -554,18 +555,16 @@ export function DetalleOferta({ oferta, error }: Props) {
               <label className={styles.etiqueta} htmlFor="estado">
                 Estado
               </label>
-              <select
+              <Selector
                 id="estado"
                 name="estado"
+                etiqueta="Estado"
                 defaultValue={esEstadoManual(oferta.estado) ? oferta.estado : "nueva"}
-                className={styles.control}
-              >
-                {ESTADOS_MANUALES.map((valor) => (
-                  <option key={valor} value={valor}>
-                    {etiquetaEstado(valor)}
-                  </option>
-                ))}
-              </select>
+                opciones={ESTADOS_MANUALES.map((valor) => ({
+                  valor,
+                  etiqueta: etiquetaEstado(valor),
+                }))}
+              />
             </div>
 
             <div className={styles.campo}>

@@ -1,7 +1,36 @@
 import type { FilaListaOfertas } from "@job-radar/db";
+import { format } from "node:util";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ListaOfertas } from "./lista-ofertas";
+
+interface OpcionRadio {
+  valor: string;
+  etiqueta: string;
+  marcado: boolean;
+}
+
+// Opciones del selector con nombre `name` en el markup de servidor (un radio por opcion dentro de su label).
+function opcionesRadio(html: string, name: string): OpcionRadio[] {
+  return (html.match(/<label\b[^>]*>[\s\S]*?<\/label>/g) ?? []).flatMap((bloque) => {
+    const entrada = bloque.match(/<input\b[^>]*>/)?.[0] ?? "";
+    if (!/\btype="radio"/.test(entrada) || !new RegExp(`\\bname="${name}"`).test(entrada)) {
+      return [];
+    }
+    return [
+      {
+        valor: entrada.match(/\bvalue="([^"]*)"/)?.[1] ?? "",
+        etiqueta: bloque.replace(/<input\b[^>]*>/, "").replace(/<[^>]+>/g, "").trim(),
+        marcado: /\schecked(?:=""|[\s/>])/.test(entrada),
+      },
+    ];
+  });
+}
+
+// Texto del summary del selector con el id dado (la etiqueta de la opcion inicial).
+function resumenSelector(html: string, id: string): string {
+  return html.match(new RegExp(`<summary\\b[^>]*id="${id}"[^>]*>([^<]*)<\\/summary>`))?.[1] ?? "";
+}
 
 function filaDePrueba(sobrescribe: Partial<FilaListaOfertas> = {}): FilaListaOfertas {
   return {
@@ -22,6 +51,21 @@ function filaDePrueba(sobrescribe: Partial<FilaListaOfertas> = {}): FilaListaOfe
     ...sobrescribe,
   };
 }
+
+// React avisa una sola vez por modulo y proceso: el espia se instala antes del primer render del fichero
+// para capturar el aviso aunque lo dispare un test anterior.
+const avisosConsola: string[] = [];
+let espiaError: ReturnType<typeof vi.spyOn> | undefined;
+
+beforeAll(() => {
+  espiaError = vi.spyOn(console, "error").mockImplementation((...argumentos: unknown[]) => {
+    avisosConsola.push(format(...argumentos));
+  });
+});
+
+afterAll(() => {
+  espiaError?.mockRestore();
+});
 
 describe("ListaOfertas", () => {
   it("pinta la tabla accesible con th[scope=col], puntuacion destacada, estado y enlace al detalle", () => {
@@ -83,17 +127,20 @@ describe("ListaOfertas", () => {
       />,
     );
 
-    expect(html).toContain(
-      '<option value="" selected="">Todas excepto descartadas y rechazadas</option>',
-    );
-    expect(html).toContain('<option value="nueva">Nueva</option>');
-    expect(html).toContain('<option value="interesa">Interesa</option>');
-    expect(html).toContain('<option value="aplicada">Aplicada</option>');
-    expect(html).toContain('<option value="entrevista">Entrevista</option>');
-    expect(html).toContain('<option value="descartada">Descartada</option>');
-    expect(html).toContain('<option value="rechazada_por_agente">Rechazada por el agente</option>');
-    expect(html).toContain(
-      '<option value="todas">Todas incluidas descartadas y rechazadas</option>',
+    expect(html).not.toMatch(/<select\b/);
+    expect(resumenSelector(html, "estado")).toBe("Todas excepto descartadas y rechazadas");
+    const estados = opcionesRadio(html, "estado");
+    expect(estados).toEqual(
+      expect.arrayContaining([
+        { valor: "", etiqueta: "Todas excepto descartadas y rechazadas", marcado: true },
+        { valor: "nueva", etiqueta: "Nueva", marcado: false },
+        { valor: "interesa", etiqueta: "Interesa", marcado: false },
+        { valor: "aplicada", etiqueta: "Aplicada", marcado: false },
+        { valor: "entrevista", etiqueta: "Entrevista", marcado: false },
+        { valor: "descartada", etiqueta: "Descartada", marcado: false },
+        { valor: "rechazada_por_agente", etiqueta: "Rechazada por el agente", marcado: false },
+        { valor: "todas", etiqueta: "Todas incluidas descartadas y rechazadas", marcado: false },
+      ]),
     );
   });
 
@@ -116,8 +163,13 @@ describe("ListaOfertas", () => {
     const inputBusqueda = html.match(/<input\b[^>]*name="q"[^>]*>/)?.[0] ?? "";
     expect(inputBusqueda).toContain('value="devops"');
 
-    expect(html).toMatch(/<select\b[^>]*name="estado"/);
-    expect(html).toContain('value="interesa" selected=""');
+    expect(html).not.toMatch(/<select\b/);
+    expect(opcionesRadio(html, "estado").find((o) => o.marcado)).toEqual({
+      valor: "interesa",
+      etiqueta: "Interesa",
+      marcado: true,
+    });
+    expect(resumenSelector(html, "estado")).toBe("Interesa");
     expect(html).toContain('href="/ofertas"');
 
     const htmlTodas = renderToStaticMarkup(
@@ -130,9 +182,11 @@ describe("ListaOfertas", () => {
         q=""
       />,
     );
-    expect(htmlTodas).toContain(
-      '<option value="todas" selected="">Todas incluidas descartadas y rechazadas</option>',
-    );
+    expect(opcionesRadio(htmlTodas, "estado").find((o) => o.marcado)).toEqual({
+      valor: "todas",
+      etiqueta: "Todas incluidas descartadas y rechazadas",
+      marcado: true,
+    });
     expect(htmlTodas).toContain("Limpiar");
   });
 
@@ -390,11 +444,14 @@ describe("ListaOfertas", () => {
         modalidad="remoto"
       />,
     );
-    expect(html).toMatch(/<select\b[^>]*name="modalidad"/);
-    expect(html).toContain('<option value="">Todas</option>');
-    expect(html).toContain('<option value="remoto" selected="">Remoto</option>');
-    expect(html).toContain('<option value="hibrido">Hibrido</option>');
-    expect(html).toContain('<option value="presencial">Presencial</option>');
+    expect(html).not.toMatch(/<select\b/);
+    expect(opcionesRadio(html, "modalidad")).toEqual([
+      { valor: "", etiqueta: "Todas", marcado: false },
+      { valor: "remoto", etiqueta: "Remoto", marcado: true },
+      { valor: "hibrido", etiqueta: "Hibrido", marcado: false },
+      { valor: "presencial", etiqueta: "Presencial", marcado: false },
+    ]);
+    expect(resumenSelector(html, "modalidad")).toBe("Remoto");
     expect(html).toContain('href="/ofertas?estado=interesa&amp;q=cloud&amp;modalidad=remoto"');
     expect(html).toContain(
       'href="/ofertas?estado=interesa&amp;q=cloud&amp;modalidad=remoto&amp;pagina=3"',
@@ -469,19 +526,24 @@ describe("ListaOfertas - zona, sueldo minimo y orden", () => {
       />,
     );
 
-    expect(html).toMatch(/<select\b[^>]*id="zona"[^>]*name="zona"/);
-    const select = html.match(/<select\b[^>]*name="zona"[\s\S]*?<\/select>/)?.[0] ?? "";
-    expect(select).toContain('<option value="">Todas</option>');
-    expect(select).toContain('<option value="granada">Granada</option>');
-    expect(select).toContain('<option value="andalucia" selected="">Andalucia</option>');
-    expect(select).toContain('<option value="espana">Espana</option>');
-    expect(select).toContain('<option value="europa">Europa</option>');
-    expect(select).toContain('<option value="remoto_espana">Remoto desde Espana</option>');
-    expect(select).toContain('<option value="remoto_europa">Remoto desde Europa</option>');
-    expect(select).toContain('<option value="remoto_global">Remoto global</option>');
-    expect(select).toContain('<option value="fuera_de_europa">Fuera de Europa</option>');
-    expect(select).toContain('<option value="remoto_fuera_de_europa">Remoto fuera de Europa</option>');
-    expect(select.match(/<option\b/g)).toHaveLength(10);
+    expect(html).not.toMatch(/<select\b/);
+    expect(resumenSelector(html, "zona")).toBe("Andalucia");
+    const zonas = opcionesRadio(html, "zona");
+    expect(zonas).toHaveLength(10);
+    expect(zonas).toEqual(
+      expect.arrayContaining([
+        { valor: "", etiqueta: "Todas", marcado: false },
+        { valor: "granada", etiqueta: "Granada", marcado: false },
+        { valor: "andalucia", etiqueta: "Andalucia", marcado: true },
+        { valor: "espana", etiqueta: "Espana", marcado: false },
+        { valor: "europa", etiqueta: "Europa", marcado: false },
+        { valor: "remoto_espana", etiqueta: "Remoto desde Espana", marcado: false },
+        { valor: "remoto_europa", etiqueta: "Remoto desde Europa", marcado: false },
+        { valor: "remoto_global", etiqueta: "Remoto global", marcado: false },
+        { valor: "fuera_de_europa", etiqueta: "Fuera de Europa", marcado: false },
+        { valor: "remoto_fuera_de_europa", etiqueta: "Remoto fuera de Europa", marcado: false },
+      ]),
+    );
   });
 
   it("pinta el campo de sueldo minimo numerico con su etiqueta y el valor actual", () => {
@@ -501,8 +563,23 @@ describe("ListaOfertas - zona, sueldo minimo y orden", () => {
     expect(entrada).toContain('name="sueldo"');
     expect(entrada).toContain('type="number"');
     expect(entrada).toContain('min="1"');
-    expect(entrada).toContain('inputmode="numeric"');
+    expect(entrada).toMatch(/\binputmode="numeric"/i);
     expect(entrada).toContain('value="40000"');
+  });
+
+  it("renderiza el campo de sueldo sin avisos de React sobre inputmode", () => {
+    renderToStaticMarkup(
+      <ListaOfertas
+        filas={[filaDePrueba()]}
+        total={1}
+        pagina={1}
+        porPagina={50}
+        q=""
+        sueldoMinimo={40000}
+      />,
+    );
+
+    expect(avisosConsola.filter((aviso) => /inputmode/i.test(aviso))).toEqual([]);
   });
 
   it("pinta el selector de orden con sus cuatro opciones y marca el orden actual", () => {
@@ -517,13 +594,14 @@ describe("ListaOfertas - zona, sueldo minimo y orden", () => {
       />,
     );
 
-    expect(html).toMatch(/<select\b[^>]*id="orden"[^>]*name="orden"/);
-    const select = html.match(/<select\b[^>]*name="orden"[\s\S]*?<\/select>/)?.[0] ?? "";
-    expect(select).toContain('<option value="puntuacion">Puntuacion</option>');
-    expect(select).toContain('<option value="sueldo" selected="">Sueldo</option>');
-    expect(select).toContain('<option value="zona">Zona</option>');
-    expect(select).toContain('<option value="modalidad">Modalidad</option>');
-    expect(select.match(/<option\b/g)).toHaveLength(4);
+    expect(html).not.toMatch(/<select\b/);
+    expect(resumenSelector(html, "orden")).toBe("Sueldo");
+    expect(opcionesRadio(html, "orden")).toEqual([
+      { valor: "puntuacion", etiqueta: "Puntuacion", marcado: false },
+      { valor: "sueldo", etiqueta: "Sueldo", marcado: true },
+      { valor: "zona", etiqueta: "Zona", marcado: false },
+      { valor: "modalidad", etiqueta: "Modalidad", marcado: false },
+    ]);
   });
 
   it("usa 'puntuacion' como orden por defecto cuando no se pasa", () => {
@@ -531,8 +609,12 @@ describe("ListaOfertas - zona, sueldo minimo y orden", () => {
       <ListaOfertas filas={[filaDePrueba()]} total={1} pagina={1} porPagina={50} q="" />,
     );
 
-    const select = html.match(/<select\b[^>]*name="orden"[\s\S]*?<\/select>/)?.[0] ?? "";
-    expect(select).toContain('<option value="puntuacion" selected="">Puntuacion</option>');
+    expect(resumenSelector(html, "orden")).toBe("Puntuacion");
+    expect(opcionesRadio(html, "orden").find((o) => o.marcado)).toEqual({
+      valor: "puntuacion",
+      etiqueta: "Puntuacion",
+      marcado: true,
+    });
   });
 
   it("los enlaces de paginacion conservan zona, sueldo minimo y orden", () => {
