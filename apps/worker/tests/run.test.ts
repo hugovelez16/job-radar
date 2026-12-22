@@ -8,6 +8,7 @@ import type {
   DependenciasPasada,
   DependenciasPuntuacion,
   EmpresaAprobada,
+  OfertaAGuardar,
   PendientePuntuar,
   RepositorioPasada,
 } from "../src/run.js";
@@ -16,7 +17,7 @@ import { TopeDiario, type ResultadoPuntuacion } from "../src/scoring/claude.js";
 import { cargarPerfil, type Perfil } from "../src/scoring/perfil.js";
 import { VERSION_EXTRACCION } from "../src/scoring/extraccion.js";
 import { datosDe, datosVacios } from "./helpers/extraccion.js";
-import type { DesglosePuntuacion } from "@job-radar/db";
+import { ERROR_EJECUCION_INTERRUMPIDA, type DesglosePuntuacion } from "@job-radar/db";
 import { fileURLToPath } from "node:url";
 
 const INICIO = new Date("2026-06-01T10:00:00Z");
@@ -68,6 +69,7 @@ function repositorioFalso(
     listarPendientesPuntuar: vi.fn(async () => []),
     guardarExtraccion: vi.fn(async () => {}),
     descartarPrevio: vi.fn(async () => {}),
+    marcarCribadas: vi.fn(async () => {}),
     descartarPostExtraccion: vi.fn(async () => {}),
     registrarFalloExtraccion: vi.fn(async () => ({ intentos: 1, estado: "pendiente" as const })),
     ...overrides,
@@ -84,6 +86,7 @@ function montar(
     diasPendientes?: number;
     puntuacion?: DependenciasPuntuacion;
     secretos?: readonly string[];
+    senal?: AbortSignal;
   } = {},
 ) {
   let actual = INICIO;
@@ -104,6 +107,7 @@ function montar(
   if (opciones.diasPendientes !== undefined) deps.diasPendientes = opciones.diasPendientes;
   if (opciones.puntuacion !== undefined) deps.puntuacion = opciones.puntuacion;
   if (opciones.secretos !== undefined) deps.secretos = opciones.secretos;
+  if (opciones.senal !== undefined) deps.senal = opciones.senal;
   return { deps, repo, sleep, log, ejecutar: () => ejecutarPasada(deps) };
 }
 
@@ -2492,6 +2496,434 @@ describe("ejecutarPasada", () => {
         expect(extraccionesAntes).toBe(6);
         expect(extraccionesDespues).toBe(2);
         expect(cribar).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe("apagado ordenado y cribado con marcas", () => {
+      type Cribar = NonNullable<DependenciasPuntuacion["cribar"]>;
+
+      const tres = () => ["1", "2", "3"].map((n) => ofertaPuntuable(n));
+      const cuatro = () => ["1", "2", "3", "4"].map((n) => ofertaPuntuable(n));
+      const finalizacionInterrumpida = [{ empresaId: 0, mensaje: ERROR_EJECUCION_INTERRUMPIDA }];
+
+      // Repositorio con estado entre pasadas: simula lo que guarda la base de datos.
+      function repositorioPersistente(empresas: EmpresaAprobada[]) {
+        const filas: {
+          pendiente: PendientePuntuar;
+          idExterno: string;
+          cribada: boolean;
+          descartada: boolean;
+          extraida: boolean;
+        }[] = [];
+        const buscar = (id: number) => filas.find((fila) => fila.pendiente.id === id);
+        const repo = repositorioFalso(empresas, {
+          guardarOferta: vi.fn(async (empresaId: number, oferta: OfertaAGuardar) => {
+            const existente = filas.find((fila) => fila.idExterno === oferta.idExterno);
+            if (existente) {
+              return { id: existente.pendiente.id, creada: false };
+            }
+            const id = filas.length + 1;
+            filas.push({
+              idExterno: oferta.idExterno,
+              cribada: false,
+              descartada: false,
+              extraida: false,
+              pendiente: {
+                id,
+                empresaId,
+                ats: oferta.ats,
+                atsSlug: oferta.atsSlug,
+                idExterno: oferta.idExterno,
+                titulo: oferta.titulo,
+                texto: oferta.texto,
+                ubicacion: oferta.ubicacion,
+                sueldo: oferta.sueldo ?? null,
+                url: oferta.url,
+              },
+            });
+            return { id, creada: true };
+          }),
+          listarPendientesPuntuar: vi.fn(async () =>
+            filas
+              .filter((fila) => !fila.descartada && !fila.extraida)
+              .map((fila) => ({ ...fila.pendiente, cribada: fila.cribada })),
+          ),
+          marcarCribadas: vi.fn(async (ids: number[]) => {
+            for (const id of ids) {
+              const fila = buscar(id);
+              if (fila) fila.cribada = true;
+            }
+          }),
+          descartarPrevio: vi.fn(async (id: number) => {
+            const fila = buscar(id);
+            if (fila) fila.descartada = true;
+          }),
+          guardarExtraccionYPuntuar: vi.fn(async (id: number) => {
+            const fila = buscar(id);
+            if (fila) fila.extraida = true;
+            return { creada: true };
+          }),
+        });
+        return { repo, filas };
+      }
+
+      it("con la senal ya abortada no consulta empresas ni lanza cribado ni extraccion", async () => {
+        const apagado = new AbortController();
+        apagado.abort();
+        const conector = vi.fn<Conector>(async () => tres());
+        const lote = loteSimulado(() => puntuada(70));
+        const cribar = vi.fn<Cribar>(async () => ({ decisiones: new Map(), llamadas: 0, fallos: 0 }));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1), empresa(2)],
+          conectores: { greenhouse: conector },
+          puntuacion: { ...dependencias(lote), cribar },
+          senal: apagado.signal,
+        });
+
+        await ejecutar();
+
+        expect(conector).not.toHaveBeenCalled();
+        expect(cribar).not.toHaveBeenCalled();
+        expect(lote).not.toHaveBeenCalled();
+        expect(repo.marcarDesaparecidas).not.toHaveBeenCalled();
+        expect(repo.registrarFalloExtraccion).not.toHaveBeenCalled();
+        expect(repo.finalizarEjecucion).toHaveBeenCalledWith(
+          ID_EJECUCION,
+          expect.any(Date),
+          "error",
+          expect.arrayContaining(finalizacionInterrumpida),
+        );
+      });
+
+      it("un conector que nunca responde no bloquea la pasada al abortar y no consulta la empresa siguiente", async () => {
+        const apagado = new AbortController();
+        const colgado = vi.fn<Conector>(() => new Promise<OfertaNormalizada[]>(() => undefined));
+        const siguiente = vi.fn<Conector>(async () => []);
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1), empresa(2, { ats: "lever", atsSlug: "empresa-2" })],
+          conectores: { greenhouse: colgado, lever: siguiente },
+          senal: apagado.signal,
+        });
+        setTimeout(() => apagado.abort(), 20);
+
+        await ejecutar();
+
+        expect(siguiente).not.toHaveBeenCalled();
+        expect(repo.marcarDesaparecidas).not.toHaveBeenCalled();
+        expect(repo.finalizarEjecucion).toHaveBeenCalledWith(
+          ID_EJECUCION,
+          expect.any(Date),
+          "error",
+          expect.arrayContaining(finalizacionInterrumpida),
+        );
+      }, 2000);
+
+      it("una espera colgada entre empresas no bloquea la pasada al abortar", async () => {
+        const apagado = new AbortController();
+        const siguiente = vi.fn<Conector>(async () => []);
+        const { deps, ejecutar, repo } = montar({
+          empresas: [empresa(1), empresa(2, { ats: "lever", atsSlug: "empresa-2" })],
+          conectores: { greenhouse: vi.fn<Conector>(async () => []), lever: siguiente },
+          senal: apagado.signal,
+        });
+        deps.sleep = () => new Promise<void>(() => undefined);
+        setTimeout(() => apagado.abort(), 20);
+
+        await ejecutar();
+
+        expect(siguiente).not.toHaveBeenCalled();
+        expect(repo.finalizarEjecucion).toHaveBeenCalledWith(
+          ID_EJECUCION,
+          expect.any(Date),
+          "error",
+          expect.arrayContaining(finalizacionInterrumpida),
+        );
+      }, 2000);
+
+      it("abortar mientras el conector responde no marca desaparecidas ni lanza cribado ni extraccion", async () => {
+        const apagado = new AbortController();
+        const cribar = vi.fn<Cribar>(async () => ({ decisiones: new Map(), llamadas: 0, fallos: 0 }));
+        const lote = loteSimulado(() => puntuada(70));
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: {
+            greenhouse: vi.fn<Conector>(async () => {
+              apagado.abort();
+              return tres();
+            }),
+          },
+          puntuacion: { ...dependencias(lote), cribar },
+          senal: apagado.signal,
+        });
+
+        await ejecutar();
+
+        expect(repo.marcarDesaparecidas).not.toHaveBeenCalled();
+        expect(cribar).not.toHaveBeenCalled();
+        expect(lote).not.toHaveBeenCalled();
+        expect(repo.guardarExtraccionYPuntuar).not.toHaveBeenCalled();
+        expect(repo.finalizarEjecucion).toHaveBeenCalledWith(
+          ID_EJECUCION,
+          expect.any(Date),
+          "error",
+          expect.arrayContaining(finalizacionInterrumpida),
+        );
+      });
+
+      it("guarda los resultados que el lote ya devolvio y no registra fallos para las ofertas sin resultado", async () => {
+        const apagado = new AbortController();
+        // Solo dos de las tres ofertas llegaron a completarse antes del apagado.
+        const lote = vi.fn(async () => {
+          apagado.abort();
+          return [puntuada(70), puntuada(60)];
+        });
+        const { ejecutar, repo } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => tres()) },
+          puntuacion: dependencias(lote),
+          senal: apagado.signal,
+        });
+
+        await ejecutar();
+
+        expect(lote).toHaveBeenCalledTimes(1);
+        expect(repo.guardarExtraccionYPuntuar).toHaveBeenCalledTimes(2);
+        expect(repo.registrarFalloExtraccion).not.toHaveBeenCalled();
+        expect(repo.finalizarEjecucion).toHaveBeenCalledWith(
+          ID_EJECUCION,
+          expect.any(Date),
+          "error",
+          expect.arrayContaining(finalizacionInterrumpida),
+        );
+      });
+
+      it("pasa la senal a cribar en control.senal y a la funcion de lote en opciones.senal", async () => {
+        const apagado = new AbortController();
+        const cribar = vi.fn<Cribar>(async () => ({ decisiones: new Map(), llamadas: 0, fallos: 0 }));
+        const lote = loteSimulado(() => puntuada(70));
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1")]) },
+          puntuacion: { ...dependencias(lote), cribar },
+          senal: apagado.signal,
+        });
+
+        await ejecutar();
+
+        expect(cribar.mock.calls[0]?.[1]?.senal).toBe(apagado.signal);
+        expect(lote.mock.calls[0]?.[2].senal).toBe(apagado.signal);
+      });
+
+      it("cribado por lotes: descarta y marca cada lote dentro de alRecibirLote, antes del siguiente", async () => {
+        const orden: string[] = [];
+        const cribar = vi.fn<Cribar>(async (_entradas, control) => {
+          await control?.alRecibirLote?.(
+            new Map([
+              [1, true],
+              [2, false],
+            ]),
+          );
+          orden.push("lote 2");
+          await control?.alRecibirLote?.(new Map([[3, true]]));
+          return { decisiones: new Map(), llamadas: 2, fallos: 0 };
+        });
+        const lote = loteSimulado(() => puntuada(70));
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => tres()) },
+          repo: {
+            marcarCribadas: vi.fn(async (ids: number[]) => {
+              orden.push(`marcar ${ids.join(",")}`);
+            }),
+            descartarPrevio: vi.fn(async (id: number) => {
+              orden.push(`descartar ${id}`);
+            }),
+          },
+          puntuacion: { ...dependencias(lote), cribar },
+        });
+
+        await ejecutar();
+
+        expect(orden.slice(0, 2).sort()).toEqual(["descartar 2", "marcar 1"]);
+        expect(orden.slice(2)).toEqual(["lote 2", "marcar 3"]);
+        // La oferta descartada dentro del lote no llega a la extraccion.
+        expect(lote.mock.calls[0]?.[0]).toHaveLength(2);
+      });
+
+      it("un fallo de marcarCribadas no quita ofertas de la lista", async () => {
+        const cribar = vi.fn<Cribar>(async (_entradas, control) => {
+          await control?.alRecibirLote?.(
+            new Map([
+              [1, true],
+              [2, true],
+              [3, true],
+            ]),
+          );
+          return { decisiones: new Map(), llamadas: 1, fallos: 0 };
+        });
+        const lote = loteSimulado(() => puntuada(70));
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => tres()) },
+          repo: {
+            marcarCribadas: vi.fn(async () => {
+              throw new Error("bd caida");
+            }),
+          },
+          puntuacion: { ...dependencias(lote), cribar },
+        });
+
+        await ejecutar();
+
+        expect(lote.mock.calls[0]?.[0]).toHaveLength(3);
+      });
+
+      it("un fallo de descartarPrevio dentro de alRecibirLote deja la oferta en la lista", async () => {
+        const cribar = vi.fn<Cribar>(async (_entradas, control) => {
+          await control?.alRecibirLote?.(
+            new Map([
+              [1, false],
+              [2, true],
+              [3, true],
+            ]),
+          );
+          return { decisiones: new Map(), llamadas: 1, fallos: 0 };
+        });
+        const lote = loteSimulado(() => puntuada(70));
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => tres()) },
+          repo: {
+            descartarPrevio: vi.fn(async () => {
+              throw new Error("bd caida");
+            }),
+          },
+          puntuacion: { ...dependencias(lote), cribar },
+        });
+
+        await ejecutar();
+
+        expect(lote.mock.calls[0]?.[0]).toHaveLength(3);
+      });
+
+      it("un pendiente con cribada true no se envia a cribar, pero si a extraccion", async () => {
+        const cribar = vi.fn<Cribar>(async (entradas) => ({
+          decisiones: new Map(entradas.map((entrada) => [entrada.id, true])),
+          llamadas: 1,
+          fallos: 0,
+        }));
+        const lote = loteSimulado(() => puntuada(70));
+        const { ejecutar } = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => [ofertaPuntuable("1")]) },
+          repo: {
+            listarPendientesPuntuar: vi.fn(async () => [
+              pendiente(7, "7", { cribada: true }),
+              pendiente(8, "8"),
+            ]),
+          },
+          puntuacion: { ...dependencias(lote), cribar },
+        });
+
+        await ejecutar();
+
+        expect(cribar.mock.calls[0]?.[0].map((entrada) => entrada.id).sort()).toEqual([1, 8]);
+        expect(lote.mock.calls[0]?.[0].map((o) => o.idExterno).sort()).toEqual(["1", "7", "8"]);
+      });
+
+      it("reanudacion: tras interrumpir a mitad de cribado, la pasada siguiente no vuelve a cribar las ya decididas", async () => {
+        const persistente = repositorioPersistente([empresa(1)]);
+        const apagado = new AbortController();
+        // Primer lote (ids 1 y 2) decidido; el apagado llega antes del segundo lote.
+        const cribarPrimera = vi.fn<Cribar>(async (_entradas, control) => {
+          await control?.alRecibirLote?.(
+            new Map([
+              [1, true],
+              [2, false],
+            ]),
+          );
+          apagado.abort();
+          return { decisiones: new Map(), llamadas: 1, fallos: 0 };
+        });
+        const primera = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => cuatro()) },
+          repo: persistente.repo,
+          puntuacion: { ...dependencias(loteSimulado(() => puntuada(70))), cribar: cribarPrimera },
+          senal: apagado.signal,
+        });
+
+        await primera.ejecutar();
+
+        expect(primera.repo.finalizarEjecucion).toHaveBeenCalledWith(
+          ID_EJECUCION,
+          expect.any(Date),
+          "error",
+          expect.arrayContaining(finalizacionInterrumpida),
+        );
+
+        const cribarSegunda = vi.fn<Cribar>(async (entradas) => ({
+          decisiones: new Map(entradas.map((entrada) => [entrada.id, true])),
+          llamadas: 1,
+          fallos: 0,
+        }));
+        const loteSegunda = loteSimulado(() => puntuada(70));
+        const segunda = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => []) },
+          repo: persistente.repo,
+          puntuacion: { ...dependencias(loteSegunda), cribar: cribarSegunda },
+        });
+
+        await segunda.ejecutar();
+
+        // El id 1 ya es relevante y el 2 esta descartado: solo se cribran 3 y 4.
+        expect(cribarSegunda.mock.calls[0]?.[0].map((entrada) => entrada.id).sort()).toEqual([3, 4]);
+        expect(loteSegunda.mock.calls[0]?.[0].map((o) => o.idExterno).sort()).toEqual(["1", "3", "4"]);
+      });
+
+      it("reanudacion: interrumpir a mitad de extraccion no reintenta las ya extraidas ni registra fallos", async () => {
+        const persistente = repositorioPersistente([empresa(1)]);
+        const apagado = new AbortController();
+        // Solo la primera oferta del lote llega a completarse.
+        const lotePrimera = vi.fn(async () => {
+          apagado.abort();
+          return [puntuada(70)];
+        });
+        const primera = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => tres()) },
+          repo: persistente.repo,
+          puntuacion: dependencias(lotePrimera),
+          senal: apagado.signal,
+        });
+
+        await primera.ejecutar();
+
+        expect(primera.repo.finalizarEjecucion).toHaveBeenCalledWith(
+          ID_EJECUCION,
+          expect.any(Date),
+          "error",
+          expect.arrayContaining(finalizacionInterrumpida),
+        );
+
+        const loteSegunda = loteSimulado(() => puntuada(70));
+        const segunda = montar({
+          empresas: [empresa(1)],
+          conectores: { greenhouse: vi.fn<Conector>(async () => []) },
+          repo: persistente.repo,
+          puntuacion: dependencias(loteSegunda),
+        });
+
+        await segunda.ejecutar();
+
+        const extraidas = vi
+          .mocked(persistente.repo.guardarExtraccionYPuntuar)
+          .mock.calls.map((llamada) => llamada[0]);
+        expect(extraidas).toHaveLength(3);
+        expect(new Set(extraidas).size).toBe(3);
+        expect(persistente.repo.registrarFalloExtraccion).not.toHaveBeenCalled();
+        expect(loteSegunda.mock.calls[0]?.[0]).toHaveLength(2);
       });
     });
   });

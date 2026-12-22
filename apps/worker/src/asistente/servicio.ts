@@ -79,6 +79,8 @@ export interface DepsServicioAsistente {
   // Persiste el consumo de cada llamada al CLI con finalidad "asistente", tambien la de las
   // respuestas fallidas o agotadas si el proceso llego a lanzarse y trae uso. Opcional.
   registrarConsumo?: RegistrarConsumo;
+  // Senal de apagado del worker: se pasa a cada llamada al CLI.
+  senal?: AbortSignal;
 }
 
 export interface ServicioAsistente {
@@ -248,6 +250,7 @@ export function crearServicioAsistente(deps: DepsServicioAsistente): ServicioAsi
           entorno: entornoCli(deps.entorno, espacio.home),
           cwd: espacio.cwd,
           timeoutMs: config.timeoutMs,
+          ...(deps.senal ? { senal: deps.senal } : {}),
         });
         // Tokens y coste de la llamada, sea cual sea su estado: cuentan para el tope diario.
         await contabilizarEjecucion(

@@ -28,4 +28,5 @@ Que leer segun la tarea:
 | Reextraccion bajo demanda de ofertas ya guardadas y referencia viva de la extraccion | `docs/operaciones/reextraccion.md` |
 | API de incidencias de la web: autenticacion, limites y contrato del informe y del estado | `docs/operaciones/api-incidencias.md` |
 | Agente de incidencias: activar, apagar, variables, topes y diagnostico | `docs/operaciones/agente-incidencias.md` |
+| Que ocurre al desplegar o parar el worker durante una pasada y como se retoma | `docs/operaciones/parada-ordenada.md` |
 | Lo que busca el usuario | `config/perfil.yaml` |

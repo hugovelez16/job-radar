@@ -45,6 +45,7 @@ function repositorioFalso(pendientes: PendientePuntuar[]): RepositorioPasada {
     guardarExtraccionYDescartar: vi.fn(async () => {}),
     guardarExtraccionYPuntuar: vi.fn(async () => ({ creada: true })),
     descartarPrevio: vi.fn(async () => {}),
+    marcarCribadas: vi.fn(async () => {}),
     descartarPostExtraccion: vi.fn(async () => {}),
     registrarFalloExtraccion: vi.fn(async () => ({ intentos: 1, estado: "pendiente" as const })),
     marcarDesaparecidas: vi.fn(async () => 0),

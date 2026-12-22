@@ -2,6 +2,47 @@ export const USER_AGENT_POR_DEFECTO = "job-radar/0.1 (lector personal de ofertas
 
 const MAX_REINTENTOS_TOPE = 3;
 
+// Senal de apagado del worker, comun a todas las peticiones del proceso (la registra arrancar()).
+let senalApagado: AbortSignal | undefined;
+
+export function registrarSenalApagado(senal: AbortSignal | undefined): void {
+  senalApagado = senal;
+}
+
+export class ApagadoError extends Error {
+  override name = "ApagadoError";
+
+  constructor() {
+    super("Peticion cancelada por el apagado del worker");
+  }
+}
+
+function comprobarApagado(): void {
+  if (senalApagado?.aborted) {
+    throw new ApagadoError();
+  }
+}
+
+/** Espera entre peticiones o reintentos; rechaza con ApagadoError al empezar el apagado. */
+export function esperar(ms: number): Promise<void> {
+  const senal = senalApagado;
+  return new Promise((resolve, reject) => {
+    if (senal?.aborted) {
+      reject(new ApagadoError());
+      return;
+    }
+    const cancelar = (): void => {
+      clearTimeout(temporizador);
+      reject(new ApagadoError());
+    };
+    const temporizador = setTimeout(() => {
+      senal?.removeEventListener("abort", cancelar);
+      resolve();
+    }, ms);
+    senal?.addEventListener("abort", cancelar, { once: true });
+  });
+}
+
 export class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -124,9 +165,6 @@ const ACCEPT_TEXTO = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;
 
 type LectorCuerpo<T> = (respuesta: Response, urlActual: string, maxBytes: number) => Promise<T>;
 
-const esperaReal = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
-
 function esReintentable(status: number): boolean {
   return status === 429 || status >= 500;
 }
@@ -205,6 +243,8 @@ async function leerTexto(respuesta: Response, url: string, maxBytes: number): Pr
  * cuenta como fallo de red y se reintenta; un JSON invalido lanza SyntaxError sin reintentar.
  * Cada salto y cada reintento usa su propio timeout de timeoutMs, de modo que el tiempo total esta
  * acotado (por los saltos, los reintentos y las esperas) pero es mayor que timeoutMs.
+ * Con la senal de apagado abortada no inicia peticiones, cancela la que este en vuelo y lanza
+ * ApagadoError.
  */
 async function pedirCuerpo<T>(
   url: string,
@@ -218,7 +258,7 @@ async function pedirCuerpo<T>(
   const esperaBaseMs = opts.esperaBaseMs ?? 500;
   const maxBytes = opts.maxBytes ?? MAX_BYTES_POR_DEFECTO;
   const maxRedirecciones = opts.maxRedirecciones ?? MAX_REDIRECCIONES_POR_DEFECTO;
-  const sleep = opts.sleep ?? esperaReal;
+  const sleep = opts.sleep ?? esperar;
   const userAgent = opts.userAgent ?? USER_AGENT_POR_DEFECTO;
   const method = opts.method ?? "GET";
   const cuerpo = opts.body === undefined ? undefined : JSON.stringify(opts.body);
@@ -236,15 +276,18 @@ async function pedirCuerpo<T>(
     let respuesta: Response | undefined;
     let urlActual = url;
     for (let saltos = 0; ; saltos++) {
+      comprobarApagado();
+      const limite = AbortSignal.timeout(timeoutMs);
       try {
         respuesta = await fetchImpl(urlActual, {
           method,
           headers: cabeceras,
           body: cuerpo,
           redirect: "manual",
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: senalApagado ? AbortSignal.any([limite, senalApagado]) : limite,
         });
       } catch (error) {
+        comprobarApagado();
         causa = error;
         resumenCausa = undefined;
         respuesta = undefined;
@@ -280,6 +323,7 @@ async function pedirCuerpo<T>(
           if (!(error instanceof ErrorLecturaCuerpo)) {
             throw error;
           }
+          comprobarApagado();
           causa = error.cause;
           resumenCausa = `lectura del cuerpo: ${resumirCausa(error.cause)}`;
         }

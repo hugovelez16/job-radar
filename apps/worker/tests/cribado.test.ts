@@ -432,3 +432,137 @@ describe("cribarOfertas", () => {
     expect(() => readFileSync(registro, "utf8")).toThrow();
   });
 });
+
+describe("cribarOfertas con alRecibirLote y senal de apagado", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("llama a alRecibirLote tras cada lote valido con sus decisiones", async () => {
+    const { opciones: opts } = opciones("cribado_mixto");
+    const recibidos: Map<number, boolean>[] = [];
+
+    await cribarOfertas(
+      [entrada(1, "Platform Engineer"), entrada(2, "Cajero"), entrada(3, "SRE")],
+      opts,
+      { modelo: "haiku", tamanoLote: 1 },
+      { alRecibirLote: async (decisiones) => void recibidos.push(new Map(decisiones)) },
+    );
+
+    expect(recibidos).toEqual([new Map([[1, true]]), new Map([[2, false]]), new Map([[3, true]])]);
+  });
+
+  it("espera a alRecibirLote antes de lanzar el siguiente lote", async () => {
+    const tope = new TopeDiario(30);
+    const { opciones: opts } = opciones("cribado_mixto", tope);
+    const restantesAlRecibir: number[] = [];
+
+    await cribarOfertas(
+      [entrada(1, "SRE"), entrada(2, "SRE"), entrada(3, "SRE")],
+      opts,
+      { modelo: "haiku", tamanoLote: 1 },
+      {
+        alRecibirLote: async () => {
+          await new Promise((resolver) => setTimeout(resolver, 20));
+          restantesAlRecibir.push(tope.restantes());
+        },
+      },
+    );
+
+    // Cada lote consume una llamada; durante la espera ningun lote nuevo debe haber empezado.
+    expect(restantesAlRecibir).toEqual([29, 28, 27]);
+  });
+
+  it("abortar dentro de alRecibirLote no lanza mas lotes y conserva el lote ya recibido", async () => {
+    const apagado = new AbortController();
+    const tope = new TopeDiario(30);
+    const { opciones: opts } = opciones("cribado_mixto", tope);
+
+    const resultado = await cribarOfertas(
+      [entrada(1, "SRE"), entrada(2, "SRE"), entrada(3, "SRE")],
+      opts,
+      { modelo: "haiku", tamanoLote: 1 },
+      {
+        senal: apagado.signal,
+        alRecibirLote: async () => {
+          apagado.abort();
+        },
+      },
+    );
+
+    expect(resultado.decisiones.get(1)).toBe(true);
+    expect(resultado.decisiones.has(2)).toBe(false);
+    expect(resultado.decisiones.has(3)).toBe(false);
+    expect(resultado.fallos).toBe(0);
+    expect(tope.restantes()).toBe(29);
+  });
+
+  it("con la senal ya abortada no llama a claude ni decide nada", async () => {
+    const apagado = new AbortController();
+    apagado.abort();
+    const { opciones: opts, registro } = opciones("cribado_mixto");
+
+    const resultado = await cribarOfertas(
+      [entrada(1, "SRE")],
+      opts,
+      CONFIG_CRIBADO,
+      { senal: apagado.signal },
+    );
+
+    expect(resultado.llamadas).toBe(0);
+    expect(resultado.decisiones.size).toBe(0);
+    expect(() => readFileSync(registro, "utf8")).toThrow();
+  });
+
+  it("al abortar durante un lote, el lote cancelado no suma fallos ni deja decisiones", async () => {
+    const apagado = new AbortController();
+    const tope = new TopeDiario(30);
+    // El modo lento tarda 10 s en responder: el apagado llega antes.
+    const { opciones: opts } = opciones("lento", tope);
+    setTimeout(() => apagado.abort(), 100);
+
+    const resultado = await cribarOfertas(
+      [entrada(1, "SRE"), entrada(2, "SRE"), entrada(3, "SRE")],
+      opts,
+      { modelo: "haiku", tamanoLote: 1 },
+      { senal: apagado.signal },
+    );
+
+    expect(resultado.fallos).toBe(0);
+    expect(resultado.decisiones.size).toBe(0);
+    expect(tope.restantes()).toBe(29);
+  });
+
+  it("opciones.senal tiene prioridad sobre control.senal", async () => {
+    const abortada = new AbortController();
+    abortada.abort();
+    const { opciones: opts } = opciones("cribado_mixto");
+    // La senal de las opciones no esta abortada: manda sobre la de control, que si lo esta.
+    const conSenalPropia: OpcionesPuntuacion = { ...opts, senal: new AbortController().signal };
+
+    const resultado = await cribarOfertas(
+      [entrada(1, "SRE")],
+      conSenalPropia,
+      CONFIG_CRIBADO,
+      { senal: abortada.signal },
+    );
+
+    expect(resultado.llamadas).toBe(1);
+    expect(resultado.decisiones.get(1)).toBe(true);
+  });
+
+  it("sin opciones.senal usa control.senal", async () => {
+    const abortada = new AbortController();
+    abortada.abort();
+    const { opciones: opts } = opciones("cribado_mixto");
+
+    const resultado = await cribarOfertas(
+      [entrada(1, "SRE")],
+      opts,
+      CONFIG_CRIBADO,
+      { senal: abortada.signal },
+    );
+
+    expect(resultado.llamadas).toBe(0);
+  });
+});

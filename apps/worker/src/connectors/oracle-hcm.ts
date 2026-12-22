@@ -1,4 +1,4 @@
-import { fetchJson, HttpError, RedError, type FetchJsonOptions } from "../http.js";
+import { esperar, fetchJson, HttpError, RedError, type FetchJsonOptions } from "../http.js";
 import type { OfertaNormalizada } from "./types.js";
 import {
   BoardNoEncontradoError,
@@ -44,10 +44,6 @@ interface PostingListado {
   ubicacion: string;
   modalidad: string | undefined;
   fecha: unknown;
-}
-
-function esperaReal(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function cadena(valor: unknown): string | undefined {
@@ -147,7 +143,7 @@ export async function fetchOracleHcmConOmitidas(
   opts: OracleHcmOptions = {},
 ): Promise<ResultadoOracleHcm> {
   const { pausaMs = PAUSA_MS_POR_DEFECTO, maxOfertas = MAX_OFERTAS_POR_DEFECTO, ...resto } = opts;
-  const sleep = resto.sleep ?? esperaReal;
+  const sleep = resto.sleep ?? esperar;
   const fetchOpts: FetchJsonOptions = { ...resto, sleep };
   const { host, sitio } = parsearSlug(slug);
   const base = `https://${host}${RUTA_API}`;

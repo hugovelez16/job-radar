@@ -1,5 +1,6 @@
 import {
   CuerpoDemasiadoGrandeError,
+  esperar,
   fetchTexto,
   HttpError,
   RedError,
@@ -156,10 +157,6 @@ export function crearReglasRobots(texto: string): (ruta: string) => boolean {
     }
     return mejor === undefined || mejor.permitir;
   };
-}
-
-function esperaReal(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function textoNormalizado(valor: string): string {
@@ -524,7 +521,7 @@ export async function fetchSuccessFactorsConOmitidas(
     );
   }
   const { pausaMs = PAUSA_MS_POR_DEFECTO, maxOfertas = MAX_OFERTAS_POR_DEFECTO, ...resto } = opts;
-  const sleep = resto.sleep ?? esperaReal;
+  const sleep = resto.sleep ?? esperar;
 
   let peticiones = 0;
   async function pedir(url: string, tope: number): Promise<string> {

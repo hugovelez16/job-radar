@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { Db, Ejecutor } from "../client.js";
 import {
   empresas,
@@ -62,7 +62,14 @@ export interface PendientePuntuar {
   ubicacion: string | null;
   sueldo: string | null;
   url: string;
+  // true si ya supero el cribado previo en una pasada anterior. Lo rellena
+  // listarPendientesPuntuar; las demas consultas que comparten este tipo no.
+  cribada?: boolean;
 }
+
+// Valor de version_extraccion de una oferta pendiente: cribado superado, sin extraer.
+// La extraccion lo sustituye por la version real.
+export const VERSION_EXTRACCION_CRIBADA = 0;
 
 // Marca (mensaje de un error con empresaId 0) de las ejecuciones lanzadas a mano solo para
 // puntuar pendientes. No cuentan para el cupo diario de pasadas y no se muestran como error.
@@ -252,10 +259,11 @@ export function crearRepositorioPasada(db: Db) {
     // de extraer y puntuar (estado_extraccion 'pendiente').
     // Orden: primeraVez descendente y, con igual primeraVez, id descendente.
     async listarPendientesPuntuar(desde: Date): Promise<PendientePuntuar[]> {
-      return db
+      const filas = await db
         .select({
           id: ofertas.id,
           empresaId: ofertas.empresaId,
+          versionExtraccion: ofertas.versionExtraccion,
           ats: ofertas.ats,
           atsSlug: ofertas.atsSlug,
           idExterno: ofertas.idExterno,
@@ -274,6 +282,22 @@ export function crearRepositorioPasada(db: Db) {
           ),
         )
         .orderBy(desc(ofertas.primeraVez), desc(ofertas.id));
+
+      return filas.map(({ versionExtraccion, ...fila }) => ({
+        ...fila,
+        cribada: versionExtraccion === VERSION_EXTRACCION_CRIBADA,
+      }));
+    },
+
+    // Anota que las ofertas superaron el cribado previo. Solo afecta a las pendientes.
+    async marcarCribadas(ids: number[]): Promise<void> {
+      if (ids.length === 0) {
+        return;
+      }
+      await db
+        .update(ofertas)
+        .set({ versionExtraccion: VERSION_EXTRACCION_CRIBADA })
+        .where(and(inArray(ofertas.id, ids), eq(ofertas.estadoExtraccion, "pendiente")));
     },
 
     // Marca como desaparecidas las ofertas de la empresa no vistas desde la pasada indicada.

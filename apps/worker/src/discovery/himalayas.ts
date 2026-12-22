@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fetchJson } from "../http.js";
+import { ApagadoError, esperar, fetchJson } from "../http.js";
 import { describirError } from "../incidencias/paquete.js";
 import { secretosDeEntorno } from "../incidencias/sanear.js";
 
@@ -31,15 +31,12 @@ const jobSchema = z.looseObject({
 
 const respuestaSchema = z.looseObject({ jobs: z.array(z.unknown()) });
 
-const esperaReal = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
-
 /** Busca empresas en la API publica de Himalayas (solo primera pagina por termino). */
 export async function buscarEmpresasHimalayas(
   terminos: readonly string[],
   opciones: OpcionesHimalayas = {},
 ): Promise<ResultadoBusqueda> {
-  const sleep = opciones.sleep ?? esperaReal;
+  const sleep = opciones.sleep ?? esperar;
   const espera = opciones.esperaEntrePeticionesMs ?? 2000;
   const pais = opciones.pais ?? "Spain";
   const empresas: EmpresaEncontrada[] = [];
@@ -77,6 +74,9 @@ export async function buscarEmpresasHimalayas(
         });
       }
     } catch (error) {
+      if (error instanceof ApagadoError) {
+        throw error;
+      }
       errores.push({
         termino,
         mensaje: describirError(error, secretosDeEntorno(process.env)),

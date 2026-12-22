@@ -1069,6 +1069,28 @@ describe("obtenerEstado", () => {
 });
 
 describe("rutaServidorHerramientas", () => {
+  it("pasa la senal de apagado al CLI", async () => {
+    const senal = new AbortController().signal;
+    const ejecutarCli = vi.fn(async () => salida()) as EjecutarCli;
+    const { topes } = topesFalsos({ ok: true, liberar: () => undefined });
+    const servicio = crearServicioAsistente({
+      config,
+      topes,
+      repositorio: crearRepositorio().repositorio,
+      lecturas: crearLecturas(),
+      acciones: crearGestorFalso(),
+      entorno: { PATH: "/usr/bin" },
+      ejecutarCli,
+      ahora: () => AHORA,
+      servidorHerramientas,
+      senal,
+    });
+
+    await servicio.procesarMensaje({ sesionId: null, texto: "hola" });
+
+    expect(ejecutarCli).toHaveBeenCalledWith(expect.objectContaining({ senal }));
+  });
+
   it("apunta al fichero absoluto junto a este modulo y sin shell", () => {
     const { comando, argumentos } = rutaServidorHerramientas();
 

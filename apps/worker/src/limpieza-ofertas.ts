@@ -279,6 +279,7 @@ export async function valorarConClaude(
       return resultado;
     },
     descartarPrevio: (ofertaId, motivo) => base.descartarPrevio(ofertaId, motivo),
+    marcarCribadas: (ofertaIds) => base.marcarCribadas(ofertaIds),
     descartarPostExtraccion: (ofertaId, motivo) => base.descartarPostExtraccion(ofertaId, motivo),
     registrarFalloExtraccion: (ofertaId) => base.registrarFalloExtraccion(ofertaId),
     marcarDesaparecidas: async () => 0,

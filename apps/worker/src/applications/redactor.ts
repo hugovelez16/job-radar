@@ -44,6 +44,8 @@ export interface OpcionesRedactor {
   entorno?: NodeJS.ProcessEnv;
   // Persiste el consumo de la llamada con finalidad "redaccion". Lo inyecta el worker.
   registrarConsumo?: RegistrarConsumo;
+  // Senal de apagado del worker: no lanza la llamada y mata la que este en curso.
+  senal?: AbortSignal;
 }
 
 const ESQUEMA_SALIDA_REDACTOR = {
@@ -184,6 +186,7 @@ export async function redactarCarta(
       construirEntrada(entrada),
       entorno,
       config.timeoutMs,
+      opciones.senal,
     );
     // El consumo se cuenta antes de validar el estado o la salida: la llamada gasto tokens igualmente.
     await contabilizarEjecucion(

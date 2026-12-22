@@ -1,5 +1,6 @@
 import {
   CuerpoDemasiadoGrandeError,
+  esperar,
   fetchTexto,
   HttpError,
   RedError,
@@ -67,10 +68,6 @@ interface EntradaListado {
   ruta: string; // /job_posting/<slug>-<id>
   contrato: string | undefined;
   remoto: boolean;
-}
-
-function esperaReal(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function normalizar(valor: string): string {
@@ -324,7 +321,7 @@ export async function fetchFactorialConOmitidas(
     );
   }
   const { pausaMs = PAUSA_MS_POR_DEFECTO, maxOfertas = MAX_OFERTAS_POR_DEFECTO, ...resto } = opts;
-  const sleep = resto.sleep ?? esperaReal;
+  const sleep = resto.sleep ?? esperar;
   const host = `${slug}.${DOMINIO}`;
 
   let peticiones = 0;
