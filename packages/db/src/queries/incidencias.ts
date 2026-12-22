@@ -1,5 +1,17 @@
 import { createHash } from "node:crypto";
-import { and, asc, count, eq, getTableColumns, gte, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  getTableColumns,
+  gte,
+  inArray,
+  isNull,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Db } from "../client.js";
 import {
   ajustes,
@@ -458,4 +470,129 @@ export async function registrarArregloLanzado(
       creadoEn: ahora,
     });
   });
+}
+
+/**
+ * Incidencias que pueden generar un aviso: las abiertas, las actualizadas desde `desde`
+ * y las que tienen un informe pendiente de enviar, cada una con sus eventos.
+ */
+export async function listarIncidenciasVigiladas(
+  db: Db,
+  desde: Date,
+): Promise<Array<{ incidencia: Incidencia; eventos: IncidenciaEvento[] }>> {
+  const filas = await db
+    .select()
+    .from(incidencias)
+    .where(
+      or(
+        notInArray(incidencias.estado, ["resuelta", "ignorada"]),
+        gte(incidencias.actualizadaEn, desde),
+        eq(incidencias.avisoPendiente, true),
+      ),
+    )
+    .orderBy(asc(incidencias.id));
+  if (filas.length === 0) {
+    return [];
+  }
+  const eventos = await db
+    .select()
+    .from(incidenciasEventos)
+    .where(
+      inArray(
+        incidenciasEventos.incidenciaId,
+        filas.map((fila) => fila.id),
+      ),
+    )
+    .orderBy(asc(incidenciasEventos.creadoEn), asc(incidenciasEventos.id));
+  const porIncidencia = new Map<number, IncidenciaEvento[]>(filas.map((fila) => [fila.id, []]));
+  for (const evento of eventos) {
+    porIncidencia.get(evento.incidenciaId)?.push(evento);
+  }
+  return filas.map((incidencia) => ({
+    incidencia,
+    eventos: porIncidencia.get(incidencia.id) ?? [],
+  }));
+}
+
+/**
+ * Marca un aviso como enviado con un evento `aviso` cuyo texto es la clave. Bloquea la
+ * incidencia para que dos reclamaciones simultaneas no dupliquen el envio.
+ */
+export async function reclamarAviso(
+  db: Db,
+  datos: { incidenciaId: number; clave: string; ahora?: Date },
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [incidencia] = await tx
+      .select({ id: incidencias.id })
+      .from(incidencias)
+      .where(eq(incidencias.id, datos.incidenciaId))
+      .for("update");
+    if (!incidencia) {
+      return false;
+    }
+    const [previo] = await tx
+      .select({ id: incidenciasEventos.id })
+      .from(incidenciasEventos)
+      .where(
+        and(
+          eq(incidenciasEventos.incidenciaId, datos.incidenciaId),
+          eq(incidenciasEventos.tipo, "aviso"),
+          eq(incidenciasEventos.texto, datos.clave),
+        ),
+      )
+      .limit(1);
+    if (previo) {
+      return false;
+    }
+    await tx.insert(incidenciasEventos).values({
+      incidenciaId: datos.incidenciaId,
+      tipo: "aviso",
+      texto: datos.clave,
+      ...(datos.ahora !== undefined && { creadoEn: datos.ahora }),
+    });
+    return true;
+  });
+}
+
+/** Deshace `reclamarAviso` cuando el envio falla. */
+export async function liberarAviso(
+  db: Db,
+  datos: { incidenciaId: number; clave: string },
+): Promise<void> {
+  await db
+    .delete(incidenciasEventos)
+    .where(
+      and(
+        eq(incidenciasEventos.incidenciaId, datos.incidenciaId),
+        eq(incidenciasEventos.tipo, "aviso"),
+        eq(incidenciasEventos.texto, datos.clave),
+      ),
+    );
+}
+
+/** Reclama el informe pendiente de una incidencia; true solo para quien lo apaga. */
+export async function reclamarInforme(db: Db, id: number): Promise<boolean> {
+  const filas = await db
+    .update(incidencias)
+    .set({ avisoPendiente: false })
+    .where(and(eq(incidencias.id, id), eq(incidencias.avisoPendiente, true)))
+    .returning({ id: incidencias.id });
+  return filas.length > 0;
+}
+
+/** Deja de nuevo pendiente el informe cuando el envio falla. */
+export async function restaurarInforme(db: Db, id: number): Promise<void> {
+  await db.update(incidencias).set({ avisoPendiente: true }).where(eq(incidencias.id, id));
+}
+
+/** Numero de incidencias de cada estado presente. */
+export async function contarIncidenciasPorEstado(
+  db: Db,
+): Promise<Partial<Record<EstadoIncidencia, number>>> {
+  const filas = await db
+    .select({ estado: incidencias.estado, total: count() })
+    .from(incidencias)
+    .groupBy(incidencias.estado);
+  return Object.fromEntries(filas.map((fila) => [fila.estado, fila.total]));
 }
