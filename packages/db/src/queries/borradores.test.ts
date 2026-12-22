@@ -17,9 +17,11 @@ import {
   guardarBorrador,
   marcarBorradorEnviado,
   marcarEsperandoEdicion,
+  consumirVersionBorrador,
   obtenerBorrador,
   obtenerBorradorEsperandoEdicion,
   obtenerOfertaParaCandidatura,
+  renovarVersionBorrador,
 } from "./borradores.js";
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("queries de borradores de candidatura", () => {
@@ -332,6 +334,155 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("queries de borradores de candid
       await db.delete(ofertas).where(eq(ofertas.id, ofertaId));
 
       expect(await db.select().from(borradoresCandidatura)).toHaveLength(0);
+    });
+  });
+
+  describe("version del borrador", () => {
+    it("un borrador nuevo empieza en version 1", async () => {
+      const borrador = await guardarBorrador(db, datos());
+
+      expect(borrador?.version).toBe(1);
+    });
+
+    it("guardarBorrador sobre un borrador pendiente sube la version en 1 cada vez", async () => {
+      await guardarBorrador(db, datos());
+
+      const segundo = await guardarBorrador(db, datos({ cuerpo: "Nuevo" }));
+      const tercero = await guardarBorrador(db, datos({ cuerpo: "Otro" }));
+
+      expect(segundo?.version).toBe(2);
+      expect(tercero?.version).toBe(3);
+    });
+
+    it("guardarBorrador sobre un borrador descartado sube la version", async () => {
+      await guardarBorrador(db, datos());
+      await descartarBorrador(db, ofertaId);
+
+      const reemplazado = await guardarBorrador(db, datos());
+
+      expect(reemplazado?.version).toBe(2);
+      expect(reemplazado?.estado).toBe("pendiente");
+    });
+
+    it("guardarBorrador sobre un borrador enviado no toca la version", async () => {
+      await guardarBorrador(db, datos());
+      await marcarBorradorEnviado(db, ofertaId);
+
+      await guardarBorrador(db, datos({ cuerpo: "No debe guardarse" }));
+
+      expect((await obtenerBorrador(db, ofertaId))?.version).toBe(1);
+    });
+
+    it("actualizarCuerpoBorrador sube la version", async () => {
+      await guardarBorrador(db, datos());
+
+      await actualizarCuerpoBorrador(db, ofertaId, "Cuerpo editado");
+
+      expect((await obtenerBorrador(db, ofertaId))?.version).toBe(2);
+    });
+
+    it("actualizarCuerpoBorrador sobre un borrador no pendiente no sube la version", async () => {
+      await guardarBorrador(db, datos());
+      await descartarBorrador(db, ofertaId);
+
+      await actualizarCuerpoBorrador(db, ofertaId, "Cuerpo editado");
+
+      expect((await obtenerBorrador(db, ofertaId))?.version).toBe(1);
+    });
+  });
+
+  describe("consumirVersionBorrador", () => {
+    it("con la version vigente devuelve la fila con version + 1 y el cuerpo actual", async () => {
+      await guardarBorrador(db, datos());
+
+      const consumido = await consumirVersionBorrador(db, ofertaId, 1);
+
+      expect(consumido).toEqual(
+        expect.objectContaining({
+          ofertaId,
+          estado: "pendiente",
+          cuerpo: "Hola, me interesa la vacante.",
+          version: 2,
+        }),
+      );
+      expect((await obtenerBorrador(db, ofertaId))?.version).toBe(2);
+    });
+
+    it("una segunda consumicion con la misma version devuelve null", async () => {
+      await guardarBorrador(db, datos());
+      await consumirVersionBorrador(db, ofertaId, 1);
+
+      expect(await consumirVersionBorrador(db, ofertaId, 1)).toBeNull();
+      expect((await obtenerBorrador(db, ofertaId))?.version).toBe(2);
+    });
+
+    it("con una version distinta de la vigente devuelve null y no cambia la fila", async () => {
+      await guardarBorrador(db, datos());
+      await actualizarCuerpoBorrador(db, ofertaId, "Cuerpo editado");
+
+      expect(await consumirVersionBorrador(db, ofertaId, 1)).toBeNull();
+      expect(await consumirVersionBorrador(db, ofertaId, 0)).toBeNull();
+      const actual = await obtenerBorrador(db, ofertaId);
+      expect(actual?.version).toBe(2);
+      expect(actual?.cuerpo).toBe("Cuerpo editado");
+    });
+
+    it("un borrador no pendiente devuelve null aunque la version coincida", async () => {
+      await guardarBorrador(db, datos());
+      await descartarBorrador(db, ofertaId);
+
+      expect(await consumirVersionBorrador(db, ofertaId, 1)).toBeNull();
+      expect((await obtenerBorrador(db, ofertaId))?.version).toBe(1);
+    });
+
+    it("una oferta sin borrador devuelve null", async () => {
+      expect(await consumirVersionBorrador(db, ofertaId, 1)).toBeNull();
+    });
+
+    it("dos consumos concurrentes con la misma version: solo uno gana", async () => {
+      await guardarBorrador(db, datos());
+
+      const resultados = await Promise.all([
+        consumirVersionBorrador(db, ofertaId, 1),
+        consumirVersionBorrador(db, ofertaId, 1),
+      ]);
+
+      expect(resultados.filter((r) => r !== null)).toHaveLength(1);
+      expect((await obtenerBorrador(db, ofertaId))?.version).toBe(2);
+    });
+  });
+
+  describe("renovarVersionBorrador", () => {
+    it("sube la version de un borrador pendiente y devuelve la fila", async () => {
+      await guardarBorrador(db, datos());
+
+      const renovado = await renovarVersionBorrador(db, ofertaId);
+
+      expect(renovado).toEqual(
+        expect.objectContaining({ ofertaId, estado: "pendiente", version: 2 }),
+      );
+      expect((await obtenerBorrador(db, ofertaId))?.version).toBe(2);
+    });
+
+    it("invalida el boton emitido antes de la renovacion", async () => {
+      await guardarBorrador(db, datos());
+
+      await renovarVersionBorrador(db, ofertaId);
+
+      expect(await consumirVersionBorrador(db, ofertaId, 1)).toBeNull();
+      expect(await consumirVersionBorrador(db, ofertaId, 2)).not.toBeNull();
+    });
+
+    it("sobre un borrador no pendiente devuelve null y no cambia la version", async () => {
+      await guardarBorrador(db, datos());
+      await marcarBorradorEnviado(db, ofertaId);
+
+      expect(await renovarVersionBorrador(db, ofertaId)).toBeNull();
+      expect((await obtenerBorrador(db, ofertaId))?.version).toBe(1);
+    });
+
+    it("sobre una oferta sin borrador devuelve null", async () => {
+      expect(await renovarVersionBorrador(db, ofertaId)).toBeNull();
     });
   });
 });

@@ -293,6 +293,7 @@ export const borradoresCandidatura = pgTable(
     estado: estadoBorradorCandidaturaEnum("estado").notNull().default("pendiente"),
     mensajeId: integer("mensaje_id"),
     esperandoEdicion: boolean("esperando_edicion").notNull().default(false),
+    version: integer("version").notNull().default(1),
     creadoEn: timestamp("creado_en", { withTimezone: true }).notNull().defaultNow(),
     actualizadoEn: timestamp("actualizado_en", { withTimezone: true }).notNull().defaultNow(),
   },

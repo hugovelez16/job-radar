@@ -24,7 +24,8 @@ export interface OfertaParaCandidatura {
 
 /**
  * Crea o reemplaza el borrador de la oferta (upsert por oferta_id). Deja el estado en
- * `pendiente`, esperando_edicion en false y mensaje_id en null. Si el borrador existente
+ * `pendiente`, esperando_edicion en false y mensaje_id en null. Cada reemplazo sube la
+ * version en 1, para invalidar los botones emitidos antes. Si el borrador existente
  * ya esta `enviado` no toca la fila y devuelve null.
  */
 export async function guardarBorrador(db: Db, datos: DatosBorrador): Promise<Borrador | null> {
@@ -46,6 +47,7 @@ export async function guardarBorrador(db: Db, datos: DatosBorrador): Promise<Bor
         estado: "pendiente",
         esperandoEdicion: false,
         mensajeId: null,
+        version: sql`${borradoresCandidatura.version} + 1`,
         actualizadoEn: sql`now()`,
       },
       setWhere: ne(borradoresCandidatura.estado, "enviado"),
@@ -74,7 +76,10 @@ export async function fijarMensajeBorrador(
     .where(eq(borradoresCandidatura.ofertaId, ofertaId));
 }
 
-/** Reemplaza el cuerpo de un borrador pendiente y limpia esperando_edicion. */
+/**
+ * Reemplaza el cuerpo de un borrador pendiente, limpia esperando_edicion y sube la version
+ * en 1 (invalida los botones emitidos antes de la edicion).
+ */
 export async function actualizarCuerpoBorrador(
   db: Db,
   ofertaId: number,
@@ -82,7 +87,12 @@ export async function actualizarCuerpoBorrador(
 ): Promise<boolean> {
   const filas = await db
     .update(borradoresCandidatura)
-    .set({ cuerpo, esperandoEdicion: false, actualizadoEn: sql`now()` })
+    .set({
+      cuerpo,
+      esperandoEdicion: false,
+      version: sql`${borradoresCandidatura.version} + 1`,
+      actualizadoEn: sql`now()`,
+    })
     .where(
       and(
         eq(borradoresCandidatura.ofertaId, ofertaId),
@@ -134,6 +144,53 @@ export async function obtenerBorradorEsperandoEdicion(db: Db): Promise<Borrador 
       ),
     )
     .limit(1);
+  return filas[0] ?? null;
+}
+
+/**
+ * Consume la version de un boton de Enviar: si el borrador esta pendiente y su version es
+ * `version`, la sube en 1 y devuelve la fila (cuerpo y asunto vigentes para el envio). En
+ * cualquier otro caso devuelve null y no cambia la fila. Es un solo UPDATE, asi que dos
+ * pulsaciones concurrentes con la misma version no ganan las dos.
+ */
+export async function consumirVersionBorrador(
+  db: Db,
+  ofertaId: number,
+  version: number,
+): Promise<Borrador | null> {
+  const filas = await db
+    .update(borradoresCandidatura)
+    .set({ version: sql`${borradoresCandidatura.version} + 1`, actualizadoEn: sql`now()` })
+    .where(
+      and(
+        eq(borradoresCandidatura.ofertaId, ofertaId),
+        eq(borradoresCandidatura.estado, "pendiente"),
+        eq(borradoresCandidatura.version, version),
+      ),
+    )
+    .returning();
+  return filas[0] ?? null;
+}
+
+/**
+ * Sube la version de un borrador pendiente en 1 y devuelve la fila. Sirve para reemitir el
+ * borrador con botones nuevos: los botones emitidos antes dejan de coincidir. Devuelve null
+ * si no hay borrador pendiente.
+ */
+export async function renovarVersionBorrador(
+  db: Db,
+  ofertaId: number,
+): Promise<Borrador | null> {
+  const filas = await db
+    .update(borradoresCandidatura)
+    .set({ version: sql`${borradoresCandidatura.version} + 1`, actualizadoEn: sql`now()` })
+    .where(
+      and(
+        eq(borradoresCandidatura.ofertaId, ofertaId),
+        eq(borradoresCandidatura.estado, "pendiente"),
+      ),
+    )
+    .returning();
   return filas[0] ?? null;
 }
 
