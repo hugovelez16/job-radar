@@ -3,6 +3,9 @@ import type { OfertaNormalizada } from "./types.js";
 import { reemplazarEtiquetas } from "./html.js";
 
 const BASE_URL = "https://boards-api.greenhouse.io/v1/boards";
+// Con content=true el board entero llega en una sola respuesta (medido 2026-12: hasta 10 MB),
+// por eso supera el limite por defecto de 5 MiB.
+const MAX_BYTES_BOARD = 20 * 1024 * 1024;
 
 export class BoardNoEncontradoError extends Error {
   constructor(
@@ -169,7 +172,7 @@ export async function fetchGreenhouse(slug: string, opts: FetchJsonOptions = {})
 
   let datos: unknown;
   try {
-    datos = await fetchJson(url, opts);
+    datos = await fetchJson(url, { ...opts, maxBytes: opts.maxBytes ?? MAX_BYTES_BOARD });
   } catch (error) {
     if (error instanceof HttpError && error.status === 404) {
       throw new BoardNoEncontradoError(slug, { cause: error });

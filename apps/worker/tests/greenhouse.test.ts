@@ -5,10 +5,11 @@ import {
   BoardNoEncontradoError,
   RespuestaInvalidaError,
 } from "../src/connectors/greenhouse.js";
-import { HttpError, RedError } from "../src/http.js";
+import { CuerpoDemasiadoGrandeError, HttpError, RedError } from "../src/http.js";
 
 const SLUG = "acme-ejemplo";
 const URL_ESPERADA = `https://boards-api.greenhouse.io/v1/boards/${SLUG}/jobs?content=true`;
+const MIB = 1024 * 1024;
 
 function leerFixture(nombre: string): string {
   return readFileSync(new URL(`./fixtures/greenhouse/${nombre}`, import.meta.url), "utf8");
@@ -26,6 +27,19 @@ function fetchQueDevuelve(cuerpo: string, status = 200) {
 }
 
 const sleepInmediato = async (): Promise<void> => {};
+
+/** Devuelve el fixture jobs.json con el content del primer job inflado hasta superar bytesObjetivo. */
+function jobsConContenidoDe(bytesObjetivo: number): string {
+  const datos = JSON.parse(leerFixture("jobs.json")) as { jobs: Array<Record<string, unknown>> };
+  const job = datos.jobs[0];
+  if (job === undefined) {
+    throw new Error("el fixture jobs.json no tiene jobs");
+  }
+  const original = typeof job.content === "string" ? job.content : "";
+  const relleno = "Texto de relleno para un board grande. ";
+  job.content = `${original}<p>${relleno.repeat(Math.ceil(bytesObjetivo / relleno.length))}</p>`;
+  return JSON.stringify(datos);
+}
 
 describe("fetchGreenhouse", () => {
   describe("caso feliz", () => {
@@ -209,6 +223,42 @@ describe("fetchGreenhouse", () => {
 
       expect(error).toBeInstanceOf(HttpError);
       expect(error).not.toBeInstanceOf(BoardNoEncontradoError);
+    });
+  });
+
+  describe("tamano de la respuesta", () => {
+    it("un board de unos 10 MiB devuelve todas sus ofertas normalizadas", async () => {
+      const cuerpo = jobsConContenidoDe(10 * MIB);
+      expect(Buffer.byteLength(cuerpo)).toBeGreaterThan(5 * MIB);
+      const fetchImpl = fetchQueDevuelve(cuerpo);
+
+      const ofertas = await fetchGreenhouse(SLUG, { fetchImpl, sleep: sleepInmediato });
+
+      expect(ofertas.map((oferta) => oferta.idExterno)).toEqual(["4001", "4002", "4003"]);
+      expect(ofertas[0]?.texto).toContain("Somos acme-ejemplo");
+      expect(ofertas[0]?.texto).toContain("Texto de relleno");
+    });
+
+    it("una respuesta de mas de 20 MiB lanza CuerpoDemasiadoGrandeError sin reintentar", async () => {
+      const cuerpo = jobsConContenidoDe(21 * MIB);
+      expect(Buffer.byteLength(cuerpo)).toBeGreaterThan(20 * MIB);
+      const fetchImpl = fetchQueDevuelve(cuerpo);
+
+      await expect(
+        fetchGreenhouse(SLUG, { fetchImpl, sleep: sleepInmediato }),
+      ).rejects.toBeInstanceOf(CuerpoDemasiadoGrandeError);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+
+    it("opts.maxBytes explicito se respeta: un tope pequeno lanza CuerpoDemasiadoGrandeError", async () => {
+      const cuerpo = leerFixture("jobs.json");
+      expect(Buffer.byteLength(cuerpo)).toBeGreaterThan(1024);
+      const fetchImpl = fetchQueDevuelve(cuerpo);
+
+      await expect(
+        fetchGreenhouse(SLUG, { fetchImpl, sleep: sleepInmediato, maxBytes: 1024 }),
+      ).rejects.toBeInstanceOf(CuerpoDemasiadoGrandeError);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
     });
   });
 });
