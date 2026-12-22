@@ -12,7 +12,7 @@
   "scripts": {
     "lint": "npm run lint --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && node --test tests/ci/incidencias-*.test.mjs",
     "build": "npm run build --workspaces --if-present",
     "db:seed": "npm run db:seed -w @job-radar/db"
   },
