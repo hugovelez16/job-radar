@@ -5,6 +5,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 ## [Unreleased]
 
 ### Anadido
+- El informe de `/calibracion` muestra la nota que el propietario escribio en cada decision (sin la marca de CV enviado, hasta 500 caracteres), agrupada por estado, con un indicador de cuantas decisiones tienen nota y un bloque Markdown copiable con decision, puntuacion, desglose y nota, sin texto de ofertas ni resumenes. Sin migracion (#291)
 - Selector propio con la estetica de la aplicacion y manejo por teclado en lugar de los `<select>` del navegador en los filtros de ofertas y empresas y en el estado de seguimiento; sin JavaScript sigue enviando los mismos valores (#289)
 - El compose de produccion pasa a la web `INCIDENCIAS_API_TOKEN` y al worker los topes `INCIDENCIAS_*`, y la documentacion del agente de incidencias explica como activarlo, apagarlo y diagnosticarlo (#153)
 - Script del agente de incidencias para la maquina de desarrollo (`scripts/incidencias/`, ADR-0007): lee los pendientes, explica sin modelo las causas conocidas, diagnostica el resto con `claude -p` de solo lectura bajo `bwrap` y con salida validada, crea la issue con plantilla y labels fijas y lanza `/issue-work` en un sandbox con la identidad dedicada de GitHub, con topes diarios, mensual y de intentos, seguimiento del PR y ventana de observacion. Modo `--dry-run`; no se activa solo. Sin migracion (#151)

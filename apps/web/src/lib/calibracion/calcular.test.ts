@@ -45,7 +45,12 @@ function oferta(
     desglose: desgloseCon(variables),
     estado,
     estadoActualizadoEn: new Date("2026-01-20T10:00:00Z"),
+    nota: null,
   };
+}
+
+function conNota(oferta: OfertaCalibracion, nota: string): OfertaCalibracion {
+  return { ...oferta, nota };
 }
 
 function repetir(cantidad: number, crear: (indice: number) => OfertaCalibracion): OfertaCalibracion[] {
@@ -65,6 +70,10 @@ describe("calcularCalibracion", () => {
     expect(calcularCalibracion([])).toEqual({
       totalPositivas: 0,
       totalDescartadas: 0,
+      totalDecisiones: 0,
+      conNota: 0,
+      notasPorEstado: [],
+      decisiones: [],
       sinDesglose: 0,
       pocosDatos: true,
       variables: [],
@@ -239,5 +248,93 @@ describe("calcularCalibracion", () => {
     ];
 
     expect(calcularCalibracion(ofertas).pocosDatos).toBe(false);
+  });
+
+  it("totalDecisiones suma positivas y descartadas", () => {
+    const ofertas = [
+      oferta("interesa", 60),
+      oferta("aplicada", 61),
+      oferta("entrevista", 62),
+      oferta("descartada", 20),
+      oferta("descartada", 21, null),
+    ];
+
+    const calibracion = calcularCalibracion(ofertas);
+
+    expect(calibracion.totalDecisiones).toBe(5);
+    expect(calibracion.totalDecisiones).toBe(calibracion.totalPositivas + calibracion.totalDescartadas);
+  });
+
+  it("conNota cuenta las decisiones con nota de ambos grupos y no las que tienen nota null", () => {
+    const ofertas = [
+      conNota(oferta("interesa", 60), "Encaje alto"),
+      oferta("aplicada", 61),
+      conNota(oferta("descartada", 20), "Sueldo bajo"),
+      oferta("entrevista", 62),
+    ];
+
+    const calibracion = calcularCalibracion(ofertas);
+
+    expect(calibracion.conNota).toBe(2);
+    expect(calibracion.totalDecisiones).toBe(4);
+  });
+
+  it("decisiones contiene todas las calibrables, con o sin nota y con o sin desglose, en el orden de entrada", () => {
+    const interesa = oferta("interesa", 60, null);
+    const descartada = conNota(oferta("descartada", 20), "Descartada por viaje");
+    const entrevista = conNota(oferta("entrevista", 75), "Pidio segunda ronda");
+
+    const calibracion = calcularCalibracion([entrevista, interesa, descartada]);
+
+    expect(calibracion.decisiones).toEqual([entrevista, interesa, descartada]);
+  });
+
+  it("notasPorEstado sigue el orden interesa, aplicada, entrevista, descartada y solo incluye grupos con notas", () => {
+    const ofertas = [
+      conNota(oferta("descartada", 20), "Descartada A"),
+      conNota(oferta("entrevista", 70), "Entrevista A"),
+      oferta("aplicada", 65),
+      conNota(oferta("interesa", 60), "Interesa A"),
+    ];
+
+    const calibracion = calcularCalibracion(ofertas);
+
+    expect(calibracion.notasPorEstado.map((grupo) => grupo.estado)).toEqual([
+      "interesa",
+      "entrevista",
+      "descartada",
+    ]);
+  });
+
+  it("notasPorEstado omite el grupo de un estado sin ofertas con nota", () => {
+    const ofertas = [
+      oferta("interesa", 60),
+      conNota(oferta("aplicada", 61), "Aplicada con nota"),
+      oferta("entrevista", 62),
+    ];
+
+    const calibracion = calcularCalibracion(ofertas);
+
+    expect(calibracion.notasPorEstado).toEqual([
+      { estado: "aplicada", ofertas: [ofertas[1]] },
+    ]);
+  });
+
+  it("notasPorEstado solo incluye ofertas con nota, manteniendo el orden de entrada dentro del grupo", () => {
+    const sinNota = oferta("interesa", 60);
+    const primera = conNota(oferta("interesa", 61), "Primera");
+    const segunda = conNota(oferta("interesa", 62), "Segunda");
+    const ofertas = [primera, sinNota, segunda];
+
+    const calibracion = calcularCalibracion(ofertas);
+
+    expect(calibracion.notasPorEstado).toEqual([{ estado: "interesa", ofertas: [primera, segunda] }]);
+  });
+
+  it("notasPorEstado esta vacio cuando ninguna decision tiene nota", () => {
+    const calibracion = calcularCalibracion([oferta("interesa", 60), oferta("descartada", 20)]);
+
+    expect(calibracion.notasPorEstado).toEqual([]);
+    expect(calibracion.conNota).toBe(0);
   });
 });
