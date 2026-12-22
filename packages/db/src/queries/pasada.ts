@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { Db, Ejecutor } from "../client.js";
 import {
   empresas,
@@ -83,6 +83,28 @@ export async function contarEjecucionesDesde(db: Db, desde: Date): Promise<numbe
       ),
     );
   return fila?.total ?? 0;
+}
+
+// Mensaje del error que se anade a las ejecuciones que quedaron sin cerrar tras un reinicio.
+export const ERROR_EJECUCION_INTERRUMPIDA = "Pasada interrumpida por un reinicio del worker";
+
+/**
+ * Cierra las ejecuciones sin fin (huerfanas de un proceso que se detuvo a mitad de pasada):
+ * fija fin = ahora, resultado 'error' y añade el error fijo sin borrar los existentes, de modo
+ * que la marca de puntuar pendientes se conserva. Devuelve las filas cerradas.
+ */
+export async function cerrarEjecucionesHuerfanas(db: Db, ahora: Date): Promise<number> {
+  const error: ErrorEjecucion = { empresaId: 0, mensaje: ERROR_EJECUCION_INTERRUMPIDA };
+  const cerradas = await db
+    .update(ejecuciones)
+    .set({
+      fin: ahora,
+      resultado: "error",
+      errores: sql`${ejecuciones.errores} || ${JSON.stringify([error])}::jsonb`,
+    })
+    .where(isNull(ejecuciones.fin))
+    .returning({ id: ejecuciones.id });
+  return cerradas.length;
 }
 
 // Pasa el estado de la oferta a 'descartada' solo si estaba 'nueva' o sin fila.
