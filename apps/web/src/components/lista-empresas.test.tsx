@@ -11,6 +11,34 @@ import { ListaEmpresas } from "./lista-empresas";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+interface OpcionRadio {
+  valor: string;
+  etiqueta: string;
+  marcado: boolean;
+}
+
+// Opciones del selector con nombre `name` en el markup de servidor (un radio por opcion dentro de su label).
+function opcionesRadio(html: string, name: string): OpcionRadio[] {
+  return (html.match(/<label\b[^>]*>[\s\S]*?<\/label>/g) ?? []).flatMap((bloque) => {
+    const entrada = bloque.match(/<input\b[^>]*>/)?.[0] ?? "";
+    if (!/\btype="radio"/.test(entrada) || !new RegExp(`\\bname="${name}"`).test(entrada)) {
+      return [];
+    }
+    return [
+      {
+        valor: entrada.match(/\bvalue="([^"]*)"/)?.[1] ?? "",
+        etiqueta: bloque.replace(/<input\b[^>]*>/, "").replace(/<[^>]+>/g, "").trim(),
+        marcado: /\schecked(?:=""|[\s/>])/.test(entrada),
+      },
+    ];
+  });
+}
+
+// Texto del summary del selector con el id dado (la etiqueta de la opcion inicial).
+function resumenSelector(html: string, id: string): string {
+  return html.match(new RegExp(`<summary\\b[^>]*id="${id}"[^>]*>([^<]*)<\\/summary>`))?.[1] ?? "";
+}
+
 const accionPrueba = async (): Promise<ResultadoDecisionEmpresa> => ({
   ok: true,
   empresaId: 1,
@@ -204,7 +232,16 @@ describe("ListaEmpresas", () => {
     const form = html.match(/<form\b[^>]*role="search"[^>]*>/)?.[0] ?? "";
     expect(form).toContain('method="GET"');
     expect(form).toContain('action="/empresas"');
-    expect(html).toContain('value="aprobada" selected=""');
+    expect(html).not.toMatch(/<select\b/);
+    expect(opcionesRadio(html, "estado").find((o) => o.marcado)).toEqual({
+      valor: "aprobada",
+      etiqueta: expect.any(String),
+      marcado: true,
+    });
+    expect(resumenSelector(html, "estado")).toBe(
+      opcionesRadio(html, "estado").find((o) => o.marcado)?.etiqueta,
+    );
+    expect(opcionesRadio(html, "estado")[0]).toEqual({ valor: "", etiqueta: "Todas", marcado: false });
     expect(html).toContain('aria-label="Paginacion de empresas"');
     expect(html).toContain("Pagina 2 de 3");
     expect(html).toContain('href="/empresas?estado=aprobada"');

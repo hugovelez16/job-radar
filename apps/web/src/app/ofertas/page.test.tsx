@@ -129,8 +129,11 @@ describe("OfertasPage - zona, sueldo minimo y orden", () => {
         desplazamiento: 0,
       }),
     );
-    expect(html).toContain('<option value="granada" selected="">Granada</option>');
-    expect(html).toContain('<option value="sueldo" selected="">Sueldo</option>');
+    expect(html).not.toMatch(/<select\b/);
+    expect(html).toMatch(/<input\b(?=[^>]*type="radio")(?=[^>]*name="zona")(?=[^>]*value="granada")[^>]*\schecked=""/);
+    expect(html).toMatch(/<input\b(?=[^>]*type="radio")(?=[^>]*name="orden")(?=[^>]*value="sueldo")[^>]*\schecked=""/);
+    expect(html).toMatch(/<summary\b[^>]*id="zona"[^>]*>Granada<\/summary>/);
+    expect(html).toMatch(/<summary\b[^>]*id="orden"[^>]*>Sueldo<\/summary>/);
     expect(html).toMatch(/<input\b[^>]*id="sueldo"[^>]*value="40000"/);
   });
 

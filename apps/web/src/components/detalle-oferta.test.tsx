@@ -104,9 +104,27 @@ function etiquetasA(html: string): string[] {
   return html.match(/<a\b[^>]*>/g) ?? [];
 }
 
-// Devuelve todas las etiquetas de apertura <option ...> del HTML.
-function etiquetasOption(html: string): string[] {
-  return html.match(/<option\b[^>]*>/g) ?? [];
+interface OpcionRadio {
+  valor: string;
+  etiqueta: string;
+  marcado: boolean;
+}
+
+// Opciones del selector con nombre `name` en el markup de servidor (un radio por opcion dentro de su label).
+function opcionesRadio(html: string, name: string): OpcionRadio[] {
+  return (html.match(/<label\b[^>]*>[\s\S]*?<\/label>/g) ?? []).flatMap((bloque) => {
+    const entrada = bloque.match(/<input\b[^>]*>/)?.[0] ?? "";
+    if (!/\btype="radio"/.test(entrada) || !new RegExp(`\\bname="${name}"`).test(entrada)) {
+      return [];
+    }
+    return [
+      {
+        valor: entrada.match(/\bvalue="([^"]*)"/)?.[1] ?? "",
+        etiqueta: bloque.replace(/<input\b[^>]*>/, "").replace(/<[^>]+>/g, "").trim(),
+        marcado: /\schecked(?:=""|[\s/>])/.test(entrada),
+      },
+    ];
+  });
 }
 
 describe("DetalleOferta modalidad", () => {
@@ -204,19 +222,20 @@ describe("DetalleOferta", () => {
     expect(formulario).toContain('action="/api/ofertas/42"');
   });
 
-  it("pinta un select 'estado' con los 5 estados manuales (sin rechazada_por_agente) y marca el actual", () => {
+  it("pinta un selector 'estado' con los 5 estados manuales (sin rechazada_por_agente) y marca el actual", () => {
     const html = render({ oferta: ofertaDePrueba({ estado: "aplicada" }) });
 
-    expect(html).toMatch(/<select\b[^>]*name="estado"/);
-    const opciones = etiquetasOption(html);
+    expect(html).not.toMatch(/<select\b/);
+    const opciones = opcionesRadio(html, "estado");
     expect(opciones).toHaveLength(5);
     for (const valor of ["nueva", "interesa", "aplicada", "entrevista", "descartada"]) {
-      expect(opciones.some((opcion) => opcion.includes(`value="${valor}"`))).toBe(true);
+      expect(opciones.some((opcion) => opcion.valor === valor)).toBe(true);
     }
-    expect(opciones.some((opcion) => opcion.includes('value="rechazada_por_agente"'))).toBe(false);
-    const seleccionada = opciones.filter((opcion) => /\bselected\b/.test(opcion));
+    expect(opciones.some((opcion) => opcion.valor === "rechazada_por_agente")).toBe(false);
+    const seleccionada = opciones.filter((opcion) => opcion.marcado);
     expect(seleccionada).toHaveLength(1);
-    expect(seleccionada[0]).toContain('value="aplicada"');
+    expect(seleccionada[0]?.valor).toBe("aplicada");
+    expect(html).toMatch(/<summary\b[^>]*id="estado"[^>]*>Aplicada<\/summary>/);
   });
 
   it("si la oferta esta rechazada_por_agente mantiene la insignia y el boton Pasar a nueva sin ofrecerla en el select", () => {
@@ -225,11 +244,11 @@ describe("DetalleOferta", () => {
     expect(html).toContain('data-estado="rechazada_por_agente"');
     expect(html).toContain("Rechazada por el agente");
     expect(html).toContain("Pasar a nueva");
-    const opciones = etiquetasOption(html);
-    expect(opciones.some((opcion) => opcion.includes('value="rechazada_por_agente"'))).toBe(false);
-    const seleccionada = opciones.filter((opcion) => /\bselected\b/.test(opcion));
+    const opciones = opcionesRadio(html, "estado");
+    expect(opciones.some((opcion) => opcion.valor === "rechazada_por_agente")).toBe(false);
+    const seleccionada = opciones.filter((opcion) => opcion.marcado);
     expect(seleccionada).toHaveLength(1);
-    expect(seleccionada[0]).toContain('value="nueva"');
+    expect(seleccionada[0]?.valor).toBe("nueva");
   });
 
   it("pinta un textarea 'nota' sin la linea de CV y un input de fecha 'cvEnviado' con sus valores", () => {
