@@ -5,6 +5,7 @@ import {
   AJUSTE_INCIDENCIAS_ACTIVO,
   agruparPorTope,
   apagarAgentePorRegresion,
+  cerrarEjecucionesHuerfanas,
   completarAts,
   contarEjecucionesDesde,
   contarIncidenciasNuevasDesde,
@@ -261,6 +262,17 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
       { error },
     );
   });
+  // Las ejecuciones que quedaron sin fin por un reinicio se cierran antes de planificar nada.
+  try {
+    const cerradas = await cerrarEjecucionesHuerfanas(db, new Date());
+    if (cerradas > 0) {
+      console.warn(`[WARNING] Ejecuciones interrumpidas cerradas al arrancar: ${cerradas}`);
+    }
+  } catch (error) {
+    console.error(
+      `[ERROR] No se pudieron cerrar las ejecuciones interrumpidas: ${describirError(error, secretos)}`,
+    );
+  }
   await sembrarDesdePerfil(db, env, configBot, secretos);
   const puntuacion = await prepararPuntuacion(env, db);
   // Sin token solo se arregla reiniciando el worker, asi que no hay "recuperada" en este proceso.

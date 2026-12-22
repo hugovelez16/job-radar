@@ -1,6 +1,13 @@
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { crearRepositorioPasada } from "../src/queries/pasada";
+import {
+  cerrarEjecucionesHuerfanas,
+  contarEjecucionesDesde,
+  crearRepositorioPasada,
+  crearRepositorioPuntuarPendientes,
+  ERROR_EJECUCION_INTERRUMPIDA,
+  MARCA_PUNTUAR_PENDIENTES,
+} from "../src/queries/pasada";
 import {
   ejecuciones,
   estadosOferta,
@@ -819,6 +826,103 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       const [fila] = await db.select().from(ejecuciones).where(eq(ejecuciones.id, id));
       expect(fila?.resultado).toBe("ok");
       expect(fila?.errores).toEqual([]);
+    });
+  });
+
+  describe("cerrarEjecucionesHuerfanas", () => {
+    const AHORA = new Date("2026-04-01T10:00:00Z");
+
+    async function leerEjecucion(id: number) {
+      const [fila] = await db.select().from(ejecuciones).where(eq(ejecuciones.id, id));
+      if (!fila) {
+        throw new Error(`[ERROR] no existe la ejecucion ${id}`);
+      }
+      return fila;
+    }
+
+    it("el mensaje fijo de ejecucion interrumpida es el acordado", () => {
+      expect(ERROR_EJECUCION_INTERRUMPIDA).toBe("Pasada interrumpida por un reinicio del worker");
+    });
+
+    it("cierra la huerfana con fin, resultado 'error' y el error fijo", async () => {
+      const id = await repo.iniciarEjecucion(PRIMERA_PASADA);
+
+      const cerradas = await cerrarEjecucionesHuerfanas(db, AHORA);
+
+      expect(cerradas).toBe(1);
+      const fila = await leerEjecucion(id);
+      expect(fila.fin?.getTime()).toBe(AHORA.getTime());
+      expect(fila.resultado).toBe("error");
+      expect(fila.errores).toEqual([
+        { empresaId: 0, mensaje: ERROR_EJECUCION_INTERRUMPIDA },
+      ]);
+    });
+
+    it("no toca una ejecucion ya cerrada", async () => {
+      const id = await repo.iniciarEjecucion(PRIMERA_PASADA);
+      await repo.finalizarEjecucion(id, SEGUNDA_PASADA, "ok", []);
+
+      const cerradas = await cerrarEjecucionesHuerfanas(db, AHORA);
+
+      expect(cerradas).toBe(0);
+      const fila = await leerEjecucion(id);
+      expect(fila.fin?.getTime()).toBe(SEGUNDA_PASADA.getTime());
+      expect(fila.resultado).toBe("ok");
+      expect(fila.errores).toEqual([]);
+    });
+
+    it("cierra solo las huerfanas y devuelve su numero", async () => {
+      const primera = await repo.iniciarEjecucion(PRIMERA_PASADA);
+      const segunda = await repo.iniciarEjecucion(SEGUNDA_PASADA);
+      const cerrada = await repo.iniciarEjecucion(TERCERA_PASADA);
+      await repo.finalizarEjecucion(cerrada, TERCERA_PASADA, "parcial", []);
+
+      await expect(cerrarEjecucionesHuerfanas(db, AHORA)).resolves.toBe(2);
+
+      expect((await leerEjecucion(primera)).resultado).toBe("error");
+      expect((await leerEjecucion(segunda)).resultado).toBe("error");
+      expect((await leerEjecucion(cerrada)).resultado).toBe("parcial");
+    });
+
+    it("es idempotente: una segunda llamada devuelve 0 y no cambia nada", async () => {
+      const id = await repo.iniciarEjecucion(PRIMERA_PASADA);
+      await cerrarEjecucionesHuerfanas(db, AHORA);
+      const tras = await leerEjecucion(id);
+
+      const segunda = await cerrarEjecucionesHuerfanas(db, new Date("2026-04-02T10:00:00Z"));
+
+      expect(segunda).toBe(0);
+      const fila = await leerEjecucion(id);
+      expect(fila.fin?.getTime()).toBe(tras.fin?.getTime());
+      expect(fila.resultado).toBe("error");
+      expect(fila.errores).toEqual(tras.errores);
+      expect(fila.errores).toHaveLength(1);
+    });
+
+    it("conserva la marca de puntuar pendientes y añade el error fijo al final", async () => {
+      const repoPuntuar = crearRepositorioPuntuarPendientes(db);
+      const id = await repoPuntuar.iniciarEjecucion(PRIMERA_PASADA);
+
+      await cerrarEjecucionesHuerfanas(db, AHORA);
+
+      const fila = await leerEjecucion(id);
+      expect(fila.resultado).toBe("error");
+      expect(fila.errores).toEqual([
+        { empresaId: 0, mensaje: MARCA_PUNTUAR_PENDIENTES },
+        { empresaId: 0, mensaje: ERROR_EJECUCION_INTERRUMPIDA },
+      ]);
+      // La marca sigue excluyendo la ejecucion del cupo diario.
+      await expect(contarEjecucionesDesde(db, new Date(0))).resolves.toBe(0);
+    });
+
+    it("tras iniciar una ejecucion, guardar una oferta y cerrar huerfanas, la oferta sigue pendiente de puntuar", async () => {
+      await repo.iniciarEjecucion(PRIMERA_PASADA);
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await cerrarEjecucionesHuerfanas(db, AHORA);
+
+      const pendientes = await repo.listarPendientesPuntuar(PRIMERA_PASADA);
+      expect(pendientes.map((p) => p.id)).toEqual([id]);
     });
   });
 });
