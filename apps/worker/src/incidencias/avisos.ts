@@ -1,7 +1,12 @@
 // Avisos por Telegram del agente de incidencias: que hay que comunicar, envio idempotente
 // y vigilancia periodica del registro.
 
-import { RESULTADO_TOPE_HORA, type Incidencia, type IncidenciaEvento } from "@job-radar/db";
+import {
+  RESULTADO_TOPE_HORA,
+  TEXTO_REAPARICION,
+  type Incidencia,
+  type IncidenciaEvento,
+} from "@job-radar/db";
 import type { ClienteTelegram } from "../bot/telegram.js";
 import type { Temporizador } from "../scheduler.js";
 import {
@@ -9,6 +14,7 @@ import {
   mensajeCambioEstado,
   mensajeEscalada,
   mensajeInforme,
+  mensajeReaparicion,
   mensajeSinAtender,
   mensajeSinAvance,
   mensajeTope,
@@ -98,6 +104,13 @@ function avisosDe(vigilada: IncidenciaVigilada, opciones: OpcionesAvisos): Aviso
   // Las agrupadas por el tope por hora solo generan el aviso agrupado.
   if (incidencia.estado === "escalada" && incidencia.resultado !== RESULTADO_TOPE_HORA) {
     anadir("escalada", mensajeEscalada(incidencia, secretos));
+  }
+  // Reaparicion de una resuelta: un unico aviso (la clave se marca como enviada).
+  if (
+    incidencia.estado === "resuelta" &&
+    eventos.some((evento) => evento.tipo === "fallo" && evento.texto === TEXTO_REAPARICION)
+  ) {
+    anadir("reaparicion", mensajeReaparicion(incidencia, secretos));
   }
   if (
     activo &&

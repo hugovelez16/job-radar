@@ -34,6 +34,9 @@ export const RESULTADO_TOPE_HORA = "agrupada por el tope de incidencias nuevas p
 /** Tamano maximo, en bytes, del paquete saneado de una incidencia. */
 const TAMANO_MAXIMO_PAQUETE = 16384;
 
+/** Texto del evento `fallo` que anota la primera reaparicion de una incidencia resuelta. */
+export const TEXTO_REAPARICION = "reaparicion tras resuelta";
+
 export const ESTADOS_INCIDENCIA: readonly EstadoIncidencia[] = [
   "nuevo",
   "diagnosticando",
@@ -47,8 +50,9 @@ export const ESTADOS_INCIDENCIA: readonly EstadoIncidencia[] = [
 ];
 
 // Maquina de estados cerrada. `resuelta` desde `explicado` o `escalada` es el cierre de
-// incidencias sin PR (externo, configuracion, catalogo fijo); la API de incidencias no lo
-// ofrece y solo admite `resuelta` desde `observando` con PR fusionado (ADR-0007).
+// incidencias sin PR (externo, configuracion, catalogo fijo) que hace el propietario por
+// Telegram (`/incidencia <id> resuelta`); la API de incidencias no lo ofrece y solo admite
+// `resuelta` desde `observando` con PR fusionado (ADR-0007).
 export const TRANSICIONES_INCIDENCIA: Readonly<
   Record<EstadoIncidencia, readonly EstadoIncidencia[]>
 > = {
@@ -110,13 +114,16 @@ export interface DatosIncidencia {
 }
 
 /**
- * Registra una incidencia deduplicada por huella en un solo statement: si ya existe
- * suma una aparicion y actualiza ultima_vez sin tocar estado, paquete ni intentos.
+ * Registra una incidencia deduplicada por huella: si ya existe suma una aparicion y actualiza
+ * ultima_vez sin tocar estado, paquete ni intentos. Si la huella esta `resuelta` devuelve
+ * `reaparecida` y anota un unico evento `fallo` con TEXTO_REAPARICION; no cambia el estado.
+ * El upsert bloquea la fila dentro de la transaccion, asi que los registros concurrentes
+ * no duplican el evento.
  */
 export async function registrarIncidencia(
   db: Db,
   datos: DatosIncidencia,
-): Promise<{ incidencia: Incidencia; nueva: boolean }> {
+): Promise<{ incidencia: Incidencia; nueva: boolean; reaparecida: boolean }> {
   const serializado = JSON.stringify(datos.paquete);
   if (serializado === undefined) {
     throw new Error("[ERROR] el paquete de la incidencia no es serializable");
@@ -129,33 +136,57 @@ export async function registrarIncidencia(
 
   const ahora = datos.ahora ?? new Date();
   const huella = calcularHuella(datos);
-  const [fila] = await db
-    .insert(incidencias)
-    .values({
-      huella,
-      componente: datos.componente,
-      tipo: datos.tipo,
-      codigo: datos.codigo ?? null,
-      paquete: datos.paquete,
-      primeraVez: ahora,
-      ultimaVez: ahora,
-      creadaEn: ahora,
-      actualizadaEn: ahora,
-    })
-    .onConflictDoUpdate({
-      target: incidencias.huella,
-      set: {
-        apariciones: sql`${incidencias.apariciones} + 1`,
+  return db.transaction(async (tx) => {
+    const [fila] = await tx
+      .insert(incidencias)
+      .values({
+        huella,
+        componente: datos.componente,
+        tipo: datos.tipo,
+        codigo: datos.codigo ?? null,
+        paquete: datos.paquete,
+        primeraVez: ahora,
         ultimaVez: ahora,
+        creadaEn: ahora,
         actualizadaEn: ahora,
-      },
-    })
-    .returning({ ...getTableColumns(incidencias), esNueva: sql<boolean>`(xmax = 0)` });
-  if (!fila) {
-    throw new Error("[ERROR] registrarIncidencia no devolvio ninguna fila");
-  }
-  const { esNueva, ...incidencia } = fila;
-  return { incidencia, nueva: esNueva };
+      })
+      .onConflictDoUpdate({
+        target: incidencias.huella,
+        set: {
+          apariciones: sql`${incidencias.apariciones} + 1`,
+          ultimaVez: ahora,
+          actualizadaEn: ahora,
+        },
+      })
+      .returning({ ...getTableColumns(incidencias), esNueva: sql<boolean>`(xmax = 0)` });
+    if (!fila) {
+      throw new Error("[ERROR] registrarIncidencia no devolvio ninguna fila");
+    }
+    const { esNueva, ...incidencia } = fila;
+    const reaparecida = !esNueva && incidencia.estado === "resuelta";
+    if (reaparecida) {
+      const [previo] = await tx
+        .select({ id: incidenciasEventos.id })
+        .from(incidenciasEventos)
+        .where(
+          and(
+            eq(incidenciasEventos.incidenciaId, incidencia.id),
+            eq(incidenciasEventos.tipo, "fallo"),
+            eq(incidenciasEventos.texto, TEXTO_REAPARICION),
+          ),
+        )
+        .limit(1);
+      if (!previo) {
+        await tx.insert(incidenciasEventos).values({
+          incidenciaId: incidencia.id,
+          tipo: "fallo",
+          texto: TEXTO_REAPARICION,
+          creadoEn: ahora,
+        });
+      }
+    }
+    return { incidencia, nueva: esNueva, reaparecida };
+  });
 }
 
 export async function obtenerIncidencia(db: Db, id: number): Promise<Incidencia | null> {

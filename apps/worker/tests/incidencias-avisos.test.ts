@@ -12,7 +12,9 @@ import {
   HORA_MS,
   MINUTO_MS,
   evento,
+  fueraDeCode,
   incidencia,
+  tramosCode,
   transicion,
   type Vigilada,
 } from "./helpers/incidencias.js";
@@ -228,6 +230,95 @@ const conInforme = (id: number): Vigilada => ({
     avisoPendiente: true,
   }),
   eventos: [],
+});
+
+describe("avisosPendientes: reaparicion de una incidencia resuelta", () => {
+  const TEXTO_REAPARICION = "reaparicion tras resuelta";
+  const reaparicion = (): ReturnType<typeof evento> =>
+    evento({ tipo: "fallo", texto: TEXTO_REAPARICION });
+  const resuelta = (datos: Partial<Parameters<typeof incidencia>[0]> = {}) =>
+    incidencia({ estado: "resuelta", apariciones: 3, ...datos });
+  const avisos = (vigiladas: Vigilada[]) =>
+    avisosPendientes(vigiladas, {
+      ahora: AHORA,
+      esperaMaxMs: HORA_MS,
+      activo: true,
+      secretos: [],
+    });
+
+  it("una resuelta con el evento fallo de reaparicion genera el aviso reaparicion", () => {
+    expect(claves([{ incidencia: resuelta(), eventos: [reaparicion()] }])).toEqual([
+      "reaparicion",
+    ]);
+  });
+
+  it("sin el evento de reaparicion una resuelta no genera ese aviso", () => {
+    expect(claves([{ incidencia: resuelta(), eventos: [] }])).toEqual([]);
+  });
+
+  it("no repite el aviso si ya hay un evento aviso con texto reaparicion", () => {
+    const eventos = [reaparicion(), evento({ tipo: "aviso", texto: "reaparicion" })];
+
+    expect(claves([{ incidencia: resuelta(), eventos }])).toEqual([]);
+  });
+
+  it("el evento de reaparicion no se interpreta como transicion de estado", () => {
+    const eventos = [reaparicion()];
+
+    const claveEstado = claves([{ incidencia: resuelta(), eventos }]).filter((clave) =>
+      clave.startsWith("estado:"),
+    );
+    expect(claveEstado).toEqual([]);
+    expect(claves([{ incidencia: resuelta(), eventos }])).toEqual(["reaparicion"]);
+  });
+
+  it("el mensaje lleva el id, el componente dentro de code, las apariciones y /incidencia <id>", () => {
+    const [aviso] = avisos([
+      {
+        incidencia: resuelta({
+          id: 7,
+          componente: "worker.pasada",
+          apariciones: 4,
+        }),
+        eventos: [reaparicion()],
+      },
+    ]);
+    const { texto, entidades } = aviso!.mensaje;
+
+    expect(aviso!.incidenciaId).toBe(7);
+    expect(texto).toMatch(/Incidencia 7\b/);
+    expect(tramosCode(texto, entidades)).toContain("worker.pasada");
+    expect(fueraDeCode(texto, entidades)).not.toContain("worker.pasada");
+    expect(texto).toMatch(/apariciones\D*4\b/i);
+    expect(texto).toContain("/incidencia 7");
+  });
+
+  it("el mensaje no contiene el paquete, la causa probable ni el resultado", () => {
+    const [aviso] = avisos([
+      {
+        incidencia: resuelta({
+          id: 7,
+          causaProbable: "CAUSA-PRIVADA-XQ1",
+          resultado: JSON.stringify({
+            explicacion: "EXPLICACION-PRIVADA-XQ2",
+            accionPropietario: "ACCION-PRIVADA-XQ3",
+          }),
+          paquete: { dato: "PAQUETE-PRIVADO-XQ4" },
+        }),
+        eventos: [reaparicion()],
+      },
+    ]);
+    const { texto } = aviso!.mensaje;
+
+    for (const privado of [
+      "CAUSA-PRIVADA-XQ1",
+      "EXPLICACION-PRIVADA-XQ2",
+      "ACCION-PRIVADA-XQ3",
+      "PAQUETE-PRIVADO-XQ4",
+    ]) {
+      expect(texto).not.toContain(privado);
+    }
+  });
 });
 
 describe("enviarAvisosIncidencias", () => {
