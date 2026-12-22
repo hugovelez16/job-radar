@@ -139,6 +139,25 @@ export function mensajeEscalada(
   return constructor.mensaje();
 }
 
+export function mensajeApagado(incidencia: Incidencia): MensajeTelegram {
+  const constructor = crearConstructor([]);
+  constructor.plantilla(
+    `Incidencia ${incidencia.id}: posible regresion de un arreglo en observacion.`,
+  );
+  constructor.plantilla("El agente de incidencias queda apagado.");
+  constructor.plantilla("Que falta: revisar el arreglo y reactivarlo con /incidencias on");
+  return constructor.mensaje();
+}
+
+/** Aviso agrupado: solo lleva el recuento, ningun texto de las incidencias. */
+export function mensajeTope(total: number): MensajeTelegram {
+  const constructor = crearConstructor([]);
+  constructor.plantilla("Superado el tope de incidencias nuevas por hora.");
+  constructor.plantilla(`Escaladas sin diagnosticar: ${total}`);
+  constructor.plantilla("Que falta: revisarlas a mano.");
+  return constructor.mensaje();
+}
+
 export function mensajeSinAtender(
   incidencia: Incidencia,
   secretos: readonly string[],

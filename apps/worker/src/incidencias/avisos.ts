@@ -1,21 +1,25 @@
 // Avisos por Telegram del agente de incidencias: que hay que comunicar, envio idempotente
 // y vigilancia periodica del registro.
 
-import type { Incidencia, IncidenciaEvento } from "@job-radar/db";
+import { RESULTADO_TOPE_HORA, type Incidencia, type IncidenciaEvento } from "@job-radar/db";
 import type { ClienteTelegram } from "../bot/telegram.js";
 import type { Temporizador } from "../scheduler.js";
 import {
+  mensajeApagado,
   mensajeCambioEstado,
   mensajeEscalada,
   mensajeInforme,
   mensajeSinAtender,
   mensajeSinAvance,
+  mensajeTope,
   type EstadoAvisado,
   type MensajeTelegram,
 } from "./mensajes.js";
 import { describirError } from "./paquete.js";
 
-const DIA_MS = 24 * 3_600_000;
+const HORA_MS = 3_600_000;
+const DIA_MS = 24 * HORA_MS;
+const CLAVE_TOPE = "tope";
 const VENTANA_CERRADAS_MS = 7 * DIA_MS;
 const MAX_MENSAJES_VUELTA = 10;
 const INTERVALO_MS = 60_000;
@@ -83,7 +87,14 @@ function avisosDe(vigilada: IncidenciaVigilada, opciones: OpcionesAvisos): Aviso
     }
   }
 
-  if (incidencia.estado === "escalada") {
+  for (const evento of eventos) {
+    if (evento.tipo === "apagado") {
+      anadir(`apagado:${evento.id}`, mensajeApagado(incidencia));
+    }
+  }
+
+  // Las agrupadas por el tope por hora solo generan el aviso agrupado.
+  if (incidencia.estado === "escalada" && incidencia.resultado !== RESULTADO_TOPE_HORA) {
     anadir("escalada", mensajeEscalada(incidencia, secretos));
   }
   if (
@@ -110,14 +121,50 @@ function avisosDe(vigilada: IncidenciaVigilada, opciones: OpcionesAvisos): Aviso
   return avisos.filter((aviso) => !enviados.has(aviso.clave));
 }
 
+// Un aviso por hora como mucho, con las agrupadas de las ultimas 24 h posteriores al anterior.
+// Se ancla en la agrupada de menor id, que es la que guarda la reclamacion.
+function avisoTope(
+  vigiladas: readonly IncidenciaVigilada[],
+  ahora: Date,
+): AvisoPendiente | null {
+  let ultimo = -Infinity;
+  for (const { eventos } of vigiladas) {
+    for (const evento of eventos) {
+      if (evento.tipo === "aviso" && evento.texto === CLAVE_TOPE) {
+        ultimo = Math.max(ultimo, evento.creadoEn.getTime());
+      }
+    }
+  }
+  if (ahora.getTime() - ultimo <= HORA_MS) {
+    return null;
+  }
+  const ids = vigiladas
+    .map((vigilada) => vigilada.incidencia)
+    .filter(
+      (incidencia) =>
+        incidencia.estado === "escalada" &&
+        incidencia.resultado === RESULTADO_TOPE_HORA &&
+        ahora.getTime() - incidencia.primeraVez.getTime() <= DIA_MS &&
+        incidencia.primeraVez.getTime() > ultimo,
+    )
+    .map((incidencia) => incidencia.id);
+  if (ids.length === 0) {
+    return null;
+  }
+  return { incidenciaId: Math.min(...ids), clave: CLAVE_TOPE, mensaje: mensajeTope(ids.length) };
+}
+
 /** Avisos que faltan por enviar, ordenados por incidencia. */
 export function avisosPendientes(
   vigiladas: readonly IncidenciaVigilada[],
   opciones: OpcionesAvisos,
 ): AvisoPendiente[] {
-  return [...vigiladas]
-    .sort((a, b) => a.incidencia.id - b.incidencia.id)
-    .flatMap((vigilada) => avisosDe(vigilada, opciones));
+  const avisos = vigiladas.flatMap((vigilada) => avisosDe(vigilada, opciones));
+  const tope = avisoTope(vigiladas, opciones.ahora);
+  if (tope !== null) {
+    avisos.push(tope);
+  }
+  return avisos.sort((a, b) => a.incidenciaId - b.incidenciaId);
 }
 
 export interface DepsAvisos {
