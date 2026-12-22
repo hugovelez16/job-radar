@@ -5,6 +5,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 ## [Unreleased]
 
 ### Anadido
+- El compose de produccion pasa a la web `INCIDENCIAS_API_TOKEN` y al worker los topes `INCIDENCIAS_*`, y la documentacion del agente de incidencias explica como activarlo, apagarlo y diagnosticarlo (#153)
 - Script del agente de incidencias para la maquina de desarrollo (`scripts/incidencias/`, ADR-0007): lee los pendientes, explica sin modelo las causas conocidas, diagnostica el resto con `claude -p` de solo lectura bajo `bwrap` y con salida validada, crea la issue con plantilla y labels fijas y lanza `/issue-work` en un sandbox con la identidad dedicada de GitHub, con topes diarios, mensual y de intentos, seguimiento del PR y ventana de observacion. Modo `--dry-run`; no se activa solo. Sin migracion (#151)
 - Cierre por el propietario de incidencias sin PR con `/incidencia <id> resuelta` (desde `explicado` o `escalada`) y aviso unico de reaparicion de una incidencia resuelta, sin reabrirla. Sin migracion (#260)
 - Frenos del agente de incidencias (ADR-0007): un fallo nuevo en un componente con un arreglo en observacion apaga el agente y avisa (`INCIDENCIAS_VENTANA_OBSERVACION_H`, por defecto 24, maximo 72), y las incidencias nuevas que superan `INCIDENCIAS_MAX_NUEVOS_HORA` (por defecto 10) se escalan sin diagnosticar con un unico aviso agrupado por hora. Sin migracion (#265)

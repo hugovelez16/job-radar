@@ -33,7 +33,22 @@ Se leen de `<baseDir>/env` y de `process.env` (prevalece `process.env`). `<baseD
 | `INCIDENCIAS_MAX_COSTE_MES_USD` | no | 30 | 60 |
 | `INCIDENCIAS_VENTANA_OBSERVACION_H` | no | 24 | 72 |
 
+Ademas hay limites fijos: como mucho un arreglo lanzado por ejecucion, ninguno si ya hay otro del agente en curso y ninguno con dos issues en curso.
+
 Un valor por encima del maximo se recorta con `[WARNING]`. Un valor no entero (`^\d+$`) apaga el agente con `[ERROR]`.
+
+## Variables del stack de produccion
+
+`deploy/docker-compose.prod.yml` las pasa desde el `environment` del stack de Komodo. Son independientes de las del script: el script no lee las del stack ni al reves.
+
+| Variable | Servicio | Defecto | Maximo | Efecto |
+|---|---|---|---|---|
+| `INCIDENCIAS_API_TOKEN` | web | vacio | - | secreto, al menos 32 caracteres; sin el, la API responde 401 a todo |
+| `INCIDENCIAS_MAX_NUEVOS_HORA` | worker | 10 | 100 | incidencias nuevas por hora; a partir de ahi se escalan |
+| `INCIDENCIAS_VENTANA_OBSERVACION_H` | worker | 24 | 72 | un fallo nuevo en un componente con un arreglo en observacion apaga el agente |
+| `INCIDENCIAS_ESPERA_MAX_MIN` | worker | 60 | - | minutos antes de avisar de una incidencia sin atender |
+
+El token va como secreto de Komodo (`INCIDENCIAS_API_TOKEN = '[[JOB_RADAR_INCIDENCIAS_API_TOKEN]]'` en el `environment` del stack); las otras tres son publicas y solo hace falta definirlas para cambiar el defecto. `INCIDENCIAS_VENTANA_OBSERVACION_H` tambien la lee el script: si se cambia, poner el mismo valor en los dos sitios.
 
 ## Fichero de entorno
 
@@ -102,13 +117,69 @@ Consulta pendientes (GET), diagnostica y muestra por log la issue que crearia. N
 
 ## Activar
 
-Solo cuando el dry-run sea razonable, las labels existan y el HOME del arreglo este preparado:
+Lo hace el propietario, en este orden:
 
-1. `INCIDENCIAS_ACTIVO=1` en `<baseDir>/env`.
-2. Ajuste `incidencias_activo` a `1` en la web (la API responde `activo: true` solo con ambos).
-3. Temporizador de usuario que ejecute `node <checkout>/scripts/incidencias/main.mjs` cada 10 minutos. El temporizador no lo crea este repositorio.
+1. Identidad de GitHub dedicada: cuenta propia con acceso de escritura al repositorio. Preparar su HOME (seccion "HOME del arreglo y login de gh") y definir la variable de Actions `INCIDENCIAS_AUTOR` con su login (`docs/operaciones/configuracion-github.md`); sin ella el check `Alcance de incidencias` no se aplica a nadie.
+2. Labels `origen/incidencia` y `modelo/sonnet` (seccion "Labels de GitHub").
+3. Crear el fichero de entorno con sus permisos antes de escribir ningun token (no toca uno que ya exista):
 
-Para apagarlo: poner `INCIDENCIAS_ACTIVO` a otro valor o el ajuste de la web a `0`.
+   ```bash
+   install -d -m 700 ~/.local/share/job-radar-incidencias
+   test -f ~/.local/share/job-radar-incidencias/env || install -m 600 /dev/null ~/.local/share/job-radar-incidencias/env
+   ```
+
+   Token de Claude: `claude setup-token` y guardarlo como `INCIDENCIAS_CLAUDE_TOKEN` en `<baseDir>/env`.
+4. Token de la API: generarlo (`openssl rand -hex 32`), guardarlo como secreto de Komodo, anadirlo al `environment` del stack, redesplegar y copiar el mismo valor como `INCIDENCIAS_API_TOKEN` en `<baseDir>/env`.
+5. Resto de `<baseDir>/env` (`INCIDENCIAS_API_URL`, `INCIDENCIAS_AUTOR`, `INCIDENCIAS_ACTIVO=1`), clon dedicado y prueba con `--dry-run`.
+6. `/incidencias on` en Telegram. La API responde `activo: true` solo con este ajuste; el script exige ademas `INCIDENCIAS_ACTIVO=1`.
+7. Temporizador de usuario (abajo).
+
+### Temporizador de usuario
+
+No lo crea este repositorio. `~/.config/systemd/user/job-radar-incidencias.service`, con la ruta del checkout del propietario:
+
+```ini
+[Unit]
+Description=Agente de incidencias de job-radar
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env node %h/00_datos/job-radar/scripts/incidencias/main.mjs
+```
+
+`~/.config/systemd/user/job-radar-incidencias.timer`:
+
+```ini
+[Unit]
+Description=Agente de incidencias cada 10 minutos
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now job-radar-incidencias.timer
+```
+
+El servicio usa el `PATH` de systemd de usuario: `node`, `claude`, `gh`, `orca`, `bwrap` y `pasta` tienen que estar en el (`systemctl --user show-environment`).
+
+## Apagar
+
+`/incidencias off` en Telegram (solo desde `TELEGRAM_CHAT_ID`); `/incidencias estado` lo confirma. La siguiente ejecucion del script no hace nada. Una ejecucion ya en curso solo vuelve a mirar el ajuste antes de lanzar un arreglo: puede seguir llamando a Claude, enviando informes y creando issues. Para cortarla, `systemctl --user stop job-radar-incidencias.service`. Tampoco interrumpe un arreglo ya en marcha: para eso, cerrar su terminal en Orca.
+
+Alternativas en la maquina de desarrollo: `INCIDENCIAS_ACTIVO=0` en `<baseDir>/env` o `systemctl --user disable --now job-radar-incidencias.timer`.
+
+## Diagnostico
+
+- `journalctl --user -u job-radar-incidencias.service`: salida de cada ejecucion (`[ERROR]` indica por que se desactivo).
+- `node scripts/incidencias/main.mjs --dry-run`: que diagnosticaria y que issue crearia. Llama a Claude aunque el agente este apagado y consume topes.
+- `/incidencias estado` y `/incidencia <id>` en Telegram: estado desde produccion.
+- `<baseDir>/estado.json`: contadores y topes consumidos (seccion "Estado y bloqueos").
 
 ## Criterio de fallo tras un arreglo
 
