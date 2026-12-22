@@ -12,6 +12,8 @@
   --border: #e2e8f0;
   --input: #cbd5e1;
   --ring: #0f172a;
+  --scrollbar-thumb: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
+  --scrollbar-thumb-hover: var(--muted-foreground);
   --row-hover: #f8fafc;
   --link: #0f172a;
   --link-accent: #1d4ed8;
@@ -117,4 +119,17 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Barras de desplazamiento discretas. Donde no hay scrollbar-color (Chromium antiguo, Safari), se usan los pseudoelementos WebKit. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+@supports not (scrollbar-color: auto) {
+  * { scrollbar-width: auto; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
 }
