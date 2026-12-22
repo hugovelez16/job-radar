@@ -1,13 +1,16 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   HORAS_POR_DEFECTO,
-  MAX_PASADAS_DIA,
+  PASADAS_MAX_DIA_LIMITE,
+  PASADAS_MAX_DIA_POR_DEFECTO,
   ZONA_POR_DEFECTO,
   inicioDelDia,
   iniciarPlanificador,
   parsearHoras,
+  parsearMaxPasadas,
   siguienteEjecucion,
 } from "../src/scheduler.js";
+import * as modulo from "../src/scheduler.js";
 
 const HORA_MS = 60 * 60 * 1000;
 const HORAS = ["08:00", "20:00"];
@@ -83,9 +86,62 @@ describe("parsearHoras", () => {
     expect(() => parsearHoras("08:00,08:00")).toThrow(Error);
   });
 
-  it("lanza Error si hay mas de dos horas (como mucho dos pasadas al dia)", () => {
+  it("lanza Error si hay mas de dos horas con el maximo por defecto", () => {
     expect(() => parsearHoras("08:00,14:00,20:00")).toThrow(Error);
   });
+
+  it("admite tantas horas como indique el maximo", () => {
+    expect(parsearHoras("20:00,08:00,14:00", 3)).toEqual(["08:00", "14:00", "20:00"]);
+  });
+
+  it("lanza Error si hay mas horas que el maximo indicado", () => {
+    expect(() => parsearHoras("08:00,11:00,14:00,20:00", 3)).toThrow(Error);
+  });
+
+  it("sin texto devuelve las horas por defecto recortadas al maximo", () => {
+    expect(parsearHoras(undefined, 1)).toEqual(["08:00"]);
+    expect(parsearHoras("", 2)).toEqual(HORAS_POR_DEFECTO);
+  });
+
+  it("no exporta la constante MAX_PASADAS_DIA", () => {
+    expect(modulo).not.toHaveProperty("MAX_PASADAS_DIA");
+  });
+});
+
+describe("parsearMaxPasadas", () => {
+  it("las constantes son 2 por defecto y 10 como limite", () => {
+    expect(PASADAS_MAX_DIA_POR_DEFECTO).toBe(2);
+    expect(PASADAS_MAX_DIA_LIMITE).toBe(10);
+  });
+
+  it.each([undefined, "", "   "])("sin valor (%j) devuelve 2", (texto) => {
+    expect(parsearMaxPasadas(texto)).toBe(2);
+  });
+
+  it.each([
+    ["1", 1],
+    ["2", 2],
+    ["5", 5],
+    ["10", 10],
+    [" 5 ", 5],
+  ])("acepta %j y devuelve %i", (texto, esperado) => {
+    expect(parsearMaxPasadas(texto)).toBe(esperado);
+  });
+
+  it.each(["0", "11", "-1", "2.5", "abc", "1e1"])(
+    "rechaza %j con un Error [ERROR] que nombra PASADAS_MAX_DIA",
+    (texto) => {
+      let error: unknown;
+      try {
+        parsearMaxPasadas(texto);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message.startsWith("[ERROR] ")).toBe(true);
+      expect((error as Error).message).toContain("PASADAS_MAX_DIA");
+    },
+  );
 });
 
 describe("siguienteEjecucion", () => {
@@ -142,11 +198,6 @@ describe("siguienteEjecucion", () => {
   });
 });
 
-describe("MAX_PASADAS_DIA", () => {
-  it("es 2 (como mucho dos pasadas al dia)", () => {
-    expect(MAX_PASADAS_DIA).toBe(2);
-  });
-});
 
 describe("inicioDelDia", () => {
   it("en invierno las 00:00 de Madrid son las 23:00 UTC del dia anterior", () => {

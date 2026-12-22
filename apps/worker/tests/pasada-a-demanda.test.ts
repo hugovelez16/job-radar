@@ -5,7 +5,7 @@ import {
   esPrimerArranque,
   lanzarPasadaConCupo,
 } from "../src/pasada-a-demanda.js";
-import { MAX_PASADAS_DIA, inicioDelDia } from "../src/scheduler.js";
+import { inicioDelDia } from "../src/scheduler.js";
 
 // 2026-12-18T10:00:00Z son las 11:00 del 18 de diciembre en Madrid (UTC+1).
 const AHORA = new Date("2026-12-18T10:00:00Z");
@@ -19,30 +19,48 @@ function loggerFalso() {
   };
 }
 
-function dependencias(hechas: number) {
+function dependencias(hechas: number, maximo = 2) {
   return {
     contarEjecucionesDesde: vi.fn<(desde: Date) => Promise<number>>(async () => hechas),
     ahora: () => new Date(AHORA),
     ejecutar: vi.fn(async () => undefined),
+    maximo,
     log: loggerFalso(),
   };
 }
 
 describe("comprobarCupo", () => {
-  it("el maximo de pasadas al dia es 2", () => {
-    expect(MAX_PASADAS_DIA).toBe(2);
-  });
-
-  it.each([0, 1])("con %i pasadas hoy permite lanzar otra", async (hechas) => {
-    const deps = dependencias(hechas);
+  it.each([0, 1])("con %i pasadas hoy y maximo 2 permite lanzar otra", async (hechas) => {
+    const deps = dependencias(hechas, 2);
 
     await expect(comprobarCupo(deps)).resolves.toEqual({ permitido: true, hechas });
   });
 
-  it.each([2, 3])("con %i pasadas hoy no permite lanzar", async (hechas) => {
-    const deps = dependencias(hechas);
+  it.each([2, 3])("con %i pasadas hoy y maximo 2 no permite lanzar", async (hechas) => {
+    const deps = dependencias(hechas, 2);
 
     await expect(comprobarCupo(deps)).resolves.toEqual({ permitido: false, hechas });
+  });
+
+  it.each([
+    [4, true],
+    [5, false],
+    [6, false],
+  ])("con %i pasadas hoy y maximo 5 permitido es %s", async (hechas, permitido) => {
+    const deps = dependencias(hechas, 5);
+
+    await expect(comprobarCupo(deps)).resolves.toEqual({ permitido, hechas });
+  });
+
+  it("con maximo 1 una sola pasada agota el cupo", async () => {
+    await expect(comprobarCupo(dependencias(0, 1))).resolves.toEqual({
+      permitido: true,
+      hechas: 0,
+    });
+    await expect(comprobarCupo(dependencias(1, 1))).resolves.toEqual({
+      permitido: false,
+      hechas: 1,
+    });
   });
 
   it("cuenta desde el inicio del dia en Europe/Madrid por defecto", async () => {
@@ -88,13 +106,31 @@ describe("lanzarPasadaConCupo", () => {
   });
 
   it("el aviso incluye el numero real de pasadas hechas", async () => {
-    const deps = dependencias(5);
+    const deps = dependencias(3, 2);
 
     await lanzarPasadaConCupo(deps);
 
     const mensaje = deps.log.warn.mock.calls[0]?.[0] ?? "";
-    expect(mensaje).toContain("5");
-    expect(mensaje).toContain(String(MAX_PASADAS_DIA));
+    expect(mensaje).toContain("3");
+    expect(mensaje).toContain("maximo 2");
+  });
+
+  it("el aviso cita el maximo configurado, no un numero fijo", async () => {
+    const deps = dependencias(5, 5);
+
+    const resultado = await lanzarPasadaConCupo(deps);
+
+    expect(resultado).toBe("limite");
+    expect(deps.ejecutar).not.toHaveBeenCalled();
+    const mensaje = deps.log.warn.mock.calls[0]?.[0] ?? "";
+    expect(mensaje).toBe("[WARNING] Pasada no lanzada: ya hay 5 pasadas hoy (maximo 5)");
+  });
+
+  it("con maximo 5 y 4 pasadas hoy ejecuta", async () => {
+    const deps = dependencias(4, 5);
+
+    await expect(lanzarPasadaConCupo(deps)).resolves.toBe("ejecutada");
+    expect(deps.ejecutar).toHaveBeenCalledTimes(1);
   });
 
   it("propaga el error de ejecutar", async () => {

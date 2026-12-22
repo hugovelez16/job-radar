@@ -27,8 +27,10 @@ export async function pasadaADemanda(env: NodeJS.ProcessEnv = process.env): Prom
   const { prepararPuntuacion } = await import("./preparar-puntuacion.js");
   const { conPuedeCandidatar, enviarResumenDiario } = await import("./resumen-diario.js");
   const { ejecutarPasada } = await import("./run.js");
-  const { ZONA_POR_DEFECTO } = await import("./scheduler.js");
+  const { parsearMaxPasadas, ZONA_POR_DEFECTO } = await import("./scheduler.js");
 
+  // Fuera del try: una configuracion invalida lanza su [ERROR] sin abrir la conexion.
+  const maximoPasadas = parsearMaxPasadas(env.PASADAS_MAX_DIA);
   const configBot = leerConfigBot(env);
   const { db, pool } = createDb(url);
   try {
@@ -37,6 +39,7 @@ export async function pasadaADemanda(env: NodeJS.ProcessEnv = process.env): Prom
     await lanzarPasadaConCupo({
       contarEjecucionesDesde: (desde) => contarEjecucionesDesde(db, desde),
       ahora: () => new Date(),
+      maximo: maximoPasadas,
       zona: ZONA_POR_DEFECTO,
       ejecutar: async () => {
         const inicio = new Date();

@@ -68,7 +68,12 @@ import { crearCandado, esPrimerArranque, lanzarPasadaConCupo } from "./pasada-a-
 import { iniciarCandidaturas } from "./applications/iniciar.js";
 import { conPuedeCandidatar, enviarResumenDiario } from "./resumen-diario.js";
 import { ejecutarPasada } from "./run.js";
-import { iniciarPlanificador, parsearHoras, ZONA_POR_DEFECTO } from "./scheduler.js";
+import {
+  iniciarPlanificador,
+  parsearHoras,
+  parsearMaxPasadas,
+  ZONA_POR_DEFECTO,
+} from "./scheduler.js";
 import { leerSemillas, sembrarEmpresas } from "./semillas.js";
 import { prepararPuntuacion } from "./preparar-puntuacion.js";
 import { cargarPerfil } from "./scoring/perfil.js";
@@ -203,7 +208,9 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     throw new Error("[ERROR] DATABASE_URL no definida");
   }
 
-  const horas = parsearHoras(env.JOB_RADAR_HORAS);
+  // Antes de crear la conexion: una configuracion invalida no deja nada abierto.
+  const maximoPasadas = parsearMaxPasadas(env.PASADAS_MAX_DIA);
+  const horas = parsearHoras(env.JOB_RADAR_HORAS, maximoPasadas);
   const configBot = leerConfigBot(env);
   if (configBot === null) {
     console.warn(
@@ -410,6 +417,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     lanzarPasadaConCupo({
       contarEjecucionesDesde: (desde) => contarEjecucionesDesde(db, desde),
       ahora: () => new Date(),
+      maximo: maximoPasadas,
       zona: ZONA_POR_DEFECTO,
       ejecutar,
     });
@@ -430,6 +438,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     candado,
     contarEjecucionesDesde: (desde) => contarEjecucionesDesde(db, desde),
     ahora: () => new Date(),
+    maximoPasadas,
     zona: ZONA_POR_DEFECTO,
     ejecutarPasadaCompleta,
     ejecutarPuntuarPendientes:
@@ -504,9 +513,12 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
   );
 
   // Primer arranque: sin ejecuciones registradas se lanza una pasada sin bloquear el arranque.
+  // Cuentan las interrumpidas: si no, un reinicio en bucle relanzaria pasadas sin fin.
   let primerArranque = false;
   try {
-    primerArranque = await esPrimerArranque((desde) => contarEjecucionesDesde(db, desde));
+    primerArranque = await esPrimerArranque((desde) =>
+      contarEjecucionesDesde(db, desde, { incluirInterrumpidas: true }),
+    );
   } catch (error) {
     console.error(
       `[ERROR] No se pudo comprobar el primer arranque: ${describirError(error, secretos)}`,
