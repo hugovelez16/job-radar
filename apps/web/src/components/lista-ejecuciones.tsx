@@ -65,7 +65,7 @@ export function ListaEjecuciones({
           <h2 className={styles.vacioTitulo}>Todavia no hay ejecuciones</h2>
           <p className={styles.vacioTexto}>
             Todavia no se ha registrado ninguna pasada del worker. El worker revisa las empresas
-            aprobadas automaticamente dos veces al dia; en entorno local puedes lanzar una pasada a
+            aprobadas automaticamente a las horas programadas; en entorno local puedes lanzar una pasada a
             demanda para comprobar que el sistema esta recogiendo ofertas.
           </p>
         </div>
