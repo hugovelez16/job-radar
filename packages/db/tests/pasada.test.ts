@@ -698,6 +698,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
           ubicacion: "Madrid",
           sueldo: null,
           url: "https://example.com/ofertas/4455",
+          cribada: false,
         },
       ]);
     });
@@ -790,6 +791,76 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toHaveLength(1);
 
       await repo.guardarExtraccion(id, { zonaUbicacion: "espana" }, METADATOS);
+      await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toEqual([]);
+    });
+  });
+
+  describe("marcarCribadas", () => {
+    it("pone version_extraccion 0 solo en las ofertas pendientes", async () => {
+      const { id: pendiente } = await repo.guardarOferta(empresaId, oferta("1001"), PRIMERA_PASADA);
+      const { id: extraida } = await repo.guardarOferta(empresaId, oferta("1002"), PRIMERA_PASADA);
+      await repo.guardarExtraccion(extraida, { zonaUbicacion: "espana" }, METADATOS);
+      const { id: descartada } = await repo.guardarOferta(empresaId, oferta("1003"), PRIMERA_PASADA);
+      await repo.descartarPrevio(descartada, MOTIVO_PREVIO);
+
+      await repo.marcarCribadas([pendiente, extraida, descartada]);
+
+      expect((await leerOferta("1001")).versionExtraccion).toBe(0);
+      expect((await leerOferta("1002")).versionExtraccion).toBe(METADATOS.version);
+      expect((await leerOferta("1003")).versionExtraccion).toBeNull();
+    });
+
+    it("la marca no cambia el estado de extraccion: la oferta sigue 'pendiente'", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await repo.marcarCribadas([id]);
+
+      expect((await leerOferta("4455")).estadoExtraccion).toBe("pendiente");
+    });
+
+    it("listarPendientesPuntuar devuelve cribada true solo para las marcadas", async () => {
+      const { id: marcada } = await repo.guardarOferta(empresaId, oferta("1001"), PRIMERA_PASADA);
+      await repo.guardarOferta(empresaId, oferta("1002"), PRIMERA_PASADA);
+
+      await repo.marcarCribadas([marcada]);
+
+      const pendientes = await repo.listarPendientesPuntuar(PRIMERA_PASADA);
+      expect(pendientes.map((p) => [p.idExterno, p.cribada])).toEqual([
+        ["1002", false],
+        ["1001", true],
+      ]);
+    });
+
+    it("una oferta sin marcar sale con cribada false", async () => {
+      await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      const pendientes = await repo.listarPendientesPuntuar(PRIMERA_PASADA);
+
+      expect(pendientes[0]?.cribada).toBe(false);
+    });
+
+    it("con una lista vacia no cambia nada", async () => {
+      await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+
+      await expect(repo.marcarCribadas([])).resolves.toBeUndefined();
+
+      expect((await leerOferta("4455")).versionExtraccion).toBeNull();
+      const pendientes = await repo.listarPendientesPuntuar(PRIMERA_PASADA);
+      expect(pendientes[0]?.cribada).toBe(false);
+    });
+
+    it("al extraer despues, version_extraccion toma el valor real y la oferta sale de pendientes", async () => {
+      const { id } = await repo.guardarOferta(empresaId, oferta(), PRIMERA_PASADA);
+      await repo.marcarCribadas([id]);
+
+      await repo.guardarExtraccionYPuntuar(
+        id,
+        { zonaUbicacion: "espana" },
+        METADATOS,
+        { puntuacion: 70, motivo: "Buen encaje", modelo: "sonnet" },
+      );
+
+      expect((await leerOferta("4455")).versionExtraccion).toBe(METADATOS.version);
       await expect(repo.listarPendientesPuntuar(PRIMERA_PASADA)).resolves.toEqual([]);
     });
   });
@@ -913,6 +984,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("repositorio de pasada", () => {
       ]);
       // La marca sigue excluyendo la ejecucion del cupo diario.
       await expect(contarEjecucionesDesde(db, new Date(0))).resolves.toBe(0);
+    });
+
+    it("una pasada finalizada como interrumpida no recibe otro error ni se reescribe al cerrar huerfanas", async () => {
+      const id = await repo.iniciarEjecucion(PRIMERA_PASADA);
+      await repo.finalizarEjecucion(id, SEGUNDA_PASADA, "error", [
+        { empresaId: 0, mensaje: ERROR_EJECUCION_INTERRUMPIDA },
+      ]);
+
+      await expect(cerrarEjecucionesHuerfanas(db, AHORA)).resolves.toBe(0);
+
+      const fila = await leerEjecucion(id);
+      expect(fila.fin?.getTime()).toBe(SEGUNDA_PASADA.getTime());
+      expect(fila.resultado).toBe("error");
+      expect(fila.errores).toEqual([{ empresaId: 0, mensaje: ERROR_EJECUCION_INTERRUMPIDA }]);
     });
 
     it("tras iniciar una ejecucion, guardar una oferta y cerrar huerfanas, la oferta sigue pendiente de puntuar", async () => {
