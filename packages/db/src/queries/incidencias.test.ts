@@ -217,6 +217,148 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas del registro de incid
     });
   });
 
+  describe("reaparicion de una incidencia resuelta", () => {
+    const TEXTO_REAPARICION = "reaparicion tras resuelta";
+
+    async function llevarAResuelta(id: number): Promise<void> {
+      await transicionarIncidencia(db, { id, a: "diagnosticando", ahora: AHORA });
+      await transicionarIncidencia(db, { id, a: "explicado", ahora: AHORA });
+      await transicionarIncidencia(db, { id, a: "resuelta", ahora: AHORA });
+    }
+
+    async function eventosReaparicion(id: number) {
+      const eventos = await listarEventosIncidencia(db, id);
+      return eventos
+        .filter((evento) => evento.tipo === "fallo" && evento.texto === TEXTO_REAPARICION)
+        .map((evento) => ({ tipo: evento.tipo, texto: evento.texto }));
+    }
+
+    it("la primera aparicion no es reaparicion", async () => {
+      const primera = await registrarIncidencia(db, datosIncidencia());
+
+      expect(primera.nueva).toBe(true);
+      expect(primera.reaparecida).toBe(false);
+    });
+
+    it("una huella resuelta reaparece: reaparecida true, suma aparicion y conserva resuelta", async () => {
+      const componente = componenteUnico();
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia({ componente }));
+      await llevarAResuelta(incidencia.id);
+
+      const reaparicion = await registrarIncidencia(
+        db,
+        datosIncidencia({ componente, ahora: new Date(AHORA.getTime() + HORA_MS) }),
+      );
+
+      expect(reaparicion.nueva).toBe(false);
+      expect(reaparicion.reaparecida).toBe(true);
+      expect(reaparicion.incidencia.id).toBe(incidencia.id);
+      expect(reaparicion.incidencia.estado).toBe("resuelta");
+      const fila = await obtenerIncidencia(db, incidencia.id);
+      expect(fila?.estado).toBe("resuelta");
+      expect(fila?.apariciones).toBe(2);
+    });
+
+    it("anade un unico evento fallo con el texto fijo aunque reaparezca varias veces", async () => {
+      const componente = componenteUnico();
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia({ componente }));
+      await llevarAResuelta(incidencia.id);
+
+      for (let i = 1; i <= 3; i += 1) {
+        const reaparicion = await registrarIncidencia(
+          db,
+          datosIncidencia({ componente, ahora: new Date(AHORA.getTime() + i * HORA_MS) }),
+        );
+        expect(reaparicion.reaparecida).toBe(true);
+      }
+
+      expect(await eventosReaparicion(incidencia.id)).toEqual([
+        { tipo: "fallo", texto: TEXTO_REAPARICION },
+      ]);
+      expect((await obtenerIncidencia(db, incidencia.id))?.apariciones).toBe(4);
+    });
+
+    it("registros concurrentes de una huella resuelta dan un solo evento y suman todas las apariciones", async () => {
+      const componente = componenteUnico();
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia({ componente }));
+      await llevarAResuelta(incidencia.id);
+
+      const resultados = await Promise.all(
+        Array.from({ length: 5 }, (_, i) =>
+          registrarIncidencia(
+            db,
+            datosIncidencia({ componente, ahora: new Date(AHORA.getTime() + (i + 1) * 1000) }),
+          ),
+        ),
+      );
+
+      expect(resultados.every((resultado) => resultado.reaparecida)).toBe(true);
+      expect(resultados.every((resultado) => resultado.incidencia.estado === "resuelta")).toBe(
+        true,
+      );
+      expect(await eventosReaparicion(incidencia.id)).toHaveLength(1);
+      const fila = await obtenerIncidencia(db, incidencia.id);
+      expect(fila?.estado).toBe("resuelta");
+      expect(fila?.apariciones).toBe(6);
+    });
+
+    it.each([
+      ["nuevo", async () => undefined],
+      [
+        "diagnosticando",
+        async (id: number) => {
+          await transicionarIncidencia(db, { id, a: "diagnosticando", ahora: AHORA });
+        },
+      ],
+      [
+        "explicado",
+        async (id: number) => {
+          await transicionarIncidencia(db, { id, a: "diagnosticando", ahora: AHORA });
+          await transicionarIncidencia(db, { id, a: "explicado", ahora: AHORA });
+        },
+      ],
+      [
+        "observando",
+        async (id: number) => {
+          await transicionarIncidencia(db, { id, a: "diagnosticando", ahora: AHORA });
+          await transicionarIncidencia(db, { id, a: "explicado", ahora: AHORA });
+          await transicionarIncidencia(db, { id, a: "issue_creada", issueNumero: 10, ahora: AHORA });
+          await transicionarIncidencia(db, { id, a: "en_pr", prNumero: 11, ahora: AHORA });
+          await transicionarIncidencia(db, { id, a: "observando", ahora: AHORA });
+        },
+      ],
+      [
+        "escalada",
+        async (id: number) => {
+          await transicionarIncidencia(db, { id, a: "escalada", ahora: AHORA });
+        },
+      ],
+      [
+        "ignorada",
+        async (id: number) => {
+          await transicionarIncidencia(db, { id, a: "ignorada", ahora: AHORA });
+        },
+      ],
+    ])(
+      "en %s no es reaparicion: reaparecida false, estado intacto y sin evento",
+      async (estado, llevar) => {
+        const componente = componenteUnico();
+        const { incidencia } = await registrarIncidencia(db, datosIncidencia({ componente }));
+        await llevar(incidencia.id);
+
+        const otra = await registrarIncidencia(
+          db,
+          datosIncidencia({ componente, ahora: new Date(AHORA.getTime() + HORA_MS) }),
+        );
+
+        expect(otra.nueva).toBe(false);
+        expect(otra.reaparecida).toBe(false);
+        expect(otra.incidencia.estado).toBe(estado);
+        expect(await eventosReaparicion(incidencia.id)).toEqual([]);
+      },
+    );
+  });
+
   describe("transiciones de estado", () => {
     it("recorre nuevo -> diagnosticando -> explicado -> issue_creada -> en_pr -> observando -> resuelta", async () => {
       const { incidencia } = await registrarIncidencia(db, datosIncidencia());

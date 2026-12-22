@@ -22,6 +22,7 @@ const AYUDA = [
   "/incidencias on|off: activa o apaga el agente de incidencias",
   "/incidencias estado: estado, recuento y consumo",
   "/incidencia <id>: detalle de una incidencia",
+  "/incidencia <id> resuelta: cierra una incidencia en explicado o escalada",
 ].join("\n");
 
 export interface ComandoIncidencias {
@@ -50,6 +51,8 @@ export interface DepsComandos {
   leerActivo: () => Promise<boolean>;
   contarPorEstado: () => Promise<Partial<Record<EstadoIncidencia, number>>>;
   resumirConsumoDesde: (desde: Date) => Promise<ResumenConsumo>;
+  /** Cierre por el propietario; false si la incidencia cambio de estado entretanto. */
+  cerrarIncidencia: (incidencia: { id: number; estado: EstadoIncidencia }) => Promise<boolean>;
   ahora: () => Date;
 }
 
@@ -85,9 +88,15 @@ export function crearComandosIncidencias(deps: DepsComandos): ComandosIncidencia
     ].join("\n");
   }
 
-  async function detalle(argumento: string): Promise<void> {
+  // Devuelve el id numerico o null si el argumento no es un id valido.
+  function leerId(argumento: string): number | null {
     const id = Number(argumento);
-    if (!FORMATO_ID.test(argumento) || id > ID_MAXIMO) {
+    return FORMATO_ID.test(argumento) && id <= ID_MAXIMO ? id : null;
+  }
+
+  async function detalle(argumento: string): Promise<void> {
+    const id = leerId(argumento);
+    if (id === null) {
       await responder("Id no valido.");
       return;
     }
@@ -104,6 +113,47 @@ export function crearComandosIncidencias(deps: DepsComandos): ComandosIncidencia
     await deps.cliente.enviarMensaje(deps.chatId, texto, undefined, entidades);
   }
 
+  async function cerrar(argumento: string): Promise<void> {
+    const id = leerId(argumento);
+    if (id === null) {
+      await responder("Id no valido.");
+      return;
+    }
+    const incidencia = await deps.obtenerIncidencia(id);
+    if (incidencia === null) {
+      await responder("Incidencia no encontrada.");
+      return;
+    }
+    const { estado } = incidencia;
+    if (estado !== "explicado" && estado !== "escalada") {
+      await responder(
+        `La incidencia ${id} esta en ${estado}: solo se puede cerrar desde explicado o escalada.`,
+      );
+      return;
+    }
+    const cerrada = await deps.cerrarIncidencia({ id, estado });
+    await responder(
+      cerrada
+        ? `Incidencia ${id} resuelta.`
+        : `La incidencia ${id} cambio de estado. Consulta /incidencia ${id}.`,
+    );
+  }
+
+  // `/incidencia <id>` muestra el detalle; `/incidencia <id> resuelta` cierra la incidencia.
+  async function incidencia(argumento: string): Promise<void> {
+    const partes = argumento.split(/\s+/);
+    if (partes.length === 1) {
+      await detalle(argumento);
+    } else if (/^[0-9]+$/.test(partes[1] ?? "")) {
+      // Un id partido en dos tokens (`1 2`) es un id mal escrito.
+      await responder("Id no valido.");
+    } else if (partes.length === 2 && partes[1] === "resuelta") {
+      await cerrar(partes[0]!);
+    } else {
+      await responder(AYUDA);
+    }
+  }
+
   return {
     async atender(texto) {
       const orden = interpretarComando(texto);
@@ -112,7 +162,7 @@ export function crearComandosIncidencias(deps: DepsComandos): ComandosIncidencia
       }
       const { comando, argumento } = orden;
       if (comando === "incidencia") {
-        await detalle(argumento);
+        await incidencia(argumento);
       } else if (argumento === "on" || argumento === "off") {
         await deps.guardarAjuste(AJUSTE_INCIDENCIAS_ACTIVO, argumento === "on" ? "1" : "0");
         await responder(

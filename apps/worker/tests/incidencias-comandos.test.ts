@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   AJUSTE_INCIDENCIAS_ACTIVO,
+  ESTADOS_INCIDENCIA,
+  type EstadoIncidencia,
   type Incidencia,
   type IncidenciaEvento,
   type ResumenConsumo,
@@ -27,7 +29,9 @@ function consumo(): ResumenConsumo {
   };
 }
 
-function montar(opciones: { activo?: boolean; fila?: Incidencia | null } = {}) {
+function montar(
+  opciones: { activo?: boolean; fila?: Incidencia | null; cerrado?: boolean } = {},
+) {
   const enviarMensaje = vi.fn<ClienteTelegram["enviarMensaje"]>(async () => 1);
   const deps = {
     cliente: {
@@ -46,6 +50,9 @@ function montar(opciones: { activo?: boolean; fila?: Incidencia | null } = {}) {
     leerActivo: vi.fn(async () => opciones.activo ?? true),
     contarPorEstado: vi.fn(async () => ({ nuevo: 3, escalada: 2 })),
     resumirConsumoDesde: vi.fn<(desde: Date) => Promise<ResumenConsumo>>(async () => consumo()),
+    cerrarIncidencia: vi.fn<
+      (incidencia: { id: number; estado: EstadoIncidencia }) => Promise<boolean>
+    >(async () => opciones.cerrado ?? true),
     ahora: () => AHORA,
   };
   const comandos = crearComandosIncidencias(deps);
@@ -166,5 +173,113 @@ describe("comandos de incidencias", () => {
     expect(deps.obtenerIncidencia).toHaveBeenCalledWith(5);
     expect(deps.listarEventos).toHaveBeenCalledWith(5);
     expect(respuesta()).toContain("causa visible");
+  });
+});
+
+describe("/incidencia <id> resuelta", () => {
+  const AYUDA_RESUELTA = "/incidencia <id> resuelta: cierra una incidencia en explicado o escalada";
+
+  it.each(["explicado", "escalada"] as const)(
+    "una incidencia en %s se cierra y responde la confirmacion",
+    async (estado) => {
+      const { comandos, deps, respuesta } = montar({
+        fila: incidencia({ id: 5, estado }),
+      });
+
+      await expect(comandos.atender("/incidencia 5 resuelta")).resolves.toBe(true);
+
+      expect(deps.obtenerIncidencia).toHaveBeenCalledWith(5);
+      expect(deps.cerrarIncidencia).toHaveBeenCalledTimes(1);
+      expect(deps.cerrarIncidencia).toHaveBeenCalledWith({ id: 5, estado });
+      expect(respuesta()).toBe("Incidencia 5 resuelta.");
+    },
+  );
+
+  it.each(
+    ESTADOS_INCIDENCIA.filter((estado) => estado !== "explicado" && estado !== "escalada"),
+  )("una incidencia en %s no se cierra y lo indica", async (estado) => {
+    const { comandos, deps, respuesta } = montar({
+      fila: incidencia({ id: 5, estado }),
+    });
+
+    await comandos.atender("/incidencia 5 resuelta");
+
+    expect(deps.cerrarIncidencia).not.toHaveBeenCalled();
+    expect(respuesta()).toBe(
+      `La incidencia 5 esta en ${estado}: solo se puede cerrar desde explicado o escalada.`,
+    );
+  });
+
+  it("inexistente responde Incidencia no encontrada sin cerrar", async () => {
+    const { comandos, deps, respuesta } = montar({ fila: null });
+
+    await comandos.atender("/incidencia 5 resuelta");
+
+    expect(respuesta()).toBe("Incidencia no encontrada.");
+    expect(deps.cerrarIncidencia).not.toHaveBeenCalled();
+  });
+
+  it("si cerrarIncidencia devuelve false avisa del cambio de estado y pide consultar el detalle", async () => {
+    const { comandos, deps, respuesta } = montar({
+      fila: incidencia({ id: 5, estado: "explicado" }),
+      cerrado: false,
+    });
+
+    await comandos.atender("/incidencia 5 resuelta");
+
+    expect(deps.cerrarIncidencia).toHaveBeenCalledTimes(1);
+    expect(respuesta()).toBe("La incidencia 5 cambio de estado. Consulta /incidencia 5.");
+  });
+
+  it.each(["1.5", "-1", "abc", "0", "01", "2147483648", "1 2"])(
+    "con id '%s' responde Id no valido sin consultar ni cerrar nada",
+    async (argumento) => {
+      const { comandos, deps, respuesta } = montar({
+        fila: incidencia({ id: 5, estado: "explicado" }),
+      });
+
+      await expect(comandos.atender(`/incidencia ${argumento} resuelta`)).resolves.toBe(true);
+
+      expect(respuesta()).toBe("Id no valido.");
+      expect(deps.obtenerIncidencia).not.toHaveBeenCalled();
+      expect(deps.cerrarIncidencia).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    "/incidencia 3 ignorada",
+    "/incidencia 3 resuelta ya",
+    "/incidencia 3 resuelta resuelta",
+    "/incidencia 3 cerrar",
+  ])("%s responde la ayuda y no cambia nada", async (texto) => {
+    const { comandos, deps, enviarMensaje } = montar({
+      fila: incidencia({ id: 3, estado: "explicado" }),
+    });
+
+    await expect(comandos.atender(texto)).resolves.toBe(true);
+
+    expect(enviarMensaje).toHaveBeenCalledTimes(1);
+    expect(enviarMensaje.mock.calls[0][1]).toContain(AYUDA_RESUELTA);
+    expect(deps.cerrarIncidencia).not.toHaveBeenCalled();
+    expect(deps.guardarAjuste).not.toHaveBeenCalled();
+  });
+
+  it("la ayuda de /incidencias incluye la linea de cierre", async () => {
+    const { comandos, respuesta } = montar();
+
+    await comandos.atender("/incidencias");
+
+    expect(respuesta()).toContain(AYUDA_RESUELTA);
+  });
+
+  it("/incidencia <id> sin segundo argumento sigue mostrando el detalle y no cierra", async () => {
+    const { comandos, deps, respuesta } = montar({
+      fila: incidencia({ id: 5, estado: "explicado", causaProbable: "causa visible" }),
+    });
+
+    await comandos.atender("/incidencia 5");
+
+    expect(respuesta()).toContain("causa visible");
+    expect(deps.cerrarIncidencia).not.toHaveBeenCalled();
   });
 });

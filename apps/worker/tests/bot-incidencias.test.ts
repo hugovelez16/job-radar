@@ -89,6 +89,24 @@ describe("procesarActualizacion con comandos de incidencias", () => {
     expect(recibirTexto).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["chat ajeno", AJENO, PROPIO],
+    ["from ajeno", PROPIO, AJENO],
+    ["sin from", PROPIO, undefined],
+  ])(
+    "/incidencia 1 resuelta con %s se ignora sin cerrar nada ni responder",
+    async (_caso, chat, from) => {
+      const { deps, atender, recibirTexto } = montar();
+
+      await expect(
+        procesarActualizacion(mensaje("/incidencia 1 resuelta", chat, from), deps),
+      ).resolves.toBe("ignorada");
+
+      expect(atender).not.toHaveBeenCalled();
+      expect(recibirTexto).not.toHaveBeenCalled();
+    },
+  );
+
   it("funciona con las candidaturas desactivadas", async () => {
     const { deps, atender } = montar(false);
 
