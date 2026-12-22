@@ -143,6 +143,8 @@ jobs:
           context: .
           file: ./apps/worker/Dockerfile
           push: true
+          build-args: |
+            BUILD_SHA=${{ github.sha }}
           tags: |
             ${{ env.IMAGE_BASE }}/worker:latest
             ${{ env.IMAGE_BASE }}/worker:${{ needs.detectar.outputs.etiqueta }}
