@@ -246,16 +246,18 @@ describe("leerConfigClaude", () => {
     },
   );
 
-  it("acepta CLAUDE_MAX_LLAMADAS_DIA en el maximo codificado (1000)", () => {
+  it("acepta CLAUDE_MAX_LLAMADAS_DIA en el maximo codificado (3000)", () => {
     expect(
-      leerConfigClaude({ CLAUDE_MAX_LLAMADAS_DIA: "1000" }).maxLlamadasDia,
-    ).toBe(1000);
+      leerConfigClaude({ CLAUDE_MAX_LLAMADAS_DIA: "3000" }).maxLlamadasDia,
+    ).toBe(3000);
   });
 
-  it("lanza con el nombre de la variable si CLAUDE_MAX_LLAMADAS_DIA supera el maximo (1001)", () => {
+  it("lanza con el mensaje exacto si CLAUDE_MAX_LLAMADAS_DIA supera el maximo (3001)", () => {
     expect(() =>
-      leerConfigClaude({ CLAUDE_MAX_LLAMADAS_DIA: "1001" }),
-    ).toThrow(/CLAUDE_MAX_LLAMADAS_DIA/);
+      leerConfigClaude({ CLAUDE_MAX_LLAMADAS_DIA: "3001" }),
+    ).toThrow(
+      "CLAUDE_MAX_LLAMADAS_DIA debe ser un entero entre 0 y 3000",
+    );
   });
 
   it("acepta CLAUDE_TIMEOUT_MS en el maximo codificado (600000)", () => {
