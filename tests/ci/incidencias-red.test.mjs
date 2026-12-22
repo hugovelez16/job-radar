@@ -3,19 +3,15 @@
 // Se salta si no hay pasta o bwrap. Sin red externa: no comprueba GitHub ni el registro de npm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { argsPasta, argsSandboxArreglo } from '../../scripts/incidencias/sandbox.mjs';
+import { motivoSaltoPasta } from './incidencias-namespaces.mjs';
 
 const MINIMO = { PATH: '/usr/bin', HOME: '/home/agent', LANG: 'C.UTF-8' };
-
-function disponible(bin, args) {
-  const r = spawnSync(bin, args, { encoding: 'utf8', env: MINIMO });
-  return !r.error && r.status === 0;
-}
 
 // pasta no devuelve la salida por pipes en este entorno: el resultado se escribe en un fichero
 // dentro del HOME desechable (montado en el sandbox) y se lee al terminar.
@@ -31,9 +27,8 @@ function correr(bin, args, timeoutMs) {
 }
 
 test('fallo B: desde el arreglo no se alcanza el loopback ni la IP del host', async (t) => {
-  if (!disponible('pasta', ['--version']) || !disponible('bwrap', ['--version'])) {
-    return t.skip('pasta o bwrap no disponibles');
-  }
+  const motivo = motivoSaltoPasta();
+  if (motivo) return t.skip(motivo);
 
   const servidor = createServer((_, respuesta) => respuesta.end('ok-control'));
   await new Promise((resolver) => servidor.listen(0, '127.0.0.1', resolver));
