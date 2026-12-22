@@ -7,7 +7,12 @@ export interface ChatTelegram {
 
 export interface ActualizacionTelegram {
   update_id: number;
-  message?: { message_id?: number; chat: ChatTelegram; text?: string };
+  message?: {
+    message_id?: number;
+    chat: ChatTelegram;
+    from?: { id: number | string };
+    text?: string;
+  };
   edited_message?: { chat: ChatTelegram };
   channel_post?: { chat: ChatTelegram };
   callback_query?: {
@@ -36,4 +41,19 @@ export function esChatAutorizado(actualizacion: ActualizacionTelegram, chatId: s
     return false;
   }
   return String(chat.id) === chatId;
+}
+
+/**
+ * True solo si es un mensaje nuevo cuyo chat y remitente coinciden con el id indicado.
+ * Se exige en los comandos que cambian ajustes o muestran datos de incidencias.
+ */
+export function esRemitenteAutorizado(
+  actualizacion: ActualizacionTelegram,
+  chatId: string,
+): boolean {
+  const mensaje = actualizacion.message;
+  if (!mensaje?.from) {
+    return false;
+  }
+  return String(mensaje.chat.id) === chatId && String(mensaje.from.id) === chatId;
 }

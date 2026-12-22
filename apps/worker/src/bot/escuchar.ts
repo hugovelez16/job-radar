@@ -24,6 +24,8 @@ export interface OpcionesEscucha {
   actualizarEmpresa: DepsCallback["actualizarEmpresa"];
   // Gestor de candidaturas por correo; ausente si la funcion esta desactivada.
   candidaturas?: DepsCallback["candidaturas"];
+  // Comandos de incidencias.
+  incidencias?: DepsCallback["incidencias"];
   onError: (error: unknown) => void;
   // Se llama una vez por racha de fallos seguidos que supera el umbral de persistencia.
   onFalloPersistente?: (error: unknown) => void;
@@ -59,6 +61,7 @@ export function iniciarEscucha(opciones: OpcionesEscucha): Escucha {
     actualizarEstado,
     actualizarEmpresa,
     candidaturas: opciones.candidaturas,
+    incidencias: opciones.incidencias,
   };
 
   let detenido = false;
