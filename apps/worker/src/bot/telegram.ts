@@ -4,6 +4,7 @@
 // sanea antes de salir de este modulo y nunca se incluye el cuerpo de la respuesta.
 
 import type { ActualizacionTelegram } from "./autorizacion.js";
+import { sanearTexto, secretosDeEntorno } from "../incidencias/sanear.js";
 
 const API_BASE = "https://api.telegram.org";
 const TIMEOUT_MS = 10_000;
@@ -67,8 +68,9 @@ const fetchPorDefecto: FetchLike = async (url, init) => {
   };
 };
 
+// Oculta el token del bot y los secretos del entorno. Un token vacio se ignora.
 function sanear(mensaje: string, token: string): string {
-  return token === "" ? mensaje : mensaje.split(token).join("***");
+  return sanearTexto(mensaje, [...secretosDeEntorno(process.env), token]);
 }
 
 function mensajeDe(error: unknown): string {

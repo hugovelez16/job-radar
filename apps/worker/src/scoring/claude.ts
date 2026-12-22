@@ -295,6 +295,7 @@ export async function contabilizarConsumo(
 // Resultado de un proceso lanzado. `stdout` es lo recibido hasta el final, aunque el estado sea
 // de fallo o timeout: el sobre del CLI puede traer el uso de tokens de una llamada ya gastada.
 // `sinProceso` es true solo si el proceso no llego a lanzarse (no hay consumo que contar).
+// `detalle` es un motivo clasificado (ver motivoDelCli), nunca texto libre de stderr o de result.
 export type Ejecucion =
   | { estado: "timeout"; stdout: string }
   | { estado: "fallo"; detalle: string; stdout: string; sinProceso: boolean }
@@ -302,6 +303,30 @@ export type Ejecucion =
 
 function mensajeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+// Motivos cerrados de fallo del CLI. El texto libre de stderr o de result no sale nunca al
+// detalle: solo se clasifica. Se comprueban en orden; sin coincidencia, "error no clasificado".
+const MOTIVOS_CLI: [patron: RegExp, motivo: string][] = [
+  [/rate limit|usage limit|429|quota/i, "limite de uso"],
+  [/authentication|unauthorized|401|invalid api key|oauth/i, "autenticacion"],
+  [/overloaded|529/i, "servicio sobrecargado"],
+  [/max turns|max_turns/i, "limite de turnos"],
+];
+const MOTIVO_NO_CLASIFICADO = "error no clasificado";
+const CODIGO_ERROR_SISTEMA = /^[A-Z0-9_]+$/;
+
+export function motivoDelCli(texto: string): string {
+  return MOTIVOS_CLI.find(([patron]) => patron.test(texto))?.[1] ?? MOTIVO_NO_CLASIFICADO;
+}
+
+// Detalle de un proceso que no se pudo lanzar. Solo lleva el codigo de sistema (p. ej. ENOENT).
+function detalleDeLanzamiento(error: unknown): string {
+  const codigo =
+    typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  return typeof codigo === "string" && CODIGO_ERROR_SISTEMA.test(codigo)
+    ? `No se pudo lanzar el CLI (${codigo})`
+    : "No se pudo lanzar el CLI";
 }
 
 // Lanza el proceso sin shell, escribe la entrada y espera. Nunca rechaza.
@@ -322,7 +347,7 @@ export function ejecutar(
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (error) {
-      resolver({ estado: "fallo", detalle: mensajeError(error), stdout: "", sinProceso: true });
+      resolver({ estado: "fallo", detalle: detalleDeLanzamiento(error), stdout: "", sinProceso: true });
       return;
     }
 
@@ -383,7 +408,7 @@ export function ejecutar(
     hijo.on("error", (error) => {
       terminar({
         estado: "fallo",
-        detalle: mensajeError(error),
+        detalle: detalleDeLanzamiento(error),
         stdout,
         sinProceso: hijo.pid === undefined,
       });
@@ -394,7 +419,7 @@ export function ejecutar(
       } else {
         terminar({
           estado: "fallo",
-          detalle: `Codigo de salida ${String(codigo)}. ${stderr.trim()}`,
+          detalle: `Codigo de salida ${String(codigo)} (${motivoDelCli(stderr)})`,
           stdout,
           sinProceso: false,
         });
@@ -509,8 +534,7 @@ export async function puntuarOferta(
 
   const campos = sobre as { is_error?: unknown; result?: unknown; structured_output?: unknown };
   if (campos.is_error === true) {
-    const motivo = typeof campos.result === "string" ? campos.result : "error reportado por el CLI";
-    return sinPuntuar("error_api", redactar(motivo));
+    return sinPuntuar("error_api", motivoDelCli(typeof campos.result === "string" ? campos.result : ""));
   }
 
   const validado = salidaExtraccionSchema.safeParse(sinCamposAuxiliares(campos.structured_output));
