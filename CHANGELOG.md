@@ -27,6 +27,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 
 ### Cambiado
 - El tope diario de pasadas deja de estar fijo en dos y se configura con `PASADAS_MAX_DIA` (1 a 10, por defecto 2; fuera de rango el worker no arranca), y las pasadas interrumpidas por un reinicio ya no cuentan para el tope. Sin migracion (#285)
+- Barras de desplazamiento discretas en la web, acordes al tema claro y oscuro, con estilo global en `globals.css`. Sin migracion (#290)
 - Las ofertas descartadas por reglas de codigo guardan su motivo en la columna nueva `ofertas.motivo_descarte` (migracion 0010, con `0010_rollback.md`): `descartarPrevio`, `descartarPostExtraccion` y `guardarExtraccionYDescartar` reciben el motivo (razones de `evaluarFiltroPrevio` y del filtro duro, unidas con `; ` y truncadas a 300 caracteres) y solo lo escriben si el descarte se aplica, sin pisar un estado cambiado por el propietario. `/ofertas/[id]` lo muestra como "Motivo del descarte"; las ofertas antiguas siguen sin motivo (#184)
 
 ### Seguridad
