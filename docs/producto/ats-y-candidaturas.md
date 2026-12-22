@@ -21,6 +21,7 @@ Fecha de la investigacion: 2026-12-18. Issue #56. Es documentacion y recomendaci
 
 ### Greenhouse
 
+- Lectura de ofertas: `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true` devuelve el board entero con el HTML de cada oferta en una sola respuesta. El conector admite hasta 20 MiB para esta peticion, frente a los 5 MiB por defecto (#286). Medido el 22-12-2026: Nebius 5,3 MB, Elastic 6,6 MB, Databricks 8,0 MB y Cloudflare 10,0 MB. Si un board supera los 20 MiB, falla la empresa entera.
 - Envio: formulario hospedado por Greenhouse con proteccion anti-spam integrada; tambien formularios propios de la empresa sobre la API, cuyos envios "should be proxied by your own servers". https://docs.greenhouse.io/job-board.html [OF]
 - Endpoint: `POST https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs/{id}` con Basic Auth, donde el usuario es la API key. La clave se gestiona en "API Credentials" de la cuenta de la empresa. https://docs.greenhouse.io/job-board.html [OF]. Que un candidato no pueda usarlo es [inferencia]: la pagina no dice literalmente quien genera la clave.
 - Captcha y limites: reCAPTCHA invisible; puede pedir captcha visible o codigo por correo segun la sensibilidad anti-spam de la empresa y el riesgo de la sesion. https://support.greenhouse.io/hc/en-us/articles/4416552708507 [OF, leido como resumen]. La API indica "Requests may be rate limited" (misma documentacion).
