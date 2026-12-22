@@ -9,6 +9,7 @@ import {
   verificarEvidencias,
   type DatosExtraidos,
 } from "./extraccion.js";
+import { secretosDeEntorno, sanearTexto } from "../incidencias/sanear.js";
 import type { Perfil } from "./perfil.js";
 import {
   ESQUEMA_SALIDA_JSON,
@@ -460,9 +461,11 @@ export async function puntuarOferta(
   const { config } = opciones;
   const entorno = opciones.entorno ?? entornoMinimo(process.env);
   const token = entorno.CLAUDE_CODE_OAUTH_TOKEN;
-  // Oculta el token en cualquier texto que pueda salir al detalle.
+  const secretos = [...secretosDeEntorno(process.env), ...secretosDeEntorno(entorno)];
+  // Oculta el token y los secretos del entorno en cualquier texto que pueda salir al detalle.
+  // Se hace antes de limitarDetalle, para que un secreto cortado por el limite no quede a medias.
   const redactar = (texto: string): string =>
-    token ? texto.split(token).join("[redactado]") : texto;
+    sanearTexto(token ? texto.split(token).join("[redactado]") : texto, secretos);
 
   const argumentos = construirArgumentos({
     modelo: config.modelo,

@@ -2566,7 +2566,7 @@ describe("ejecutarPasada", () => {
 
       await expect(ejecutar()).rejects.toBe(error);
 
-      const persistido = JSON.stringify(repo.finalizarEjecucion.mock.calls);
+      const persistido = JSON.stringify(vi.mocked(repo.finalizarEjecucion).mock.calls);
       expectSinConsulta(persistido, texto);
       expect(persistido).toContain("DrizzleQueryError");
     });
@@ -2649,7 +2649,36 @@ describe("ejecutarPasada", () => {
       expect(resumen.errores[0]?.mensaje).toContain("respuesta rechazada");
       expect(JSON.stringify(resumen.errores)).not.toContain(secreto);
       expect(salidaDeLogs(log)).not.toContain(secreto);
-      expect(JSON.stringify(repo.finalizarEjecucion.mock.calls)).not.toContain(secreto);
+      expect(JSON.stringify(vi.mocked(repo.finalizarEjecucion).mock.calls)).not.toContain(secreto);
+    });
+
+    it("un sin_puntuar con un secreto en el detalle no lo imprime en el aviso ni lo persiste", async () => {
+      const secreto = secretoGenerado();
+      const { ejecutar, log, repo } = montar({
+        empresas: [empresa(1)],
+        conectores: {
+          greenhouse: vi.fn<Conector>(async () => [
+            oferta("1", { titulo: "Ingeniero/a de backend", ubicacion: "Remoto" }),
+          ]),
+        },
+        puntuacion: puntuacion(
+          vi.fn(async (ofertas: OfertaNormalizada[]) =>
+            ofertas.map(() => ({
+              estado: "sin_puntuar" as const,
+              razon: "error_api" as const,
+              detalle: `respuesta rechazada con ${secreto}`,
+            })),
+          ),
+        ),
+        secretos: [secreto],
+      });
+
+      const resumen = await ejecutar();
+
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("sin extraer (error_api): "));
+      expect(salidaDeLogs(log)).not.toContain(secreto);
+      expect(JSON.stringify(resumen.errores)).not.toContain(secreto);
+      expect(JSON.stringify(vi.mocked(repo.finalizarEjecucion).mock.calls)).not.toContain(secreto);
     });
 
     it("sin secretos explicitos usa los del entorno del proceso", async () => {

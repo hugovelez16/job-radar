@@ -1,3 +1,4 @@
+import { describirError } from "../incidencias/paquete.js";
 import type { ClienteTelegram } from "./telegram.js";
 
 // Causas de aviso de error. Cada una tiene su titulo en espanol para el mensaje.
@@ -76,9 +77,8 @@ export function crearAvisador(opciones: OpcionesAvisador): Avisador {
     try {
       await cliente.enviarMensaje(chatId, texto);
     } catch (error) {
-      const motivo = error instanceof Error ? error.message : String(error);
       log.error(
-        `[ERROR] No se pudo enviar el aviso (${causa}): ${sanear(motivo, secretos)}`,
+        `[ERROR] No se pudo enviar el aviso (${causa}): ${describirError(error, secretos).slice(0, 200)}`,
       );
     }
   }

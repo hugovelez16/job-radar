@@ -1,5 +1,7 @@
 // Planificador de pasadas: dos horas fijas al dia en una zona horaria.
 // Regla 9: como mucho dos pasadas al dia.
+import { describirError } from "./incidencias/paquete.js";
+import { secretosDeEntorno } from "./incidencias/sanear.js";
 
 export const HORAS_POR_DEFECTO: readonly string[] = ["08:00", "20:00"];
 export const ZONA_POR_DEFECTO = "Europe/Madrid";
@@ -197,7 +199,7 @@ export function iniciarPlanificador(opciones: OpcionesPlanificador): Planificado
   const onError =
     opciones.onError ??
     ((error: unknown) => {
-      const mensaje = error instanceof Error ? error.message : String(error);
+      const mensaje = describirError(error, secretosDeEntorno(process.env));
       console.error(`[ERROR] Fallo en la pasada programada: ${mensaje}`);
     });
 

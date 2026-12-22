@@ -1,5 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { MAX_LOTE_REEXTRACCION } from "./reextraccion.js";
+import { describirError, sanearDetalle } from "./incidencias/paquete.js";
+import { secretosDeEntorno } from "./incidencias/sanear.js";
 
 // Convierte los argumentos de linea de comandos en ids de oferta. Lanza si no hay ids, si alguno
 // no es un entero positivo, si se repiten o si superan el maximo del lote.
@@ -12,7 +14,7 @@ export function parsearIdsReextraccion(args: string[]): number[] {
   }
   const ids = args.map((arg) => {
     if (!/^[1-9][0-9]*$/.test(arg)) {
-      throw new Error(`[ERROR] Id de oferta no valido: ${arg.slice(0, 40)}`);
+      throw new Error("[ERROR] Id de oferta no valido");
     }
     return Number(arg);
   });
@@ -28,11 +30,13 @@ export async function reextraerADemanda(
   args: string[],
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
+  const secretos = secretosDeEntorno(env);
   let ids: number[];
   try {
     ids = parsearIdsReextraccion(args);
   } catch (error: unknown) {
-    console.error(error instanceof Error ? error.message : String(error));
+    const mensaje = error instanceof Error ? error.message : String(error);
+    console.error(sanearDetalle(mensaje, secretos));
     process.exitCode = 1;
     return;
   }
@@ -74,14 +78,13 @@ export async function reextraerADemanda(
         process.exitCode = 1;
       } else {
         console.warn(
-          `[WARNING] Oferta ${resultado.ofertaId}: sin reextraer (${resultado.razon}): ${resultado.detalle}`,
+          `[WARNING] Oferta ${resultado.ofertaId}: sin reextraer (${resultado.razon}): ${sanearDetalle(resultado.detalle, secretos)}`,
         );
         process.exitCode = 1;
       }
     }
   } catch (error: unknown) {
-    const mensaje = error instanceof Error ? error.message : String(error);
-    console.error(`[ERROR] Fallo en la reextraccion: ${mensaje.slice(0, 300)}`);
+    console.error(`[ERROR] Fallo en la reextraccion: ${describirError(error, secretos)}`);
     process.exitCode = 1;
   } finally {
     await pool.end();

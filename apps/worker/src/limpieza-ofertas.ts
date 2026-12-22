@@ -9,6 +9,8 @@ import type {
 } from "./run.js";
 import type { Perfil } from "./scoring/perfil.js";
 import { evaluarOferta, evaluarRechazoExperiencia } from "./scoring/reglas.js";
+import { describirError, sanearDetalle } from "./incidencias/paquete.js";
+import { secretosDeEntorno } from "./incidencias/sanear.js";
 
 // Limpieza puntual de las ofertas guardadas: aplica las reglas del perfil (descartes, ubicacion,
 // sueldo y, con los datos ya extraidos, anos de experiencia y nivel del puesto) a las ofertas en
@@ -51,17 +53,11 @@ const logPorDefecto: Logger = {
   error: (mensaje) => console.error(mensaje),
 };
 
-// Mensaje seguro de un fallo: solo el nombre del error y, si existe, el codigo de pg.
-// El mensaje de drizzle puede incluir la consulta y sus parametros (texto de la oferta).
+// Mensaje seguro de un fallo: solo la clase y el codigo (descripcion comun de incidencias, sin
+// el texto del mensaje). El mensaje de drizzle y el de los errores ajenos pueden incluir texto
+// de la oferta, asi que nunca se imprime.
 function mensajeSeguro(error: unknown): string {
-  const nombre = error instanceof Error && error.name !== "" ? error.name : "Error";
-  const candidato =
-    (error as { cause?: { code?: unknown } } | null | undefined)?.cause?.code ??
-    (error as { code?: unknown } | null | undefined)?.code;
-  if (typeof candidato === "string" && /^[A-Za-z0-9]{5}$/.test(candidato)) {
-    return `${nombre} (${candidato})`;
-  }
-  return nombre;
+  return describirError(error, secretosDeEntorno(process.env)).split(":")[0] ?? "Error";
 }
 
 // Categoria del primer motivo que no es una senal debil.
@@ -357,8 +353,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   try {
     await limpiezaCli();
   } catch (error: unknown) {
-    const mensaje = error instanceof Error ? error.message : "Error";
-    console.error(mensaje.startsWith("[ERROR]") ? mensaje : `[ERROR] ${mensajeSeguro(error)}`);
+    const mensaje = error instanceof Error ? error.message : String(error);
+    const secretos = secretosDeEntorno(process.env);
+    console.error(
+      mensaje.startsWith("[ERROR]")
+        ? sanearDetalle(mensaje, secretos)
+        : `[ERROR] ${mensajeSeguro(error)}`,
+    );
     process.exit(1);
   }
 }
