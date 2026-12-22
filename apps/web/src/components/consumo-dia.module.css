@@ -1,7 +1,7 @@
 .bloque {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--espacio-bloque);
 }
 
 .titulo {

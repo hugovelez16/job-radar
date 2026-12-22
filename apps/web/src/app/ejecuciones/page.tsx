@@ -14,6 +14,7 @@ import { ListaEjecuciones } from "../../components/lista-ejecuciones";
 import { NOMBRE_COOKIE, obtenerAcceso } from "../../lib/auth/acceso";
 import { obtenerDb } from "../../lib/db";
 import { parsearFiltrosEjecuciones } from "../../lib/ejecuciones/listado";
+import styles from "./page.module.css";
 
 export const dynamic = "force-dynamic";
 
@@ -63,7 +64,7 @@ export default async function EjecucionesPage({ searchParams }: Props) {
   }
 
   return (
-    <>
+    <div className={styles.pagina}>
       <BotonesEjecucion enCurso={enCurso} />
       {consumo ? <ConsumoDia resumen={consumo} /> : null}
       <ListaEjecuciones
@@ -72,6 +73,6 @@ export default async function EjecucionesPage({ searchParams }: Props) {
         pagina={paginaActual}
         porPagina={LIMITE_EJECUCIONES_POR_DEFECTO}
       />
-    </>
+    </div>
   );
 }
