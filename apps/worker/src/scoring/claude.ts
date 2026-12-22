@@ -83,7 +83,7 @@ const MAX_TURNOS = 3;
 const MAX_LLAMADAS_DIA_DEFECTO = 60;
 const TIMEOUT_MS_DEFECTO = 120000;
 // Techos codificados: una variable de entorno no puede subirlos por encima de estos valores.
-const MAX_LLAMADAS_DIA_MAXIMO = 1000;
+const MAX_LLAMADAS_DIA_MAXIMO = 3000;
 const MAX_TOKENS_DIA_MAXIMO = 100000000;
 const TIMEOUT_MS_MAXIMO = 600000;
 const LONGITUD_DETALLE = 300;
