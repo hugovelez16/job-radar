@@ -27,4 +27,5 @@ Que leer segun la tarea:
 | Limpieza puntual de ofertas guardadas con las reglas del perfil y, opcionalmente, con Claude | `docs/operaciones/limpieza-ofertas.md` |
 | Reextraccion bajo demanda de ofertas ya guardadas y referencia viva de la extraccion | `docs/operaciones/reextraccion.md` |
 | API de incidencias de la web: autenticacion, limites y contrato del informe y del estado | `docs/operaciones/api-incidencias.md` |
+| Agente de incidencias: activar, apagar, variables, topes y diagnostico | `docs/operaciones/agente-incidencias.md` |
 | Lo que busca el usuario | `config/perfil.yaml` |

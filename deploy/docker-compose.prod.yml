@@ -58,6 +58,9 @@ services:
       ASISTENTE_ACTIVO: ${ASISTENTE_ACTIVO:-0}
       ASISTENTE_SECRETO_INTERNO: ${ASISTENTE_SECRETO_INTERNO:-}
       ASISTENTE_PUERTO: ${ASISTENTE_PUERTO:-8081}
+      # API de incidencias (ADR-0007). Secreto de al menos 32 caracteres, en los secretos de Komodo.
+      # Vacio (por defecto) la API responde 401 a todo.
+      INCIDENCIAS_API_TOKEN: ${INCIDENCIAS_API_TOKEN:-}
     ports:
       - "${WEB_PORT:-3000}:3000"
 
@@ -107,6 +110,11 @@ services:
       ASISTENTE_MAX_TURNOS: ${ASISTENTE_MAX_TURNOS:-8}
       ASISTENTE_TIMEOUT_MS: ${ASISTENTE_TIMEOUT_MS:-120000}
       ASISTENTE_MODELO: ${ASISTENTE_MODELO:-sonnet}
+      # Agente de incidencias (ADR-0007, docs/operaciones/agente-incidencias.md). Publicas. Se
+      # encienden y apagan con /incidencias on|off en Telegram, no con una variable.
+      INCIDENCIAS_MAX_NUEVOS_HORA: ${INCIDENCIAS_MAX_NUEVOS_HORA:-10}
+      INCIDENCIAS_VENTANA_OBSERVACION_H: ${INCIDENCIAS_VENTANA_OBSERVACION_H:-24}
+      INCIDENCIAS_ESPERA_MAX_MIN: ${INCIDENCIAS_ESPERA_MAX_MIN:-60}
       TZ: Europe/Madrid
 
 volumes:

@@ -60,6 +60,7 @@ El stack `job-radar` se declara en el repositorio `homelab-stacks` (`komodo/stac
 | `JOB_RADAR_TELEGRAM_BOT_TOKEN` | `TELEGRAM_BOT_TOKEN` |
 | `JOB_RADAR_TELEGRAM_CHAT_ID` | `TELEGRAM_CHAT_ID` |
 | `JOB_RADAR_CLAUDE_CODE_OAUTH_TOKEN` | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `JOB_RADAR_INCIDENCIAS_API_TOKEN` | `INCIDENCIAS_API_TOKEN` (opcional, solo web; `openssl rand -hex 32`; ver `agente-incidencias.md`) |
 
 ### Variables opcionales del worker
 
