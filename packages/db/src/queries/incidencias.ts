@@ -8,6 +8,8 @@ import {
   gte,
   inArray,
   isNull,
+  like,
+  ne,
   notInArray,
   or,
   sql,
@@ -24,6 +26,9 @@ import {
 
 /** Clave del ajuste que activa o apaga el agente de incidencias. */
 export const AJUSTE_INCIDENCIAS_ACTIVO = "incidencias_activo";
+
+/** `resultado` de las incidencias escaladas sin diagnosticar por el tope por hora. */
+export const RESULTADO_TOPE_HORA = "agrupada por el tope de incidencias nuevas por hora";
 
 /** Tamano maximo, en bytes, del paquete saneado de una incidencia. */
 const TAMANO_MAXIMO_PAQUETE = 16384;
@@ -176,6 +181,60 @@ export async function contarIncidenciasNuevasDesde(db: Db, desde: Date): Promise
     .from(incidencias)
     .where(gte(incidencias.primeraVez, desde));
   return fila?.total ?? 0;
+}
+
+/**
+ * Indica si otra incidencia del componente sigue en `observando` con un arreglo fusionado
+ * desde `desde` (evento `merge` de la transicion desde `en_pr`).
+ */
+export async function hayArregloEnObservacion(
+  db: Db,
+  datos: { componente: string; desde: Date; excluirId: number },
+): Promise<boolean> {
+  const filas = await db
+    .select({ id: incidencias.id })
+    .from(incidencias)
+    .innerJoin(incidenciasEventos, eq(incidenciasEventos.incidenciaId, incidencias.id))
+    .where(
+      and(
+        eq(incidencias.componente, datos.componente),
+        eq(incidencias.estado, "observando"),
+        ne(incidencias.id, datos.excluirId),
+        eq(incidenciasEventos.tipo, "merge"),
+        like(incidenciasEventos.texto, "estado en\\_pr -> observando%"),
+        gte(incidenciasEventos.creadoEn, datos.desde),
+      ),
+    )
+    .limit(1);
+  return filas.length > 0;
+}
+
+/**
+ * Apaga el agente de incidencias si esta activo y anota el evento `apagado` en la misma
+ * transaccion; true solo para quien lo apaga.
+ */
+export async function apagarAgentePorRegresion(
+  db: Db,
+  datos: { incidenciaId: number; texto: string; ahora?: Date },
+): Promise<boolean> {
+  const ahora = datos.ahora ?? new Date();
+  return db.transaction(async (tx) => {
+    const apagados = await tx
+      .update(ajustes)
+      .set({ valor: "0", actualizadoEn: ahora })
+      .where(and(eq(ajustes.clave, AJUSTE_INCIDENCIAS_ACTIVO), eq(ajustes.valor, "1")))
+      .returning({ clave: ajustes.clave });
+    if (apagados.length === 0) {
+      return false;
+    }
+    await tx.insert(incidenciasEventos).values({
+      incidenciaId: datos.incidenciaId,
+      tipo: "apagado",
+      texto: datos.texto,
+      creadoEn: ahora,
+    });
+    return true;
+  });
 }
 
 /** Suma los intentos de todas las incidencias con el mismo componente y codigo. */

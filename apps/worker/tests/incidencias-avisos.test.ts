@@ -334,6 +334,189 @@ describe("enviarAvisosIncidencias", () => {
   });
 });
 
+const pendientes = (vigiladas: Vigilada[], activo = true) =>
+  avisosPendientes(vigiladas, { ahora: AHORA, esperaMaxMs: HORA_MS, activo, secretos: [] });
+
+describe("avisosPendientes: agente apagado por regresion", () => {
+  const apagado = () => evento({ tipo: "apagado", texto: "apagado por regresion" });
+
+  it.each(["nuevo", "explicado", "resuelta", "ignorada"] as const)(
+    "un evento apagado genera el aviso apagado:<eventoId> en estado %s",
+    (estado) => {
+      const suceso = apagado();
+      const fila = incidencia({ estado, clasificacion: "codigo" });
+
+      expect(claves([{ incidencia: fila, eventos: [suceso] }])).toEqual([`apagado:${suceso.id}`]);
+    },
+  );
+
+  it("avisa aunque el agente este apagado", () => {
+    const suceso = apagado();
+    const vigilada = { incidencia: incidencia(), eventos: [suceso] };
+
+    expect(claves([vigilada], { activo: false })).toEqual([`apagado:${suceso.id}`]);
+  });
+
+  it("cada evento apagado tiene su propio aviso", () => {
+    const primero = apagado();
+    const segundo = apagado();
+
+    expect(claves([{ incidencia: incidencia(), eventos: [primero, segundo] }])).toEqual([
+      `apagado:${primero.id}`,
+      `apagado:${segundo.id}`,
+    ]);
+  });
+
+  it("no repite el aviso ya enviado", () => {
+    const suceso = apagado();
+    const eventos = [suceso, evento({ tipo: "aviso", texto: `apagado:${suceso.id}` })];
+
+    expect(claves([{ incidencia: incidencia(), eventos }])).toEqual([]);
+  });
+
+  it("el mensaje indica que el agente esta apagado, como reactivarlo y la incidencia", () => {
+    const [aviso] = pendientes([
+      { incidencia: incidencia({ id: 42 }), eventos: [apagado()] },
+    ]);
+
+    expect(aviso?.incidenciaId).toBe(42);
+    expect(aviso?.mensaje.texto).toMatch(/apagad/i);
+    expect(aviso?.mensaje.texto).toContain("/incidencias on");
+    expect(aviso?.mensaje.texto).toMatch(/\b42\b/);
+  });
+});
+
+// Mismo texto que RESULTADO_TOPE_HORA de packages/db (su valor lo fija el test de ese paquete).
+const RESULTADO_TOPE = "agrupada por el tope de incidencias nuevas por hora";
+
+const agrupada = (
+  id: number,
+  datos: Parameters<typeof incidencia>[0] = {},
+  eventos: Vigilada["eventos"] = [],
+): Vigilada => ({
+  incidencia: incidencia({ id, estado: "escalada", resultado: RESULTADO_TOPE, ...datos }),
+  eventos,
+});
+
+const avisoTope = (creadoEn: Date) => evento({ tipo: "aviso", texto: "tope", creadoEn });
+
+const soloTope = (vigiladas: Vigilada[]) =>
+  pendientes(vigiladas).filter((aviso) => aviso.clave === "tope");
+
+describe("avisosPendientes: aviso agrupado por el tope por hora", () => {
+  it("las agrupadas no tienen aviso individual de escalada y las demas si", () => {
+    const otra = { incidencia: incidencia({ id: 2, estado: "escalada" }), eventos: [] };
+
+    const avisos = pendientes([agrupada(1), otra]);
+
+    expect(avisos.map((a) => [a.incidenciaId, a.clave])).toEqual([
+      [1, "tope"],
+      [2, "escalada"],
+    ]);
+  });
+
+  it("emite un unico aviso en la candidata de menor id con el numero de agrupadas", () => {
+    const vigiladas = Array.from({ length: 13 }, (_, i) => agrupada(112 - i));
+
+    const avisos = pendientes(vigiladas);
+
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]).toMatchObject({ incidenciaId: 100, clave: "tope" });
+    expect(avisos[0]?.mensaje.texto).toMatch(/\b13\b/);
+  });
+
+  it("el mensaje no incluye ningun texto de las incidencias", () => {
+    const componente = `componente-${randomUUID()}`;
+    const causa = `causa-${randomUUID()}`;
+    const detalle = `detalle-${randomUUID()}`;
+    const vigiladas = [1, 2].map((id) =>
+      agrupada(id, { componente, causaProbable: causa, paquete: { detalle } }),
+    );
+
+    const [aviso] = soloTope(vigiladas);
+
+    expect(aviso).toBeDefined();
+    for (const texto of [componente, causa, detalle]) {
+      expect(aviso?.mensaje.texto).not.toContain(texto);
+    }
+  });
+
+  it("solo cuenta las agrupadas de las ultimas 24 h, con el limite incluido", () => {
+    const recientes = Array.from({ length: 11 }, (_, i) => agrupada(i + 10));
+    const enElLimite = agrupada(30, { primeraVez: hace(DIA_MS) });
+    const antigua = agrupada(1, { primeraVez: hace(DIA_MS + MINUTO_MS) });
+
+    const [aviso] = soloTope([antigua, enElLimite, ...recientes]);
+
+    expect(aviso?.incidenciaId).toBe(10);
+    expect(aviso?.mensaje.texto).toMatch(/\b12\b/);
+  });
+
+  it("sin candidatas no hay aviso", () => {
+    const vigiladas = [
+      agrupada(1, { primeraVez: hace(2 * DIA_MS) }),
+      agrupada(2, { estado: "ignorada" }),
+    ];
+
+    expect(pendientes(vigiladas)).toEqual([]);
+  });
+
+  it.each([0, 30 * MINUTO_MS, HORA_MS])(
+    "no repite el aviso si hubo otro hace %i ms, aunque sea de otra incidencia",
+    (antiguedad) => {
+      const anterior = {
+        incidencia: incidencia({ id: 1, estado: "resuelta" }),
+        eventos: [avisoTope(hace(antiguedad))],
+      };
+
+      expect(soloTope([anterior, agrupada(2)])).toEqual([]);
+    },
+  );
+
+  it("pasada la hora avisa solo de las agrupadas posteriores al ultimo aviso", () => {
+    const yaComunicada = agrupada(1, { primeraVez: hace(3 * HORA_MS) }, [
+      avisoTope(hace(5 * HORA_MS)),
+      avisoTope(hace(2 * HORA_MS)),
+    ]);
+    const intermedia = agrupada(2, { primeraVez: hace(4 * HORA_MS) });
+    const nuevas = Array.from({ length: 12 }, (_, i) =>
+      agrupada(i + 20, { primeraVez: hace(30 * MINUTO_MS) }),
+    );
+
+    const avisos = pendientes([yaComunicada, intermedia, ...nuevas]);
+
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]).toMatchObject({ incidenciaId: 20, clave: "tope" });
+    expect(avisos[0]?.mensaje.texto).toMatch(/\b12\b/);
+  });
+
+  it("pasada la hora sin agrupadas nuevas no hay aviso", () => {
+    const comunicada = agrupada(1, { primeraVez: hace(3 * HORA_MS) }, [
+      avisoTope(hace(2 * HORA_MS)),
+    ]);
+
+    expect(pendientes([comunicada])).toEqual([]);
+  });
+
+  it("enviado el aviso, otra agrupada no genera un segundo mensaje hasta pasada la hora", async () => {
+    const vigiladas = [agrupada(1, { primeraVez: hace(MINUTO_MS) })];
+    const { deps, enviarMensaje } = montar(vigiladas);
+
+    await enviarAvisosIncidencias(deps);
+    vigiladas.push(agrupada(2, { primeraVez: new Date(AHORA.getTime() + MINUTO_MS) }));
+    await enviarAvisosIncidencias(deps);
+
+    expect(enviarMensaje).toHaveBeenCalledTimes(1);
+    expect(deps.reclamarAviso).toHaveBeenCalledWith({ incidenciaId: 1, clave: "tope" });
+
+    deps.ahora = () => new Date(AHORA.getTime() + HORA_MS + MINUTO_MS);
+    await enviarAvisosIncidencias(deps);
+
+    expect(enviarMensaje).toHaveBeenCalledTimes(2);
+    expect(deps.reclamarAviso).toHaveBeenLastCalledWith({ incidenciaId: 2, clave: "tope" });
+  });
+});
+
 describe("iniciarVigilancia", () => {
   afterEach(() => {
     vi.useRealTimers();

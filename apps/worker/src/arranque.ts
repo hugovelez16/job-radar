@@ -3,9 +3,14 @@ import {
   actualizarEstadoEmpresa,
   actualizarEstadoOferta,
   AJUSTE_INCIDENCIAS_ACTIVO,
+  apagarAgentePorRegresion,
   completarAts,
   contarEjecucionesDesde,
+  contarIncidenciasNuevasDesde,
   contarIncidenciasPorEstado,
+  hayArregloEnObservacion,
+  RESULTADO_TOPE_HORA,
+  transicionarIncidencia,
   createDb,
   crearRepositorioPasada,
   crearRepositorioPuntuarPendientes,
@@ -44,6 +49,7 @@ import {
 import { crearComandosIncidencias } from "./incidencias/comandos.js";
 import { avisadorConContexto, contextoDeResumen } from "./incidencias/contexto.js";
 import { crearAvisadorConIncidencias, type AvisadorIncidencias } from "./incidencias/emisor.js";
+import { crearRegistroConFrenos, leerFrenos } from "./incidencias/frenos.js";
 import { describirError } from "./incidencias/paquete.js";
 import { secretosDeEntorno } from "./incidencias/sanear.js";
 import { leerConfigBot, type ConfigBot } from "./bot/config.js";
@@ -207,7 +213,23 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
   // Todo fallo pasa por aqui: avisa por Telegram si hay bot y registra la incidencia (ADR-0007).
   const avisador: AvisadorIncidencias = crearAvisadorConIncidencias({
     avisador: avisadorTelegram,
-    registrar: (datos) => registrarIncidencia(db, datos),
+    // Frenos del agente: apagado por regresion y tope de incidencias nuevas por hora.
+    registrar: crearRegistroConFrenos({
+      registrar: (datos) => registrarIncidencia(db, datos),
+      hayArregloEnObservacion: (datos) => hayArregloEnObservacion(db, datos),
+      apagarAgente: (datos) => apagarAgentePorRegresion(db, datos),
+      contarNuevasDesde: (desde) => contarIncidenciasNuevasDesde(db, desde),
+      agrupar: ({ id, ahora }) =>
+        transicionarIncidencia(db, {
+          id,
+          a: "escalada",
+          de: "nuevo",
+          resultado: RESULTADO_TOPE_HORA,
+          ahora,
+          evento: { tipo: "escalada", texto: "estado nuevo -> escalada (tope por hora)" },
+        }),
+      ...leerFrenos(env, { warn: (mensaje) => console.warn(mensaje) }),
+    }),
     secretos: secretosDeEntorno(env),
     shaImagen: env.BUILD_SHA ?? null,
     ahora: () => new Date(),
