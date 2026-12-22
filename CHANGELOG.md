@@ -36,6 +36,7 @@ Formato basado en Keep a Changelog. Cada PR anade su linea en `[Unreleased]` con
 
 ### Corregido
 - Los boards grandes de Greenhouse ya no fallan la empresa entera: la peticion `jobs?content=true` admite hasta 20 MiB en lugar de los 5 MiB por defecto (#286)
+- La ficha estructurada del detalle de oferta muestra la cita de requisitos una sola vez y las secciones de requisitos ocupan todo el ancho, sin hueco bajo "Idiomas" (#287)
 - Al arrancar, el worker cierra las ejecuciones que un reinicio dejo abiertas (`fin` vacio) con resultado `error` y el mensaje "Pasada interrumpida por un reinicio del worker", de modo que `/ejecuciones` no muestra una ejecucion en curso ni bloquea los botones. Sin migracion (#281)
 - La imagen del worker recibe `BUILD_SHA` en el despliegue, como la web, y las incidencias del worker registran `shaImagen` (#255)
 - El lanzador de arreglos del agente de incidencias (ADR-0007) termina el sandbox completo y borra la copia desechable ante `SIGHUP`, `SIGTERM` o `SIGINT`, borra los restos de ejecuciones anteriores al arrancar y activa `core.hooksPath` en el clon; las pruebas de `bwrap` y `pasta` se saltan si no pueden crear namespaces, un cambio en `scripts/` ejecuta las pruebas en CI y la documentacion indica que el arreglo llega a la LAN (#278)
