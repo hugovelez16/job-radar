@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { argsPasta, argsSandboxArreglo, argsSandboxDiagnostico } from '../../scripts/incidencias/sandbox.mjs';
@@ -142,36 +142,32 @@ test('bwrap: lee dentro de la copia y no ve ficheros fuera de ella', async (t) =
     writeFileSync(ajustes, '{}\n');
     writeFileSync(ficheroFuera, `${secretoFuera}\n`);
 
+    // El binario va montado como /opt/claude: se usa el shell, porque un cat multicall (uutils)
+    // elige la utilidad por argv[0] y fallaria con ese nombre.
+    const shell = realpathSync('/bin/sh');
+    const leer = (ruta) =>
+      spawnSync(
+        'bwrap',
+        argsSandboxDiagnostico({
+          claudeBin: shell,
+          copiaDir: copia,
+          ajustesPath: ajustes,
+          comando: ['-c', 'cat "$1"', 'sh', ruta],
+        }),
+        { encoding: 'utf8', env: MINIMO },
+      );
     const probe = spawnSync(
       'bwrap',
-      argsSandboxDiagnostico({ claudeBin: '/usr/bin/true', copiaDir: copia, ajustesPath: ajustes, comando: [] }),
+      argsSandboxDiagnostico({ claudeBin: shell, copiaDir: copia, ajustesPath: ajustes, comando: ['-c', ':'] }),
       { encoding: 'utf8', env: MINIMO },
     );
     if (probe.status !== 0) return t.skip('bwrap no puede crear namespaces en este entorno');
 
-    const dentro = spawnSync(
-      'bwrap',
-      argsSandboxDiagnostico({
-        claudeBin: '/usr/bin/cat',
-        copiaDir: copia,
-        ajustesPath: ajustes,
-        comando: ['/repo/ok.txt'],
-      }),
-      { encoding: 'utf8', env: MINIMO },
-    );
-    assert.equal(dentro.status, 0, 'debe leer el fichero de la copia');
+    const dentro = leer('/repo/ok.txt');
+    assert.equal(dentro.status, 0, `debe leer el fichero de la copia: ${dentro.stderr}`);
     assert.ok(dentro.stdout.includes(marcaDentro));
 
-    const fuera = spawnSync(
-      'bwrap',
-      argsSandboxDiagnostico({
-        claudeBin: '/usr/bin/cat',
-        copiaDir: copia,
-        ajustesPath: ajustes,
-        comando: [ficheroFuera],
-      }),
-      { encoding: 'utf8', env: MINIMO },
-    );
+    const fuera = leer(ficheroFuera);
     assert.notEqual(fuera.status, 0, 'no debe poder leer fuera de la copia');
     assert.equal(fuera.stdout.includes(secretoFuera), false);
   } finally {
