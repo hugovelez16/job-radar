@@ -10,10 +10,20 @@ import {
 } from "../../tests/helpers";
 import {
   AJUSTE_INCIDENCIAS_ACTIVO,
+  agruparPorTope,
+  apagarAgentePorRegresion,
   calcularHuella,
+  hayArregloEnObservacion,
+  RESULTADO_TOPE_HORA,
   contarIncidenciasNuevasDesde,
+  contarIncidenciasPorEstado,
   contarIntentosCausa,
   ESTADOS_INCIDENCIA,
+  liberarAviso,
+  listarIncidenciasVigiladas,
+  reclamarAviso,
+  reclamarInforme,
+  restaurarInforme,
   guardarAjuste,
   guardarInformeIncidencia,
   listarEventosIncidencia,
@@ -205,6 +215,148 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas del registro de incid
 
       expect(await listarIncidenciasPorEstado(db, "nuevo")).toEqual([]);
     });
+  });
+
+  describe("reaparicion de una incidencia resuelta", () => {
+    const TEXTO_REAPARICION = "reaparicion tras resuelta";
+
+    async function llevarAResuelta(id: number): Promise<void> {
+      await transicionarIncidencia(db, { id, a: "diagnosticando", ahora: AHORA });
+      await transicionarIncidencia(db, { id, a: "explicado", ahora: AHORA });
+      await transicionarIncidencia(db, { id, a: "resuelta", ahora: AHORA });
+    }
+
+    async function eventosReaparicion(id: number) {
+      const eventos = await listarEventosIncidencia(db, id);
+      return eventos
+        .filter((evento) => evento.tipo === "fallo" && evento.texto === TEXTO_REAPARICION)
+        .map((evento) => ({ tipo: evento.tipo, texto: evento.texto }));
+    }
+
+    it("la primera aparicion no es reaparicion", async () => {
+      const primera = await registrarIncidencia(db, datosIncidencia());
+
+      expect(primera.nueva).toBe(true);
+      expect(primera.reaparecida).toBe(false);
+    });
+
+    it("una huella resuelta reaparece: reaparecida true, suma aparicion y conserva resuelta", async () => {
+      const componente = componenteUnico();
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia({ componente }));
+      await llevarAResuelta(incidencia.id);
+
+      const reaparicion = await registrarIncidencia(
+        db,
+        datosIncidencia({ componente, ahora: new Date(AHORA.getTime() + HORA_MS) }),
+      );
+
+      expect(reaparicion.nueva).toBe(false);
+      expect(reaparicion.reaparecida).toBe(true);
+      expect(reaparicion.incidencia.id).toBe(incidencia.id);
+      expect(reaparicion.incidencia.estado).toBe("resuelta");
+      const fila = await obtenerIncidencia(db, incidencia.id);
+      expect(fila?.estado).toBe("resuelta");
+      expect(fila?.apariciones).toBe(2);
+    });
+
+    it("anade un unico evento fallo con el texto fijo aunque reaparezca varias veces", async () => {
+      const componente = componenteUnico();
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia({ componente }));
+      await llevarAResuelta(incidencia.id);
+
+      for (let i = 1; i <= 3; i += 1) {
+        const reaparicion = await registrarIncidencia(
+          db,
+          datosIncidencia({ componente, ahora: new Date(AHORA.getTime() + i * HORA_MS) }),
+        );
+        expect(reaparicion.reaparecida).toBe(true);
+      }
+
+      expect(await eventosReaparicion(incidencia.id)).toEqual([
+        { tipo: "fallo", texto: TEXTO_REAPARICION },
+      ]);
+      expect((await obtenerIncidencia(db, incidencia.id))?.apariciones).toBe(4);
+    });
+
+    it("registros concurrentes de una huella resuelta dan un solo evento y suman todas las apariciones", async () => {
+      const componente = componenteUnico();
+      const { incidencia } = await registrarIncidencia(db, datosIncidencia({ componente }));
+      await llevarAResuelta(incidencia.id);
+
+      const resultados = await Promise.all(
+        Array.from({ length: 5 }, (_, i) =>
+          registrarIncidencia(
+            db,
+            datosIncidencia({ componente, ahora: new Date(AHORA.getTime() + (i + 1) * 1000) }),
+          ),
+        ),
+      );
+
+      expect(resultados.every((resultado) => resultado.reaparecida)).toBe(true);
+      expect(resultados.every((resultado) => resultado.incidencia.estado === "resuelta")).toBe(
+        true,
+      );
+      expect(await eventosReaparicion(incidencia.id)).toHaveLength(1);
+      const fila = await obtenerIncidencia(db, incidencia.id);
+      expect(fila?.estado).toBe("resuelta");
+      expect(fila?.apariciones).toBe(6);
+    });
+
+    it.each([
+      ["nuevo", async () => undefined],
+      [
+        "diagnosticando",
+        async (id: number) => {
+          await transicionarIncidencia(db, { id, a: "diagnosticando", ahora: AHORA });
+        },
+      ],
+      [
+        "explicado",
+        async (id: number) => {
+          await transicionarIncidencia(db, { id, a: "diagnosticando", ahora: AHORA });
+          await transicionarIncidencia(db, { id, a: "explicado", ahora: AHORA });
+        },
+      ],
+      [
+        "observando",
+        async (id: number) => {
+          await transicionarIncidencia(db, { id, a: "diagnosticando", ahora: AHORA });
+          await transicionarIncidencia(db, { id, a: "explicado", ahora: AHORA });
+          await transicionarIncidencia(db, { id, a: "issue_creada", issueNumero: 10, ahora: AHORA });
+          await transicionarIncidencia(db, { id, a: "en_pr", prNumero: 11, ahora: AHORA });
+          await transicionarIncidencia(db, { id, a: "observando", ahora: AHORA });
+        },
+      ],
+      [
+        "escalada",
+        async (id: number) => {
+          await transicionarIncidencia(db, { id, a: "escalada", ahora: AHORA });
+        },
+      ],
+      [
+        "ignorada",
+        async (id: number) => {
+          await transicionarIncidencia(db, { id, a: "ignorada", ahora: AHORA });
+        },
+      ],
+    ])(
+      "en %s no es reaparicion: reaparecida false, estado intacto y sin evento",
+      async (estado, llevar) => {
+        const componente = componenteUnico();
+        const { incidencia } = await registrarIncidencia(db, datosIncidencia({ componente }));
+        await llevar(incidencia.id);
+
+        const otra = await registrarIncidencia(
+          db,
+          datosIncidencia({ componente, ahora: new Date(AHORA.getTime() + HORA_MS) }),
+        );
+
+        expect(otra.nueva).toBe(false);
+        expect(otra.reaparecida).toBe(false);
+        expect(otra.incidencia.estado).toBe(estado);
+        expect(await eventosReaparicion(incidencia.id)).toEqual([]);
+      },
+    );
   });
 
   describe("transiciones de estado", () => {
@@ -436,6 +588,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas del registro de incid
       await registrarIncidencia(db, datosIncidencia({ ahora: new Date("2026-12-20T09:00:00.000Z") }));
 
       expect(await contarIncidenciasNuevasDesde(db, desde)).toBe(2);
+    });
+
+    it("contarIncidenciasNuevasDesde con hasta cuenta solo primeraVez entre desde y hasta, ambos incluidos", async () => {
+      const desde = new Date("2026-12-20T00:00:00.000Z");
+      const hasta = new Date("2026-12-20T12:00:00.000Z");
+      await registrarIncidencia(db, datosIncidencia({ ahora: new Date(desde.getTime() - 1) }));
+      await registrarIncidencia(db, datosIncidencia({ ahora: desde }));
+      await registrarIncidencia(db, datosIncidencia({ ahora: new Date("2026-12-20T06:00:00.000Z") }));
+      await registrarIncidencia(db, datosIncidencia({ ahora: hasta }));
+      await registrarIncidencia(db, datosIncidencia({ ahora: new Date(hasta.getTime() + 1) }));
+
+      expect(await contarIncidenciasNuevasDesde(db, desde, hasta)).toBe(3);
+    });
+
+    it("contarIncidenciasNuevasDesde con hasta sin incidencias en el rango devuelve 0", async () => {
+      await registrarIncidencia(db, datosIncidencia({ ahora: AHORA }));
+
+      expect(
+        await contarIncidenciasNuevasDesde(
+          db,
+          new Date(AHORA.getTime() - HORA_MS),
+          new Date(AHORA.getTime() - 1),
+        ),
+      ).toBe(0);
     });
 
     it("listarIncidenciasPorEstado ordena por ultimaVez asc, id asc y respeta el limite", async () => {
@@ -767,6 +943,489 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas del registro de incid
 
       await guardarAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO, "false", AHORA);
       expect(await obtenerAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO)).toBe("false");
+    });
+  });
+});
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("consultas de aviso por Telegram", () => {
+  let base: TestDb;
+  let db: Db;
+
+  beforeAll(async () => {
+    base = await openTestDb();
+    db = base.db;
+  }, 60_000);
+
+  beforeEach(async () => {
+    await truncateTables(db);
+  });
+
+  afterAll(async () => {
+    await base.close();
+  });
+
+  const DIA_MS = 24 * HORA_MS;
+  const ANTIGUA = new Date(AHORA.getTime() - 30 * DIA_MS);
+  const DESDE = new Date(AHORA.getTime() - 7 * DIA_MS);
+
+  async function crear(ahora: Date = AHORA): Promise<number> {
+    const { incidencia } = await registrarIncidencia(db, datosIncidencia({ ahora }));
+    return incidencia.id;
+  }
+
+  async function avisos(id: number): Promise<string[]> {
+    const eventos = await listarEventosIncidencia(db, id);
+    return eventos.filter((e) => e.tipo === "aviso").map((e) => e.texto);
+  }
+
+  describe("listarIncidenciasVigiladas", () => {
+    it("incluye abiertas, cerradas recientes y con aviso pendiente, ordenadas por id", async () => {
+      const abierta = await crear(ANTIGUA);
+      const cerradaAntigua = await crear(ANTIGUA);
+      await transicionarIncidencia(db, { id: cerradaAntigua, a: "ignorada", ahora: ANTIGUA });
+      const cerradaReciente = await crear(ANTIGUA);
+      await transicionarIncidencia(db, { id: cerradaReciente, a: "ignorada", ahora: AHORA });
+      const pendiente = await crear(ANTIGUA);
+      await guardarInformeIncidencia(db, {
+        id: pendiente,
+        clasificacion: "externo",
+        causaProbable: "causa",
+        explicacion: "explicacion",
+        ahora: ANTIGUA,
+      });
+      await transicionarIncidencia(db, { id: pendiente, a: "ignorada", ahora: ANTIGUA });
+
+      const vigiladas = await listarIncidenciasVigiladas(db, DESDE);
+
+      expect(vigiladas.map((v) => v.incidencia.id)).toEqual([abierta, cerradaReciente, pendiente]);
+    });
+
+    it("trae los eventos de cada incidencia ordenados por fecha e id", async () => {
+      const id = await crear();
+      const otra = await crear();
+      const anotar = (texto: string, ahora: Date) =>
+        registrarEventoIncidencia(db, { incidenciaId: id, tipo: "issue", texto, ahora });
+      await anotar("tercero", new Date(AHORA.getTime() + HORA_MS));
+      await anotar("primero", AHORA);
+      await anotar("segundo", AHORA);
+
+      const vigiladas = await listarIncidenciasVigiladas(db, DESDE);
+
+      expect(vigiladas.map((v) => v.incidencia.id)).toEqual([id, otra]);
+      expect(vigiladas[0]?.eventos.map((e) => e.texto)).toEqual(["primero", "segundo", "tercero"]);
+      expect(vigiladas[1]?.eventos).toEqual([]);
+    });
+
+    it("sin incidencias devuelve una lista vacia", async () => {
+      expect(await listarIncidenciasVigiladas(db, DESDE)).toEqual([]);
+    });
+  });
+
+  describe("reclamarAviso y liberarAviso", () => {
+    it("solo la primera reclamacion de una clave devuelve true", async () => {
+      const id = await crear();
+
+      expect(await reclamarAviso(db, { incidenciaId: id, clave: "escalada" })).toBe(true);
+      expect(await reclamarAviso(db, { incidenciaId: id, clave: "escalada" })).toBe(false);
+      expect(await reclamarAviso(db, { incidenciaId: id, clave: "sin_atender" })).toBe(true);
+      expect(await avisos(id)).toEqual(["escalada", "sin_atender"]);
+    });
+
+    it("dos reclamaciones simultaneas dan un solo true y un solo evento", async () => {
+      const id = await crear();
+
+      const resultados = await Promise.all([
+        reclamarAviso(db, { incidenciaId: id, clave: "escalada" }),
+        reclamarAviso(db, { incidenciaId: id, clave: "escalada" }),
+      ]);
+
+      expect(resultados.filter(Boolean)).toHaveLength(1);
+      expect(await avisos(id)).toHaveLength(1);
+    });
+
+    it("la misma clave es independiente entre incidencias", async () => {
+      const primera = await crear();
+      const segunda = await crear();
+
+      expect(await reclamarAviso(db, { incidenciaId: primera, clave: "escalada" })).toBe(true);
+      expect(await reclamarAviso(db, { incidenciaId: segunda, clave: "escalada" })).toBe(true);
+    });
+
+    it("una incidencia inexistente devuelve false", async () => {
+      expect(await reclamarAviso(db, { incidenciaId: 2_147_000_000, clave: "escalada" })).toBe(
+        false,
+      );
+    });
+
+    it("liberarAviso borra solo ese aviso y permite reclamarlo de nuevo", async () => {
+      const id = await crear();
+      await registrarEventoIncidencia(db, { incidenciaId: id, tipo: "issue", texto: "escalada" });
+      await reclamarAviso(db, { incidenciaId: id, clave: "escalada" });
+      await reclamarAviso(db, { incidenciaId: id, clave: "sin_atender" });
+
+      await liberarAviso(db, { incidenciaId: id, clave: "escalada" });
+
+      expect(await avisos(id)).toEqual(["sin_atender"]);
+      expect(await listarEventosIncidencia(db, id)).toHaveLength(2);
+      expect(await reclamarAviso(db, { incidenciaId: id, clave: "escalada" })).toBe(true);
+    });
+  });
+
+  describe("reclamarInforme y restaurarInforme", () => {
+    async function conInforme(): Promise<number> {
+      const id = await crear();
+      await guardarInformeIncidencia(db, {
+        id,
+        clasificacion: "codigo",
+        causaProbable: "causa",
+        explicacion: "explicacion",
+        ahora: AHORA,
+      });
+      return id;
+    }
+
+    it("reclama una sola vez, tambien en paralelo, y restaurar lo devuelve", async () => {
+      const id = await conInforme();
+
+      const resultados = await Promise.all([reclamarInforme(db, id), reclamarInforme(db, id)]);
+      expect(resultados.filter(Boolean)).toHaveLength(1);
+      expect((await obtenerIncidencia(db, id))?.avisoPendiente).toBe(false);
+
+      await restaurarInforme(db, id);
+      expect((await obtenerIncidencia(db, id))?.avisoPendiente).toBe(true);
+      expect(await reclamarInforme(db, id)).toBe(true);
+    });
+
+    it("sin aviso pendiente o sin incidencia devuelve false", async () => {
+      const id = await crear();
+
+      expect(await reclamarInforme(db, id)).toBe(false);
+      expect(await reclamarInforme(db, 2_147_000_000)).toBe(false);
+    });
+  });
+
+  describe("contarIncidenciasPorEstado", () => {
+    it("sin incidencias devuelve un objeto vacio", async () => {
+      expect(await contarIncidenciasPorEstado(db)).toEqual({});
+    });
+
+    it("cuenta como numeros solo los estados presentes", async () => {
+      await crear();
+      await crear();
+      const id = await crear();
+      await transicionarIncidencia(db, { id, a: "escalada", ahora: AHORA });
+
+      expect(await contarIncidenciasPorEstado(db)).toEqual({ nuevo: 2, escalada: 1 });
+    });
+  });
+});
+
+describe("RESULTADO_TOPE_HORA (sin base de datos)", () => {
+  it("es el texto fijo de las incidencias agrupadas", () => {
+    expect(RESULTADO_TOPE_HORA).toBe("agrupada por el tope de incidencias nuevas por hora");
+  });
+});
+
+describe("agruparPorTope se exporta desde @job-radar/db (sin base de datos)", () => {
+  it("el indice del paquete reexporta agruparPorTope como funcion", async () => {
+    const indice = await import("../index");
+
+    expect(typeof indice.agruparPorTope).toBe("function");
+  });
+});
+
+type EstadoPrueba = (typeof ESTADOS_INCIDENCIA)[number];
+
+// Camino de transiciones validas que lleva una incidencia nueva a cada estado.
+const CAMINO_HASTA: Record<EstadoPrueba, readonly EstadoPrueba[]> = {
+  nuevo: [],
+  diagnosticando: ["diagnosticando"],
+  explicado: ["diagnosticando", "explicado"],
+  issue_creada: ["diagnosticando", "explicado", "issue_creada"],
+  en_pr: ["diagnosticando", "explicado", "issue_creada", "en_pr"],
+  observando: ["diagnosticando", "explicado", "issue_creada", "en_pr", "observando"],
+  resuelta: ["diagnosticando", "explicado", "resuelta"],
+  escalada: ["escalada"],
+  ignorada: ["ignorada"],
+};
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("agruparPorTope", () => {
+  let base: TestDb;
+  let db: Db;
+  const AHORA_TOPE = new Date(AHORA.getTime() + HORA_MS);
+
+  beforeAll(async () => {
+    base = await openTestDb();
+    db = base.db;
+  }, 60_000);
+
+  beforeEach(async () => {
+    await truncateTables(db);
+  });
+
+  afterAll(async () => {
+    await base.close();
+  });
+
+  async function en(estado: EstadoPrueba): Promise<number> {
+    const { incidencia } = await registrarIncidencia(db, datosIncidencia());
+    for (const a of CAMINO_HASTA[estado]) {
+      await transicionarIncidencia(db, {
+        id: incidencia.id,
+        a,
+        ahora: AHORA,
+        issueNumero: 10,
+        prNumero: 11,
+      });
+    }
+    return incidencia.id;
+  }
+
+  it.each(["nuevo", "diagnosticando"] as const)(
+    "una incidencia en %s pasa a escalada con el resultado del tope y actualizadaEn = ahora",
+    async (estado) => {
+      const id = await en(estado);
+
+      expect(await agruparPorTope(db, { id, ahora: AHORA_TOPE })).toBe(true);
+
+      const fila = await obtenerIncidencia(db, id);
+      expect(fila).toMatchObject({ estado: "escalada", resultado: RESULTADO_TOPE_HORA });
+      expect(fila?.actualizadaEn).toEqual(AHORA_TOPE);
+    },
+  );
+
+  it.each(["nuevo", "diagnosticando"] as const)(
+    "desde %s anota un evento escalada con el estado previo en el texto",
+    async (estado) => {
+      const id = await en(estado);
+
+      await agruparPorTope(db, { id, ahora: AHORA_TOPE });
+
+      const escaladas = (await listarEventosIncidencia(db, id)).filter(
+        (evento) => evento.tipo === "escalada",
+      );
+      expect(escaladas).toHaveLength(1);
+      expect(escaladas[0]?.texto).toBe(`estado ${estado} -> escalada (tope por hora)`);
+    },
+  );
+
+  it.each(["explicado", "issue_creada", "en_pr", "observando", "resuelta", "escalada", "ignorada"] as const)(
+    "en %s no cambia la incidencia ni anota eventos y devuelve false",
+    async (estado) => {
+      const id = await en(estado);
+      const antes = await obtenerIncidencia(db, id);
+      const eventosAntes = await listarEventosIncidencia(db, id);
+
+      expect(await agruparPorTope(db, { id, ahora: AHORA_TOPE })).toBe(false);
+
+      expect(await obtenerIncidencia(db, id)).toEqual(antes);
+      expect(await listarEventosIncidencia(db, id)).toEqual(eventosAntes);
+    },
+  );
+
+  it("una incidencia inexistente devuelve false", async () => {
+    expect(await agruparPorTope(db, { id: 999_999, ahora: AHORA_TOPE })).toBe(false);
+  });
+});
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("frenos del agente de incidencias", () => {
+  let base: TestDb;
+  let db: Db;
+
+  beforeAll(async () => {
+    base = await openTestDb();
+    db = base.db;
+  }, 60_000);
+
+  beforeEach(async () => {
+    await truncateTables(db);
+  });
+
+  afterAll(async () => {
+    await base.close();
+  });
+
+  async function crear(componente: string = componenteUnico()): Promise<number> {
+    const { incidencia } = await registrarIncidencia(
+      db,
+      datosIncidencia({ componente, codigo: `E_${randomUUID()}` }),
+    );
+    return incidencia.id;
+  }
+
+  describe("hayArregloEnObservacion", () => {
+    const DESDE = new Date(AHORA.getTime() - 24 * HORA_MS);
+
+    // Lleva la incidencia a `observando` con el mismo evento que escribe la API.
+    async function enObservacion(
+      componente: string,
+      fusionadoEn: Date = AHORA,
+      evento: { tipo: "merge" | "diagnostico"; texto: string } | null = {
+        tipo: "merge",
+        texto: "estado en_pr -> observando (api)",
+      },
+    ): Promise<number> {
+      const id = await crear(componente);
+      const paso = { id, ahora: fusionadoEn };
+      await transicionarIncidencia(db, { ...paso, a: "diagnosticando" });
+      await transicionarIncidencia(db, { ...paso, a: "explicado" });
+      await transicionarIncidencia(db, { ...paso, a: "issue_creada", issueNumero: 10 });
+      await transicionarIncidencia(db, { ...paso, a: "en_pr", prNumero: 11 });
+      await transicionarIncidencia(db, {
+        ...paso,
+        a: "observando",
+        ...(evento !== null && { evento }),
+      });
+      return id;
+    }
+
+    const consultar = (componente: string, excluirId = 0, hasta: Date = AHORA) =>
+      hayArregloEnObservacion(db, { componente, desde: DESDE, hasta, excluirId });
+
+    it("sin incidencias devuelve false", async () => {
+      expect(await consultar(componenteUnico())).toBe(false);
+    });
+
+    it("es true con otra incidencia del componente en observacion", async () => {
+      const componente = componenteUnico();
+      await enObservacion(componente);
+      const nueva = await crear(componente);
+
+      expect(await consultar(componente, nueva)).toBe(true);
+    });
+
+    it("incluye el merge ocurrido exactamente en desde y excluye el anterior", async () => {
+      const enElLimite = componenteUnico();
+      const anterior = componenteUnico();
+      await enObservacion(enElLimite, DESDE);
+      await enObservacion(anterior, new Date(DESDE.getTime() - 1));
+
+      expect(await consultar(enElLimite)).toBe(true);
+      expect(await consultar(anterior)).toBe(false);
+    });
+
+    it("ignora otros componentes", async () => {
+      await enObservacion(componenteUnico());
+
+      expect(await consultar(componenteUnico())).toBe(false);
+    });
+
+    it("ignora la incidencia excluida", async () => {
+      const componente = componenteUnico();
+      const id = await enObservacion(componente);
+
+      expect(await consultar(componente, id)).toBe(false);
+    });
+
+    it.each(["resuelta", "issue_creada", "escalada", "ignorada"] as const)(
+      "sigue contando el arreglo si la incidencia ya esta en %s",
+      async (estado) => {
+        const componente = componenteUnico();
+        const id = await enObservacion(componente);
+        await transicionarIncidencia(db, {
+          id,
+          a: estado,
+          ahora: AHORA,
+          ...(estado === "issue_creada" && { issueNumero: 10 }),
+          evento: { tipo: "merge", texto: `estado observando -> ${estado} (api)` },
+        });
+
+        expect(await consultar(componente)).toBe(true);
+      },
+    );
+
+    it("incluye el merge ocurrido exactamente en hasta y excluye el posterior", async () => {
+      const enElLimite = componenteUnico();
+      const posterior = componenteUnico();
+      await enObservacion(enElLimite, AHORA);
+      await enObservacion(posterior, new Date(AHORA.getTime() + 1));
+
+      expect(await consultar(enElLimite)).toBe(true);
+      expect(await consultar(posterior)).toBe(false);
+    });
+
+    it("en en_pr sin evento merge devuelve false", async () => {
+      const componente = componenteUnico();
+      const id = await crear(componente);
+      const paso = { id, ahora: AHORA };
+      await transicionarIncidencia(db, { ...paso, a: "diagnosticando" });
+      await transicionarIncidencia(db, { ...paso, a: "explicado" });
+      await transicionarIncidencia(db, { ...paso, a: "issue_creada", issueNumero: 10 });
+      await transicionarIncidencia(db, { ...paso, a: "en_pr", prNumero: 11 });
+
+      expect(await consultar(componente)).toBe(false);
+    });
+
+    it.each([
+      ["sin evento", null],
+      ["con un evento de otro tipo", { tipo: "diagnostico", texto: "estado en_pr -> observando" }],
+      ["con un merge de otra transicion", { tipo: "merge", texto: "estado en_pr -> resuelta" }],
+    ] as const)("en observando %s devuelve false", async (_caso, evento) => {
+      const componente = componenteUnico();
+      await enObservacion(componente, AHORA, evento);
+
+      expect(await consultar(componente)).toBe(false);
+    });
+  });
+
+  describe("apagarAgentePorRegresion", () => {
+    const TEXTO = "apagado por regresion";
+
+    const apagados = async (id: number) =>
+      (await listarEventosIncidencia(db, id)).filter((e) => e.tipo === "apagado");
+
+    it("con el agente activo lo apaga, anota el evento y devuelve true", async () => {
+      const id = await crear();
+      await guardarAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO, "1", AHORA);
+
+      const apagado = await apagarAgentePorRegresion(db, {
+        incidenciaId: id,
+        texto: TEXTO,
+        ahora: AHORA,
+      });
+
+      expect(apagado).toBe(true);
+      expect(await obtenerAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO)).toBe("0");
+      const eventos = await apagados(id);
+      expect(eventos).toHaveLength(1);
+      expect(eventos[0]).toMatchObject({ texto: TEXTO, creadoEn: AHORA });
+    });
+
+    it.each([null, "0"])("con el ajuste en %s devuelve false sin evento", async (valor) => {
+      const id = await crear();
+      if (valor !== null) {
+        await guardarAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO, valor, AHORA);
+      }
+
+      expect(await apagarAgentePorRegresion(db, { incidenciaId: id, texto: TEXTO })).toBe(false);
+      expect(await obtenerAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO)).toBe(valor);
+      expect(await apagados(id)).toEqual([]);
+    });
+
+    it("dos llamadas simultaneas dan exactamente un true y un evento", async () => {
+      const primera = await crear();
+      const segunda = await crear();
+      await guardarAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO, "1", AHORA);
+
+      const resultados = await Promise.all([
+        apagarAgentePorRegresion(db, { incidenciaId: primera, texto: TEXTO }),
+        apagarAgentePorRegresion(db, { incidenciaId: segunda, texto: TEXTO }),
+      ]);
+
+      expect(resultados.filter(Boolean)).toHaveLength(1);
+      expect([...(await apagados(primera)), ...(await apagados(segunda))]).toHaveLength(1);
+    });
+
+    it("si el evento no se puede insertar el agente sigue activo", async () => {
+      const id = await crear();
+      await guardarAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO, "1", AHORA);
+
+      await expect(
+        apagarAgentePorRegresion(db, { incidenciaId: id, texto: "x".repeat(501) }),
+      ).rejects.toThrow();
+
+      expect(await obtenerAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO)).toBe("1");
+      expect(await apagados(id)).toEqual([]);
     });
   });
 });

@@ -1,9 +1,11 @@
 import { pathToFileURL } from "node:url";
+import { describirError, sanearDetalle } from "./incidencias/paquete.js";
+import { secretosDeEntorno } from "./incidencias/sanear.js";
 
-// Oculta el token del bot (variable de entorno, recortado) en un texto; si esta vacio no hace nada.
-function sanearToken(texto: string): string {
-  const token = (process.env.TELEGRAM_BOT_TOKEN ?? "").trim();
-  return token === "" ? texto : texto.split(token).join("***");
+// Secretos del entorno, el token del bot recortado y el del config del bot si no estan vacios.
+function secretosDePasada(env: NodeJS.ProcessEnv, tokenBot?: string): string[] {
+  const extra = [env.TELEGRAM_BOT_TOKEN?.trim(), tokenBot?.trim()];
+  return [...secretosDeEntorno(env), ...extra.filter((valor): valor is string => !!valor)];
 }
 
 // Pasada a demanda: una sola pasada fuera de horario, respetando el cupo diario.
@@ -63,13 +65,8 @@ export async function pasadaADemanda(env: NodeJS.ProcessEnv = process.env): Prom
       },
     });
   } catch (error: unknown) {
-    const mensaje = error instanceof Error ? error.message : String(error);
-    const saneado = sanearToken(
-      configBot === null || configBot.token === ""
-        ? mensaje
-        : mensaje.split(configBot.token).join("***"),
-    );
-    console.error(`[ERROR] Fallo en la pasada a demanda: ${saneado}`);
+    const secretos = secretosDePasada(env, configBot?.token);
+    console.error(`[ERROR] Fallo en la pasada a demanda: ${describirError(error, secretos)}`);
     process.exitCode = 1;
   } finally {
     await pool.end();
@@ -80,8 +77,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   try {
     await pasadaADemanda();
   } catch (error: unknown) {
-    const mensaje = sanearToken(error instanceof Error ? error.message : String(error));
-    console.error(mensaje.startsWith("[ERROR]") ? mensaje : `[ERROR] ${mensaje}`);
+    const secretos = secretosDePasada(process.env);
+    const mensaje = error instanceof Error ? error.message : String(error);
+    console.error(
+      mensaje.startsWith("[ERROR]")
+        ? sanearDetalle(mensaje, secretos)
+        : `[ERROR] ${describirError(error, secretos)}`,
+    );
     process.exit(1);
   }
 }

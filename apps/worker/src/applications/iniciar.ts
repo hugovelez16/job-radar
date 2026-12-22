@@ -20,6 +20,8 @@ import {
 import { stringify } from "yaml";
 import type { AccionesCandidatura } from "../bot/callbacks.js";
 import type { ClienteTelegram } from "../bot/telegram.js";
+import { describirError, sanearDetalle } from "../incidencias/paquete.js";
+import { secretosDeEntorno } from "../incidencias/sanear.js";
 import { cargarLimitesCandidaturas } from "../mail/limites.js";
 import { iniciarServicioCorreo } from "../mail/servicio.js";
 import type { DependenciasPuntuacion } from "../run.js";
@@ -40,31 +42,6 @@ export interface OpcionesIniciarCandidaturas {
   cliente: ClienteTelegram;
   chatId: string;
   puntuacion: DependenciasPuntuacion | null;
-}
-
-const VARIABLES_SECRETAS = [
-  "JOB_RADAR_SMTP_HOST",
-  "JOB_RADAR_SMTP_USER",
-  "JOB_RADAR_SMTP_PASS",
-  "JOB_RADAR_SMTP_FROM",
-  "JOB_RADAR_CV_PATH",
-  "JOB_RADAR_CV_TEXTO_PATH",
-] as const;
-
-// Los errores de configuracion de mail/ nombran la variable sin su valor. Aun asi se
-// eliminan los valores conocidos y, si el mensaje no tiene ese formato, solo sale el nombre.
-function describirError(error: unknown, env: NodeJS.ProcessEnv): string {
-  if (!(error instanceof Error) || !error.message.startsWith("[ERROR] ")) {
-    return error instanceof Error ? error.name : "Error";
-  }
-  let mensaje = error.message;
-  for (const variable of VARIABLES_SECRETAS) {
-    const valor = env[variable]?.trim();
-    if (valor) {
-      mensaje = mensaje.split(valor).join("***");
-    }
-  }
-  return mensaje;
 }
 
 // Lee el texto plano del CV. Lanza un error con mensaje fijo si no es legible, esta vacio
@@ -164,9 +141,12 @@ export async function iniciarCandidaturas(
     console.log("[INFO] Envio de candidaturas por correo activado");
     return { acciones, cerrar: () => servicio.cerrar() };
   } catch (error) {
-    console.error(
-      `[ERROR] Envio de candidaturas desactivado: ${describirError(error, env)}`,
-    );
+    const secretos = secretosDeEntorno(env);
+    const mensaje = error instanceof Error ? error.message : String(error);
+    const detalle = mensaje.startsWith("[ERROR] ")
+      ? sanearDetalle(mensaje, secretos)
+      : describirError(error, secretos);
+    console.error(`[ERROR] Envio de candidaturas desactivado: ${detalle}`);
     return null;
   }
 }

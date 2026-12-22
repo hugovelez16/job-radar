@@ -12,6 +12,8 @@ import type { Perfil } from "./scoring/perfil.js";
 import { repartirPorEmpresa } from "./scoring/reparto.js";
 import { MOTIVO_CRIBADO, type FuncionCribar } from "./scoring/cribado.js";
 import { evaluarFiltroPrevio } from "./scoring/reglas.js";
+import { describirError, sanearDetalle } from "./incidencias/paquete.js";
+import { secretosDeEntorno } from "./incidencias/sanear.js";
 
 const PAUSA_POR_DEFECTO_MS = 5000;
 const DIAS_CERO_OFERTAS_POR_DEFECTO = 3;
@@ -154,6 +156,8 @@ export interface DependenciasPasada {
   diasPendientes?: number;
   // Sin esta dependencia la pasada no puntua: las ofertas nuevas cuentan como sin puntuar.
   puntuacion?: DependenciasPuntuacion;
+  // Valores a ocultar en los errores impresos o persistidos. Por defecto, los del entorno del proceso.
+  secretos?: readonly string[];
 }
 
 export interface ResumenPasada {
@@ -192,10 +196,6 @@ const logPorDefecto: Logger = {
   warn: (mensaje) => console.warn(mensaje),
   error: (mensaje) => console.error(mensaje),
 };
-
-function mensajeDe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 // Mensaje seguro de un fallo de escritura en base de datos: drizzle incluye en
 // error.message la consulta y sus parametros (texto de la oferta o del modelo), asi
@@ -323,6 +323,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
   const pausaMs = deps.pausaMs ?? PAUSA_POR_DEFECTO_MS;
   const diasCeroOfertas = deps.diasCeroOfertas ?? DIAS_CERO_OFERTAS_POR_DEFECTO;
   const diasPendientes = deps.diasPendientes ?? DIAS_PENDIENTES_POR_DEFECTO;
+  const secretos = deps.secretos ?? secretosDeEntorno(process.env);
 
   const inicio = ahora();
   const ejecucionId = await repo.iniciarEjecucion(inicio);
@@ -332,7 +333,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     empresas = await repo.listarEmpresasAprobadas();
   } catch (error) {
     // Se cierra la ejecucion para no dejarla abierta y se relanza el error original.
-    const mensaje = mensajeDe(error);
+    const mensaje = describirError(error, secretos);
     await repo.finalizarEjecucion(ejecucionId, ahora(), "error", [{ empresaId: 0, mensaje }]);
     throw error;
   }
@@ -387,7 +388,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
         new Date(inicio.getTime() - diasPendientes * DIA_MS),
       );
     } catch (error) {
-      registrarErrorPuntuacion(0, `Pendientes sin consultar: ${mensajeDe(error)}`);
+      registrarErrorPuntuacion(0, `Pendientes sin consultar: ${describirError(error, secretos)}`);
       return [];
     }
 
@@ -524,7 +525,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
         claudeFallos++;
         registrarErrorPuntuacion(
           candidata.empresaId,
-          `Oferta ${candidata.ofertaId} sin puntuar: ${mensajeDe(error)}`,
+          `Oferta ${candidata.ofertaId} sin puntuar: ${describirError(error, secretos)}`,
         );
         await registrarIntentoFallido(candidata);
       }
@@ -619,7 +620,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
         continue;
       }
       claudeFallos++;
-      const mensaje = `[WARNING] Oferta ${candidata.ofertaId} sin extraer (${resultado.razon}): ${resultado.detalle}`;
+      const mensaje = `[WARNING] Oferta ${candidata.ofertaId} sin extraer (${resultado.razon}): ${sanearDetalle(resultado.detalle, secretos)}`;
       errores.push({ empresaId: candidata.empresaId, mensaje });
       log.warn(mensaje);
       await registrarIntentoFallido(candidata);
@@ -657,7 +658,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
         omitidas = salida.omitidas;
       }
     } catch (error) {
-      registrarFallo(empresa.id, mensajeDe(error));
+      registrarFallo(empresa.id, describirError(error, secretos));
       continue;
     }
 
@@ -695,7 +696,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
       }
       ofertasDesaparecidas += await repo.marcarDesaparecidas(empresa.id, inicio);
     } catch (error) {
-      registrarFallo(empresa.id, mensajeDe(error));
+      registrarFallo(empresa.id, describirError(error, secretos));
     }
   }
 

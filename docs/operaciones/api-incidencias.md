@@ -30,6 +30,7 @@ Los textos no admiten saltos de linea, caracteres de control o invisibles ni URL
 - `ignorada` no se puede pedir por la API.
 - `issueNumero` solo acompana a `issue_creada`, `prNumero` a `en_pr` y `shaArreglo` (40 hexadecimales, obligatorio) a `observando`.
 - `resuelta` solo se admite desde `observando` con PR y commit de merge (ADR-0007): el token no puede cerrar una incidencia sin PR fusionado. La fusion del PR la atestigua el agente: la web no consulta GitHub.
+- El cierre de una incidencia sin PR (desde `explicado` o `escalada`) lo hace el propietario con `/incidencia <id> resuelta` en Telegram; la API no lo admite. Si una incidencia `resuelta` vuelve a registrarse, el worker anota un evento `fallo` con el texto `reaparicion tras resuelta` y envia un unico aviso: no la reabre ni la diagnostica.
 - Si el estado cambia entre la lectura y la escritura, responde 409. El cambio de estado y su evento se guardan en la misma transaccion.
 
 Cada escritura deja una fila en `incidencias_eventos`. Las lecturas de `pendientes` no se registran.

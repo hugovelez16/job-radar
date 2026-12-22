@@ -2,19 +2,38 @@ import { readFileSync } from "node:fs";
 import {
   actualizarEstadoEmpresa,
   actualizarEstadoOferta,
+  AJUSTE_INCIDENCIAS_ACTIVO,
+  agruparPorTope,
+  apagarAgentePorRegresion,
   completarAts,
   contarEjecucionesDesde,
+  contarIncidenciasNuevasDesde,
+  contarIncidenciasPorEstado,
+  hayArregloEnObservacion,
   createDb,
   crearRepositorioPasada,
   crearRepositorioPuntuarPendientes,
+  guardarAjuste,
   insertarEmpresaCandidata,
   insertarEmpresaSemilla,
+  liberarAviso,
   listarCandidatasDesde,
   listarEmpresasSinAts,
+  listarEventosIncidencia,
+  listarIncidenciasVigiladas,
   listarNombresEmpresas,
   listarOfertasNuevasDesde,
+  obtenerAjuste,
+  obtenerIncidencia,
   obtenerOfertaParaCandidatura,
+  reclamarAviso,
+  reclamarInforme,
   registrarIncidencia,
+  restaurarInforme,
+  resumirConsumoDesde,
+  transicionarIncidencia,
+  TransicionIncidenciaInvalidaError,
+  type EstadoIncidencia,
 } from "@job-radar/db";
 import { parse } from "yaml";
 import { descubrirEmpresas } from "./discovery/descubrir.js";
@@ -24,8 +43,15 @@ import { esPasadaDeDescubrimiento } from "./discovery/semanal.js";
 import { sondearAts } from "./discovery/sondear-ats.js";
 import { avisarResultadoPasada, causaDeErrorPasada } from "./avisos-pasada.js";
 import { crearAvisador, ventanaAvisosMs, type Avisador } from "./bot/avisar-error.js";
+import {
+  enviarAvisosIncidencias,
+  iniciarVigilancia,
+  leerEsperaMaxMs,
+} from "./incidencias/avisos.js";
+import { crearComandosIncidencias } from "./incidencias/comandos.js";
 import { avisadorConContexto, contextoDeResumen } from "./incidencias/contexto.js";
 import { crearAvisadorConIncidencias, type AvisadorIncidencias } from "./incidencias/emisor.js";
+import { crearRegistroConFrenos, leerFrenos } from "./incidencias/frenos.js";
 import { describirError } from "./incidencias/paquete.js";
 import { secretosDeEntorno } from "./incidencias/sanear.js";
 import { leerConfigBot, type ConfigBot } from "./bot/config.js";
@@ -97,6 +123,28 @@ async function ejecutarDescubrimiento(
     console.error(
       `[ERROR] Fallo en el descubrimiento de empresas: ${describirError(error, secretos)}`,
     );
+  }
+}
+
+// Cierre de una incidencia por el propietario (`/incidencia <id> resuelta`). El evento `aviso`
+// es deliberado: no genera aviso de cambio de estado. Devuelve false si cambio de estado antes.
+async function cerrarIncidenciaPropietario(
+  db: ReturnType<typeof createDb>["db"],
+  datos: { id: number; estado: EstadoIncidencia },
+): Promise<boolean> {
+  try {
+    await transicionarIncidencia(db, {
+      id: datos.id,
+      a: "resuelta",
+      de: datos.estado,
+      evento: { tipo: "aviso", texto: "cierre del propietario" },
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof TransicionIncidenciaInvalidaError) {
+      return false;
+    }
+    throw error;
   }
 }
 
@@ -189,7 +237,16 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
   // Todo fallo pasa por aqui: avisa por Telegram si hay bot y registra la incidencia (ADR-0007).
   const avisador: AvisadorIncidencias = crearAvisadorConIncidencias({
     avisador: avisadorTelegram,
-    registrar: (datos) => registrarIncidencia(db, datos),
+    // Frenos del agente: apagado por regresion y tope de incidencias nuevas por hora.
+    registrar: crearRegistroConFrenos({
+      registrar: (datos) => registrarIncidencia(db, datos),
+      hayArregloEnObservacion: (datos) => hayArregloEnObservacion(db, datos),
+      apagarAgente: (datos) => apagarAgentePorRegresion(db, datos),
+      contarNuevasDesde: (desde, hasta) => contarIncidenciasNuevasDesde(db, desde, hasta),
+      agrupar: ({ id, ahora }) => agruparPorTope(db, { id, ahora }),
+      log: { warn: (mensaje) => console.warn(mensaje) },
+      ...leerFrenos(env, { warn: (mensaje) => console.warn(mensaje) }),
+    }),
     secretos: secretosDeEntorno(env),
     shaImagen: env.BUILD_SHA ?? null,
     ahora: () => new Date(),
@@ -225,6 +282,52 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
           puntuacion,
         });
 
+  // Avisos y comandos del agente de incidencias (ADR-0007). Solo con el bot activo.
+  const leerIncidenciasActivas = async (): Promise<boolean> =>
+    (await obtenerAjuste(db, AJUSTE_INCIDENCIAS_ACTIVO)) === "1";
+  const telegramIncidencias =
+    configBot === null
+      ? null
+      : {
+          cliente: crearClienteTelegram({ token: configBot.token }),
+          chatId: configBot.chatId,
+          secretos: secretosDeEntorno(env),
+          leerActivo: leerIncidenciasActivas,
+          ahora: () => new Date(),
+        };
+  const comandosIncidencias =
+    telegramIncidencias === null
+      ? undefined
+      : crearComandosIncidencias({
+          ...telegramIncidencias,
+          obtenerIncidencia: (id) => obtenerIncidencia(db, id),
+          listarEventos: (id) => listarEventosIncidencia(db, id),
+          guardarAjuste: (clave, valor) => guardarAjuste(db, clave, valor),
+          contarPorEstado: () => contarIncidenciasPorEstado(db),
+          resumirConsumoDesde: (desde) => resumirConsumoDesde(db, desde),
+          cerrarIncidencia: (datos) => cerrarIncidenciaPropietario(db, datos),
+        });
+  let vigilancia: ReturnType<typeof iniciarVigilancia> | null = null;
+  if (telegramIncidencias !== null) {
+    const depsAvisos = {
+      ...telegramIncidencias,
+      esperaMaxMs: leerEsperaMaxMs(env, { warn: (mensaje) => console.warn(mensaje) }),
+      listarVigiladas: (desde: Date) => listarIncidenciasVigiladas(db, desde),
+      reclamarAviso: (datos: { incidenciaId: number; clave: string }) => reclamarAviso(db, datos),
+      liberarAviso: (datos: { incidenciaId: number; clave: string }) => liberarAviso(db, datos),
+      reclamarInforme: (id: number) => reclamarInforme(db, id),
+      restaurarInforme: (id: number) => restaurarInforme(db, id),
+      log: { error: (mensaje: string) => console.error(mensaje) },
+    };
+    vigilancia = iniciarVigilancia({
+      vuelta: () => enviarAvisosIncidencias(depsAvisos),
+      onError: (error) => {
+        const nombreError = error instanceof Error ? error.name : "Error";
+        console.error(`[ERROR] Vigilancia de incidencias: ${nombreError}`);
+      },
+    });
+  }
+
   // Recepcion de los botones de estado. Solo con el bot activo.
   const escucha =
     configBot === null
@@ -235,6 +338,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
           actualizarEstado: (ofertaId, estado) => actualizarEstadoOferta(db, ofertaId, estado),
           actualizarEmpresa: (empresaId, estado) => actualizarEstadoEmpresa(db, empresaId, estado),
           candidaturas: candidaturas?.acciones,
+          incidencias: comandosIncidencias,
           onError: (error) => {
             const mensaje = describirError(error, secretos);
             if (mensaje.includes("HTTP 409")) {
@@ -440,6 +544,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
         }),
       )
       .then(() => candidaturas?.cerrar())
+      .then(() => vigilancia?.detener())
       .then(() => pool.end())
       .catch((error: unknown) => {
         console.error(

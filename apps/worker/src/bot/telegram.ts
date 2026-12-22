@@ -4,6 +4,7 @@
 // sanea antes de salir de este modulo y nunca se incluye el cuerpo de la respuesta.
 
 import type { ActualizacionTelegram } from "./autorizacion.js";
+import { sanearTexto, secretosDeEntorno } from "../incidencias/sanear.js";
 
 const API_BASE = "https://api.telegram.org";
 const TIMEOUT_MS = 10_000;
@@ -30,12 +31,20 @@ export interface BotonTelegram {
   datos: string;
 }
 
+// Entidad de formato del texto; offset y length van en unidades UTF-16.
+export interface EntidadTelegram {
+  type: "code";
+  offset: number;
+  length: number;
+}
+
 export interface ClienteTelegram {
   // Devuelve el message_id del mensaje enviado, o undefined si la respuesta no lo trae.
   enviarMensaje(
     chatId: string,
     texto: string,
     botones?: BotonTelegram[],
+    entidades?: EntidadTelegram[],
   ): Promise<number | undefined>;
   obtenerActualizaciones(
     offset: number,
@@ -59,8 +68,9 @@ const fetchPorDefecto: FetchLike = async (url, init) => {
   };
 };
 
+// Oculta el token del bot y los secretos del entorno. Un token vacio se ignora.
 function sanear(mensaje: string, token: string): string {
-  return token === "" ? mensaje : mensaje.split(token).join("***");
+  return sanearTexto(mensaje, [...secretosDeEntorno(process.env), token]);
 }
 
 function mensajeDe(error: unknown): string {
@@ -129,12 +139,15 @@ export function crearClienteTelegram(opciones: OpcionesClienteTelegram): Cliente
   }
 
   return {
-    async enviarMensaje(chatId, texto, botones) {
+    async enviarMensaje(chatId, texto, botones, entidades) {
       const cuerpo: Record<string, unknown> = {
         chat_id: chatId,
         text: texto,
         disable_web_page_preview: true,
       };
+      if (entidades !== undefined && entidades.length > 0) {
+        cuerpo.entities = entidades;
+      }
       if (botones !== undefined) {
         cuerpo.reply_markup = {
           inline_keyboard: [

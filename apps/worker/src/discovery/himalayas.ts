@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { fetchJson } from "../http.js";
+import { describirError } from "../incidencias/paquete.js";
+import { secretosDeEntorno } from "../incidencias/sanear.js";
 
 export interface EmpresaEncontrada {
   nombre: string;
@@ -77,7 +79,7 @@ export async function buscarEmpresasHimalayas(
     } catch (error) {
       errores.push({
         termino,
-        mensaje: error instanceof Error ? error.message : String(error),
+        mensaje: describirError(error, secretosDeEntorno(process.env)),
       });
     }
   }

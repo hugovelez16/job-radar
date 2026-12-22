@@ -5,10 +5,16 @@
 //   - Empresas: "emp:<empresaId>:<a|d>" (aprobar o descartar una empresa candidata).
 //   - Candidaturas: "cand:<ofertaId>:<p|s|e|d>" (preparar, enviar, editar o descartar).
 // Ademas, un mensaje de texto del chat autorizado se pasa al gestor de candidaturas, que
-// decide si hay una edicion pendiente.
+// decide si hay una edicion pendiente. Antes se separan los comandos de incidencias, que
+// exigen tambien que el remitente sea el propietario.
 
 import type { EstadoAccion } from "@job-radar/db";
-import { esChatAutorizado, type ActualizacionTelegram } from "./autorizacion.js";
+import { interpretarComando } from "../incidencias/comandos.js";
+import {
+  esChatAutorizado,
+  esRemitenteAutorizado,
+  type ActualizacionTelegram,
+} from "./autorizacion.js";
 import type { ClienteTelegram } from "./telegram.js";
 
 const MAX_BYTES_DATOS = 64;
@@ -110,6 +116,8 @@ export interface DepsCallback {
   actualizarEmpresa: (empresaId: number, estado: EstadoEmpresaDecidido) => Promise<boolean>;
   // Ausente cuando el envio de candidaturas esta desactivado.
   candidaturas?: AccionesCandidatura | undefined;
+  // Comandos /incidencias y /incidencia.
+  incidencias?: { atender(texto: string): Promise<boolean> } | undefined;
 }
 
 export type ResultadoCallback =
@@ -268,6 +276,14 @@ export async function procesarActualizacion(
 
   if (callback === undefined) {
     const texto = actualizacion.message?.text;
+    // Un comando de incidencias nunca llega a la edicion de candidaturas.
+    if (texto !== undefined && interpretarComando(texto) !== null) {
+      if (deps.incidencias === undefined || !esRemitenteAutorizado(actualizacion, deps.chatId)) {
+        return "ignorada";
+      }
+      await deps.incidencias.atender(texto);
+      return "texto";
+    }
     if (
       texto === undefined ||
       deps.candidaturas === undefined ||

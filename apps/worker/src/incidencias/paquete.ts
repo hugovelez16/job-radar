@@ -178,6 +178,11 @@ export function describirError(error: unknown, secretos: readonly string[]): str
   return `${etiquetaDelError(error, secretos)}: ${sanearTexto(mensajeDe(error), secretos)}`;
 }
 
+// Detalle de un fallo para consola o registro: si lleva una consulta fallida se reduce a NOMBRE_GENERICO.
+export function sanearDetalle(texto: string, secretos: readonly string[]): string {
+  return texto.includes(MARCA_CONSULTA) ? NOMBRE_GENERICO : sanearTexto(texto, secretos);
+}
+
 // Texto entre parentesis que acompana al detalle: "Clase CODIGO" o "Clase HTTP 500".
 function sufijoDe({ codigo, status, clase }: ReturnType<typeof datosDelError>): string {
   if (status !== null) {
