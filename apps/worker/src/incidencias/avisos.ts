@@ -36,6 +36,8 @@ export interface AvisoPendiente {
   incidenciaId: number;
   clave: string;
   mensaje: MensajeTelegram;
+  /** Solo en el aviso agrupado del tope: resto de incidencias que cubre, sin la de `incidenciaId`. */
+  cubiertas?: number[];
 }
 
 export interface OpcionesAvisos {
@@ -121,8 +123,8 @@ function avisosDe(vigilada: IncidenciaVigilada, opciones: OpcionesAvisos): Aviso
   return avisos.filter((aviso) => !enviados.has(aviso.clave));
 }
 
-// Un aviso por hora como mucho, con las agrupadas de las ultimas 24 h posteriores al anterior.
-// Se ancla en la agrupada de menor id, que es la que guarda la reclamacion.
+// Un aviso por hora como mucho. Entran las agrupadas de las ultimas 24 h que aun no tienen su
+// marca `tope`. Se ancla en la de menor id, que guarda la reclamacion; el resto van en `cubiertas`.
 function avisoTope(
   vigiladas: readonly IncidenciaVigilada[],
   ahora: Date,
@@ -139,19 +141,25 @@ function avisoTope(
     return null;
   }
   const ids = vigiladas
-    .map((vigilada) => vigilada.incidencia)
     .filter(
-      (incidencia) =>
+      ({ incidencia, eventos }) =>
         incidencia.estado === "escalada" &&
         incidencia.resultado === RESULTADO_TOPE_HORA &&
         ahora.getTime() - incidencia.primeraVez.getTime() <= DIA_MS &&
-        incidencia.primeraVez.getTime() > ultimo,
+        !eventos.some((evento) => evento.tipo === "aviso" && evento.texto === CLAVE_TOPE),
     )
-    .map((incidencia) => incidencia.id);
-  if (ids.length === 0) {
+    .map(({ incidencia }) => incidencia.id)
+    .sort((a, b) => a - b);
+  const [ancla, ...cubiertas] = ids;
+  if (ancla === undefined) {
     return null;
   }
-  return { incidenciaId: Math.min(...ids), clave: CLAVE_TOPE, mensaje: mensajeTope(ids.length) };
+  return {
+    incidenciaId: ancla,
+    clave: CLAVE_TOPE,
+    mensaje: mensajeTope(ids.length),
+    cubiertas,
+  };
 }
 
 /** Avisos que faltan por enviar, ordenados por incidencia. */
@@ -217,6 +225,40 @@ async function entregar(deps: DepsAvisos, entrega: Entrega): Promise<boolean> {
   return true;
 }
 
+// Reclama el ancla y despues la marca de cada cubierta. Si el ancla ya estaba reclamada no
+// reclama nada mas. `reclamadas` recoge solo las claves que esta llamada reclamo de verdad.
+// Si una reclamacion falla, deshace las ya hechas y propaga el error.
+async function reclamarConCubiertas(
+  deps: DepsAvisos,
+  datos: {
+    incidenciaId: number;
+    clave: string;
+    cubiertas: readonly number[];
+    reclamadas: number[];
+  },
+): Promise<boolean> {
+  const { incidenciaId, clave, cubiertas, reclamadas } = datos;
+  if (!(await deps.reclamarAviso({ incidenciaId, clave }))) {
+    return false;
+  }
+  reclamadas.push(incidenciaId);
+  try {
+    for (const id of cubiertas) {
+      if (await deps.reclamarAviso({ incidenciaId: id, clave })) {
+        reclamadas.push(id);
+      }
+    }
+  } catch (error) {
+    await liberarTodas(deps, reclamadas, clave);
+    throw error;
+  }
+  return true;
+}
+
+async function liberarTodas(deps: DepsAvisos, ids: readonly number[], clave: string): Promise<void> {
+  await Promise.all(ids.map((id) => deps.liberarAviso({ incidenciaId: id, clave })));
+}
+
 /** Una vuelta de avisos: primero los informes y despues el resto. Nunca rechaza. */
 export async function enviarAvisosIncidencias(deps: DepsAvisos): Promise<void> {
   try {
@@ -246,15 +288,17 @@ export async function enviarAvisosIncidencias(deps: DepsAvisos): Promise<void> {
       activo: await deps.leerActivo(),
       secretos: deps.secretos,
     });
-    for (const { incidenciaId, clave, mensaje } of avisos) {
+    for (const { incidenciaId, clave, mensaje, cubiertas = [] } of avisos) {
       if (intentos >= MAX_MENSAJES_VUELTA) {
         return;
       }
+      const reclamadas: number[] = [];
       const intentado = await entregar(deps, {
         incidenciaId,
         mensaje,
-        reclamar: () => deps.reclamarAviso({ incidenciaId, clave }),
-        devolver: () => deps.liberarAviso({ incidenciaId, clave }),
+        reclamar: () =>
+          reclamarConCubiertas(deps, { incidenciaId, clave, cubiertas, reclamadas }),
+        devolver: () => liberarTodas(deps, reclamadas, clave),
       });
       intentos += intentado ? 1 : 0;
     }

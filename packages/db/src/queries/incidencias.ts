@@ -9,6 +9,7 @@ import {
   inArray,
   isNull,
   like,
+  lte,
   ne,
   notInArray,
   or,
@@ -175,21 +176,32 @@ export async function listarIncidenciasPorEstado(
     .limit(limite);
 }
 
-export async function contarIncidenciasNuevasDesde(db: Db, desde: Date): Promise<number> {
+/** Cuenta las incidencias creadas entre `desde` y `hasta` (ambos incluidos; sin `hasta`, sin limite). */
+export async function contarIncidenciasNuevasDesde(
+  db: Db,
+  desde: Date,
+  hasta?: Date,
+): Promise<number> {
   const [fila] = await db
     .select({ total: count() })
     .from(incidencias)
-    .where(gte(incidencias.primeraVez, desde));
+    .where(
+      and(
+        gte(incidencias.primeraVez, desde),
+        hasta === undefined ? undefined : lte(incidencias.primeraVez, hasta),
+      ),
+    );
   return fila?.total ?? 0;
 }
 
 /**
- * Indica si otra incidencia del componente sigue en `observando` con un arreglo fusionado
- * desde `desde` (evento `merge` de la transicion desde `en_pr`).
+ * Indica si otra incidencia del componente tiene un arreglo fusionado entre `desde` y `hasta`
+ * (ambos incluidos; evento `merge` de la transicion desde `en_pr` a `observando`). No mira el
+ * estado actual: un arreglo sigue contando aunque la incidencia ya este en otro estado.
  */
 export async function hayArregloEnObservacion(
   db: Db,
-  datos: { componente: string; desde: Date; excluirId: number },
+  datos: { componente: string; desde: Date; hasta: Date; excluirId: number },
 ): Promise<boolean> {
   const filas = await db
     .select({ id: incidencias.id })
@@ -198,11 +210,11 @@ export async function hayArregloEnObservacion(
     .where(
       and(
         eq(incidencias.componente, datos.componente),
-        eq(incidencias.estado, "observando"),
         ne(incidencias.id, datos.excluirId),
         eq(incidenciasEventos.tipo, "merge"),
         like(incidenciasEventos.texto, "estado en\\_pr -> observando%"),
         gte(incidenciasEventos.creadoEn, datos.desde),
+        lte(incidenciasEventos.creadoEn, datos.hasta),
       ),
     )
     .limit(1);
@@ -232,6 +244,49 @@ export async function apagarAgentePorRegresion(
       tipo: "apagado",
       texto: datos.texto,
       creadoEn: ahora,
+    });
+    return true;
+  });
+}
+
+/**
+ * Pasa a `escalada` por el tope de incidencias nuevas por hora una incidencia en `nuevo` o
+ * `diagnosticando`, con el evento `escalada` en la misma transaccion. Bloquea la fila antes de
+ * leer el estado, asi que una transicion concurrente espera y no deja la incidencia sin agrupar.
+ * Devuelve false si no estaba en esos estados o no existe.
+ */
+export async function agruparPorTope(
+  db: Db,
+  datos: { id: number; ahora: Date },
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [actual] = await tx
+      .select({ estado: incidencias.estado })
+      .from(incidencias)
+      .where(eq(incidencias.id, datos.id))
+      .limit(1)
+      .for("update");
+    if (!actual || (actual.estado !== "nuevo" && actual.estado !== "diagnosticando")) {
+      return false;
+    }
+    const previo = actual.estado;
+    const filas = await tx
+      .update(incidencias)
+      .set({
+        estado: "escalada",
+        resultado: RESULTADO_TOPE_HORA,
+        actualizadaEn: datos.ahora,
+      })
+      .where(and(eq(incidencias.id, datos.id), eq(incidencias.estado, previo)))
+      .returning({ id: incidencias.id });
+    if (filas.length === 0) {
+      return false;
+    }
+    await tx.insert(incidenciasEventos).values({
+      incidenciaId: datos.id,
+      tipo: "escalada",
+      texto: `estado ${previo} -> escalada (tope por hora)`,
+      creadoEn: datos.ahora,
     });
     return true;
   });
