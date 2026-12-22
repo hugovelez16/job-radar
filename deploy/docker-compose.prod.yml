@@ -97,6 +97,7 @@ services:
       CLAUDE_MAX_LLAMADAS_DIA: ${CLAUDE_MAX_LLAMADAS_DIA:-60}
       CLAUDE_TIMEOUT_MS: ${CLAUDE_TIMEOUT_MS:-120000}
       JOB_RADAR_HORAS: "${JOB_RADAR_HORAS:-08:00,20:00}"
+      PASADAS_MAX_DIA: ${PASADAS_MAX_DIA:-2}
       # Asistente (ADR-0006, docs/operaciones/asistente-interno.md). Apagado por defecto. El servidor
       # interno escucha en ASISTENTE_PUERTO solo dentro de la red de Compose: no se publica en el host.
       # ASISTENTE_SECRETO_INTERNO es un secreto (al menos 32 bytes aleatorios, por ejemplo

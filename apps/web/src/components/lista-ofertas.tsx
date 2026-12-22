@@ -304,7 +304,7 @@ export function ListaOfertas({
               <h2 className={styles.vacioTitulo}>Todavia no hay ofertas</h2>
               <p className={styles.vacioTexto}>
                 Todavia no ha corrido ninguna pasada o no se han detectado ofertas activas en las
-                empresas aprobadas. El worker recoge ofertas automaticamente dos veces al dia; en
+                empresas aprobadas. El worker recoge ofertas automaticamente a las horas programadas; en
                 entorno local puedes lanzar una pasada a demanda o cargar los datos de ejemplo.
               </p>
             </>

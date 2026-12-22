@@ -1,15 +1,17 @@
-// Planificador de pasadas: dos horas fijas al dia en una zona horaria.
-// Regla 9: como mucho dos pasadas al dia.
+// Planificador de pasadas: horas fijas al dia en una zona horaria.
+// Regla 9: el tope diario de pasadas es configurable con PASADAS_MAX_DIA (1 a 10, por defecto 2).
 import { describirError } from "./incidencias/paquete.js";
 import { secretosDeEntorno } from "./incidencias/sanear.js";
 
 export const HORAS_POR_DEFECTO: readonly string[] = ["08:00", "20:00"];
 export const ZONA_POR_DEFECTO = "Europe/Madrid";
 
-export const MAX_PASADAS_DIA = 2;
+export const PASADAS_MAX_DIA_POR_DEFECTO = 2;
+export const PASADAS_MAX_DIA_LIMITE = 10;
 // Limite de setTimeout en Node: 2^31-1 ms. Esperas mayores se reprograman por tramos.
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const HORA_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const ENTERO_REGEX = /^\d+$/;
 
 export interface Temporizador {
   set(fn: () => void, ms: number): unknown;
@@ -36,12 +38,36 @@ export interface Planificador {
 }
 
 /**
- * Convierte el texto de configuracion (p. ej. "08:00,20:00") en una lista
- * ordenada de horas HH:MM. Sin texto usa HORAS_POR_DEFECTO.
+ * Convierte PASADAS_MAX_DIA en el tope diario de pasadas. Sin valor usa
+ * PASADAS_MAX_DIA_POR_DEFECTO; un valor que no sea un entero entre 1 y
+ * PASADAS_MAX_DIA_LIMITE lanza Error con prefijo [ERROR].
  */
-export function parsearHoras(texto: string | undefined): string[] {
+export function parsearMaxPasadas(texto: string | undefined): number {
   if (texto === undefined || texto.trim() === "") {
-    return [...HORAS_POR_DEFECTO];
+    return PASADAS_MAX_DIA_POR_DEFECTO;
+  }
+
+  const valor = texto.trim();
+  const numero = Number(valor);
+  if (!ENTERO_REGEX.test(valor) || numero < 1 || numero > PASADAS_MAX_DIA_LIMITE) {
+    throw new Error(
+      `[ERROR] PASADAS_MAX_DIA debe ser un entero entre 1 y ${PASADAS_MAX_DIA_LIMITE}; se ha indicado "${valor}"`,
+    );
+  }
+  return numero;
+}
+
+/**
+ * Convierte el texto de configuracion (p. ej. "08:00,20:00") en una lista
+ * ordenada de horas HH:MM, con como mucho `maximo` horas. Sin texto usa las
+ * primeras `maximo` horas de HORAS_POR_DEFECTO.
+ */
+export function parsearHoras(
+  texto: string | undefined,
+  maximo: number = PASADAS_MAX_DIA_POR_DEFECTO,
+): string[] {
+  if (texto === undefined || texto.trim() === "") {
+    return HORAS_POR_DEFECTO.slice(0, maximo);
   }
 
   const horas = texto.split(",").map((hora) => hora.trim());
@@ -51,9 +77,9 @@ export function parsearHoras(texto: string | undefined): string[] {
       throw new Error(`Hora no valida (se espera HH:MM): "${hora}"`);
     }
   }
-  if (horas.length > MAX_PASADAS_DIA) {
+  if (horas.length > maximo) {
     throw new Error(
-      `Como mucho ${MAX_PASADAS_DIA} pasadas al dia; se han indicado ${horas.length}`,
+      `[ERROR] Como mucho ${maximo} horas (PASADAS_MAX_DIA); se han indicado ${horas.length}`,
     );
   }
   if (new Set(horas).size !== horas.length) {

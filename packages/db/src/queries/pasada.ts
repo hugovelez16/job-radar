@@ -68,25 +68,40 @@ export interface PendientePuntuar {
 // puntuar pendientes. No cuentan para el cupo diario de pasadas y no se muestran como error.
 export const MARCA_PUNTUAR_PENDIENTES = "puntuar-pendientes";
 
+// Mensaje del error que se anade a las ejecuciones que quedaron sin cerrar tras un reinicio.
+export const ERROR_EJECUCION_INTERRUMPIDA = "Pasada interrumpida por un reinicio del worker";
+
+export interface OpcionesContarEjecuciones {
+  // Por defecto no cuentan las pasadas interrumpidas por un reinicio. Con true si cuentan.
+  incluirInterrumpidas?: boolean;
+}
+
 /**
  * Numero de ejecuciones con inicio mayor o igual a la fecha indicada. Las ejecuciones de
- * puntuar pendientes (con la marca) no cuentan: no consultan portales.
+ * puntuar pendientes (con la marca) nunca cuentan: no consultan portales. Las interrumpidas
+ * por un reinicio no cuentan salvo con `incluirInterrumpidas: true` (el arranque lo usa para
+ * no relanzar pasadas en bucle).
  */
-export async function contarEjecucionesDesde(db: Db, desde: Date): Promise<number> {
+export async function contarEjecucionesDesde(
+  db: Db,
+  desde: Date,
+  opciones: OpcionesContarEjecuciones = {},
+): Promise<number> {
+  const condiciones = [
+    gte(ejecuciones.inicio, desde),
+    sql`not (${ejecuciones.errores} @> ${JSON.stringify([{ empresaId: 0, mensaje: MARCA_PUNTUAR_PENDIENTES }])}::jsonb)`,
+  ];
+  if (opciones.incluirInterrumpidas !== true) {
+    condiciones.push(
+      sql`not (${ejecuciones.errores} @> ${JSON.stringify([{ empresaId: 0, mensaje: ERROR_EJECUCION_INTERRUMPIDA }])}::jsonb)`,
+    );
+  }
   const [fila] = await db
     .select({ total: sql<number>`count(*)`.mapWith(Number) })
     .from(ejecuciones)
-    .where(
-      and(
-        gte(ejecuciones.inicio, desde),
-        sql`not (${ejecuciones.errores} @> ${JSON.stringify([{ empresaId: 0, mensaje: MARCA_PUNTUAR_PENDIENTES }])}::jsonb)`,
-      ),
-    );
+    .where(and(...condiciones));
   return fila?.total ?? 0;
 }
-
-// Mensaje del error que se anade a las ejecuciones que quedaron sin cerrar tras un reinicio.
-export const ERROR_EJECUCION_INTERRUMPIDA = "Pasada interrumpida por un reinicio del worker";
 
 /**
  * Cierra las ejecuciones sin fin (huerfanas de un proceso que se detuvo a mitad de pasada):

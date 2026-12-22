@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { crearServicioEjecuciones } from "./ejecuciones-manuales.js";
 import { crearCandado, type Candado } from "./pasada-a-demanda.js";
-import { MAX_PASADAS_DIA } from "./scheduler.js";
 
 // 2026-12-18T10:00:00Z son las 11:00 del 18 de diciembre en Madrid.
 const AHORA = new Date("2026-12-18T10:00:00Z");
@@ -34,6 +33,7 @@ function dependencias(
     candado: crearCandado(),
     contarEjecucionesDesde: vi.fn(async () => 0),
     ahora: () => new Date(AHORA),
+    maximoPasadas: 2,
     ejecutarPasadaCompleta: vi.fn(async () => undefined),
     ejecutarPuntuarPendientes: vi.fn(async () => undefined),
     log: loggerFalso(),
@@ -124,7 +124,8 @@ describe("pasadaCompleta", () => {
 
   it("con el cupo agotado responde 429 con hechas y maximo, no ejecuta y deja el candado libre", async () => {
     const deps = dependencias({
-      contarEjecucionesDesde: vi.fn(async () => MAX_PASADAS_DIA),
+      maximoPasadas: 5,
+      contarEjecucionesDesde: vi.fn(async () => 5),
     });
     const servicio = crearServicioEjecuciones(deps);
 
@@ -132,19 +133,51 @@ describe("pasadaCompleta", () => {
 
     expect(respuesta).toEqual({
       estado: 429,
-      cuerpo: { resultado: "limite", hechas: MAX_PASADAS_DIA, maximo: MAX_PASADAS_DIA },
+      cuerpo: { resultado: "limite", hechas: 5, maximo: 5 },
     });
     expect(deps.ejecutarPasadaCompleta).not.toHaveBeenCalled();
     expect(await candadoLibre(deps.candado)).toBe(true);
   });
 
-  it("con mas pasadas que el maximo informa del numero real de hechas", async () => {
-    const deps = dependencias({ contarEjecucionesDesde: vi.fn(async () => 3) });
+  it("con maximo 5 y 4 pasadas hoy responde 202 y ejecuta la pasada", async () => {
+    const deps = dependencias({
+      maximoPasadas: 5,
+      contarEjecucionesDesde: vi.fn(async () => 4),
+    });
+    const servicio = crearServicioEjecuciones(deps);
+
+    await expect(servicio.pasadaCompleta()).resolves.toEqual({
+      estado: 202,
+      cuerpo: { resultado: "lanzada" },
+    });
+    await vi.waitFor(() => {
+      expect(deps.ejecutarPasadaCompleta).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("con maximo 5 y 2 pasadas hoy no informa de limite", async () => {
+    const deps = dependencias({
+      maximoPasadas: 5,
+      contarEjecucionesDesde: vi.fn(async () => 2),
+    });
+    const servicio = crearServicioEjecuciones(deps);
+
+    const respuesta = await servicio.pasadaCompleta();
+
+    expect(respuesta.estado).toBe(202);
+    expect(respuesta.cuerpo).not.toHaveProperty("maximo");
+  });
+
+  it("con mas pasadas que el maximo informa del numero real de hechas y del maximo configurado", async () => {
+    const deps = dependencias({
+      maximoPasadas: 5,
+      contarEjecucionesDesde: vi.fn(async () => 7),
+    });
     const servicio = crearServicioEjecuciones(deps);
 
     await expect(servicio.pasadaCompleta()).resolves.toEqual({
       estado: 429,
-      cuerpo: { resultado: "limite", hechas: 3, maximo: MAX_PASADAS_DIA },
+      cuerpo: { resultado: "limite", hechas: 7, maximo: 5 },
     });
   });
 
@@ -215,7 +248,10 @@ describe("puntuarPendientes", () => {
   });
 
   it("no consulta el cupo y funciona aunque el cupo de pasadas este agotado", async () => {
-    const deps = dependencias({ contarEjecucionesDesde: vi.fn(async () => MAX_PASADAS_DIA + 3) });
+    const deps = dependencias({
+      maximoPasadas: 2,
+      contarEjecucionesDesde: vi.fn(async () => 5),
+    });
     const servicio = crearServicioEjecuciones(deps);
 
     await expect(servicio.puntuarPendientes()).resolves.toEqual({

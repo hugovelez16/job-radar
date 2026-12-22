@@ -16,7 +16,7 @@ const TEXTO_CONFIRMACION: Record<TipoEjecucion, string> = {
   puntuar_pendientes:
     "Puntuar pendientes: retoma con Claude las ofertas sin puntuar. No consulta portales y no cuenta para el cupo de pasadas.",
   pasada_completa:
-    "Pasada completa: consulta todos los portales y cuenta contra el cupo de 2 pasadas al dia.",
+    "Pasada completa: consulta todos los portales y cuenta contra el cupo diario de pasadas.",
 };
 
 export interface PropsBotonesEjecucion {

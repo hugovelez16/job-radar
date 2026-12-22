@@ -1,6 +1,6 @@
 // Pasadas fuera de horario: control del cupo diario (regla 9) y exclusion mutua.
 
-import { inicioDelDia, MAX_PASADAS_DIA, ZONA_POR_DEFECTO } from "./scheduler.js";
+import { inicioDelDia, ZONA_POR_DEFECTO } from "./scheduler.js";
 
 export interface LoggerCupo {
   warn(mensaje: string): void;
@@ -9,6 +9,8 @@ export interface LoggerCupo {
 export interface DependenciasCupo {
   contarEjecucionesDesde: (desde: Date) => Promise<number>;
   ahora: () => Date;
+  // Tope diario de pasadas (PASADAS_MAX_DIA).
+  maximo: number;
   zona?: string;
 }
 
@@ -26,7 +28,7 @@ export interface ResultadoCupo {
 export async function comprobarCupo(deps: DependenciasCupo): Promise<ResultadoCupo> {
   const desde = inicioDelDia(deps.ahora(), deps.zona ?? ZONA_POR_DEFECTO);
   const hechas = await deps.contarEjecucionesDesde(desde);
-  return { permitido: hechas < MAX_PASADAS_DIA, hechas };
+  return { permitido: hechas < deps.maximo, hechas };
 }
 
 /**
@@ -40,7 +42,7 @@ export async function lanzarPasadaConCupo(
   const cupo = await comprobarCupo(deps);
   if (!cupo.permitido) {
     log.warn(
-      `[WARNING] Pasada no lanzada: ya hay ${cupo.hechas} pasadas hoy (maximo ${MAX_PASADAS_DIA})`,
+      `[WARNING] Pasada no lanzada: ya hay ${cupo.hechas} pasadas hoy (maximo ${deps.maximo})`,
     );
     return "limite";
   }

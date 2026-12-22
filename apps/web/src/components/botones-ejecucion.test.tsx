@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
 const TEXTO_CONFIRMAR_PUNTUAR =
   "Puntuar pendientes: retoma con Claude las ofertas sin puntuar. No consulta portales y no cuenta para el cupo de pasadas.";
 const TEXTO_CONFIRMAR_PASADA =
-  "Pasada completa: consulta todos los portales y cuenta contra el cupo de 2 pasadas al dia.";
+  "Pasada completa: consulta todos los portales y cuenta contra el cupo diario de pasadas.";
 const TEXTO_EN_CURSO = "Hay una ejecucion en curso.";
 
 let contenedor: HTMLDivElement;
@@ -197,6 +197,20 @@ describe("BotonesEjecucion resultado", () => {
     await pulsarAsync("Confirmar");
 
     expect(estadoAccesible()).toBe("Ya hay 2 pasadas hoy (maximo 2).");
+  });
+
+  it("con resultado limite y maximo 5 muestra el maximo que llega del servidor", async () => {
+    const lanzar = vi.fn<typeof lanzarEjecucion>(async () => ({
+      resultado: "limite",
+      hechas: 3,
+      maximo: 5,
+    }));
+    pintar({ enCurso: false, lanzar });
+
+    pulsar("Pasada completa");
+    await pulsarAsync("Confirmar");
+
+    expect(estadoAccesible()).toBe("Ya hay 3 pasadas hoy (maximo 5).");
   });
 
   it("con resultado no_disponible muestra el aviso de servicio no disponible", async () => {

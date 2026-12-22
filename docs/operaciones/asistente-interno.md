@@ -48,7 +48,7 @@ Mismo servidor, misma firma y mismos `401`. Solo existen con el asistente activo
 
 | Ruta | Efecto |
 |---|---|
-| `POST ejecuciones/pasada-completa` | Ciclo entero (conectores, filtro previo, extraccion y puntuacion). Cuenta contra el cupo de 2 pasadas al dia (regla 9). `202` `lanzada`; `409` `en_curso`; `429` `limite` con `hechas` y `maximo` |
+| `POST ejecuciones/pasada-completa` | Ciclo entero (conectores, filtro previo, extraccion y puntuacion). Cuenta contra el tope diario de pasadas (`PASADAS_MAX_DIA`, regla 9); las interrumpidas por un reinicio no cuentan. `202` `lanzada`; `409` `en_curso`; `429` `limite` con `hechas` y `maximo` |
 | `POST ejecuciones/puntuar-pendientes` | Retoma con Claude las ofertas con `estado_extraccion = 'pendiente'`. No llama a ningun conector, no cuenta para el cupo de pasadas y respeta `CLAUDE_MAX_LLAMADAS_DIA`. `202`, `409` o `503` `no_disponible` (sin puntuacion) |
 
 Las pasadas programadas y las manuales comparten un candado en memoria: solo hay una ejecucion a la vez (`409` `en_curso` si no). La fila de `puntuar pendientes` en `ejecuciones` lleva una marca (`puntuar-pendientes`) en `errores`, sin migracion: `contarEjecucionesDesde` la excluye del cupo y el listado la muestra con `tipo: puntuacion` y sin esa marca entre los errores. La web ofrece los botones en `/ejecuciones` (con confirmacion) por `POST /api/ejecuciones/lanzar`; el descubrimiento semanal no se lanza a mano. Una pasada completa lanzada a mano en la franja de la manana tambien envia el resumen diario, como la programada.

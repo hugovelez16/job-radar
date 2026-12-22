@@ -106,6 +106,12 @@ describe("textoResultado", () => {
     );
   });
 
+  it("limite con 3 pasadas y maximo 5 muestra esos valores", () => {
+    expect(textoResultado({ resultado: "limite", hechas: 3, maximo: 5 })).toBe(
+      "Ya hay 3 pasadas hoy (maximo 5).",
+    );
+  });
+
   it("limite refleja los valores que llegan, no un texto fijo", () => {
     expect(textoResultado({ resultado: "limite", hechas: 1, maximo: 3 })).toBe(
       "Ya hay 1 pasadas hoy (maximo 3).",

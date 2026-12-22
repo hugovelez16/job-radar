@@ -97,6 +97,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD:?[ERROR] define POSTGRES_PASSWORD en .env}@postgres:5432/${POSTGRES_DB:-radar}
       JOB_RADAR_PERFIL: /app/config/perfil.yaml
       JOB_RADAR_HORAS: ${JOB_RADAR_HORAS:-}
+      PASADAS_MAX_DIA: ${PASADAS_MAX_DIA:-}
       WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:3000}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
