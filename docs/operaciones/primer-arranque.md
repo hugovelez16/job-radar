@@ -1,6 +1,6 @@
 # Primer arranque del worker y pasada a demanda
 
-Un despliegue nuevo empieza a recoger ofertas sin pasos manuales. Este documento explica que hace el worker al arrancar, como lanzar una pasada sin esperar la hora programada y como respeta el limite de dos pasadas al dia (regla 9 de `CLAUDE.md`).
+Un despliegue nuevo empieza a recoger ofertas sin pasos manuales. Este documento explica que hace el worker al arrancar, como lanzar una pasada sin esperar la hora programada y como respeta el tope diario de pasadas (regla 9 de `CLAUDE.md`).
 
 ## Que pasa al arrancar
 
@@ -64,11 +64,15 @@ node apps/worker/dist/pasada-cli.js
 
 Usa las mismas variables que el worker (`DATABASE_URL`, `CLAUDE_CODE_OAUTH_TOKEN`, `TELEGRAM_*`, `WEB_BASE_URL`, `RESUMEN_SIN_OFERTAS`, `JOB_RADAR_PERFIL`). No siembra empresas ni lanza el descubrimiento semanal.
 
-## Limite de dos pasadas al dia
+## Tope diario de pasadas
 
-Antes de cada pasada (programada, de primer arranque o a demanda) se cuentan las filas de `ejecuciones` con inicio desde las 00:00 del dia en `Europe/Madrid`. Si ya hay dos, no se lanza y se escribe un `[WARNING]` con las pasadas hechas hoy. La pasada a demanda termina entonces sin error.
+`PASADAS_MAX_DIA` fija cuantas pasadas caben al dia: entero de `1` a `10`, por defecto `2`. Con un valor fuera de rango o no numerico el worker no arranca y escribe un `[ERROR]`. `JOB_RADAR_HORAS` admite como mucho ese numero de horas; sin `JOB_RADAR_HORAS`, con un tope de `1` solo se programa la de las 08:00.
 
-Consecuencia: una pasada a demanda o la del primer arranque consume una de las dos del dia, y la siguiente pasada programada de ese dia puede omitirse. Es lo que pide la regla 9.
+Antes de cada pasada (programada, de primer arranque o a demanda) se cuentan las filas de `ejecuciones` con inicio desde las 00:00 del dia en `Europe/Madrid`. Si ya se alcanzo el tope, no se lanza y se escribe un `[WARNING]` con las pasadas hechas hoy y el maximo. La pasada a demanda termina entonces sin error.
+
+No cuentan para el tope las ejecuciones de puntuar pendientes ni las cerradas como "Pasada interrumpida por un reinicio del worker". Las terminadas (`ok`, `parcial` o `error` por otra causa) si cuentan. La pasada de primer arranque solo se lanza si no hay ninguna ejecucion registrada, interrumpidas incluidas, para que un reinicio en bucle no repita pasadas contra los portales.
+
+Consecuencia: una pasada a demanda o la del primer arranque consume una del tope, y una pasada programada posterior de ese dia puede omitirse.
 
 La comprobacion no es atomica entre procesos: una pasada a demanda lanzada justo a la hora programada podria coincidir con la del worker. No lances la pasada a demanda en el minuto de una hora programada.
 

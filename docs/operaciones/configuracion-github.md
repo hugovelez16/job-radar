@@ -73,7 +73,8 @@ Las siguientes variables son opcionales y publicas: en Komodo van en claro dentr
 | `CLAUDE_MODELO` | `sonnet` | Nombre de modelo aceptado por `claude -p` |
 | `CLAUDE_MAX_LLAMADAS_DIA` | `60` | Entero `>= 0` (tope diario UTC de llamadas a `claude -p`) |
 | `CLAUDE_TIMEOUT_MS` | `120000` | Entero `>= 1` (tiempo maximo por llamada en milisegundos) |
-| `JOB_RADAR_HORAS` | `08:00,20:00` | Hasta dos horas `HH:MM` separadas por coma en `Europe/Madrid` |
+| `PASADAS_MAX_DIA` | `2` | Entero `1`-`10` (tope diario de pasadas en `Europe/Madrid`; fuera de rango el worker no arranca) |
+| `JOB_RADAR_HORAS` | `08:00,20:00` | Hasta `PASADAS_MAX_DIA` horas `HH:MM` separadas por coma en `Europe/Madrid` |
 
 `CLAUDE_MODELO_CRIBADO` (por defecto `haiku`) y `CRIBADO_TAMANO_LOTE` (entero de `1` a `50`, por defecto `40`) ajustan el cribado previo por lotes y todavia no se pasan desde `deploy/docker-compose.prod.yml`: en produccion rigen sus valores por defecto hasta que se anadan al compose.
 
