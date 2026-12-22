@@ -202,7 +202,7 @@ export function ListaOfertas({
             min={1}
             max={MAX_SUELDO_MINIMO}
             step={1}
-            {...{ inputmode: "numeric" }}
+            inputMode="numeric"
             defaultValue={sueldoMinimo ?? ""}
             placeholder="Ej. 40000"
             className={styles.entrada}

@@ -1,6 +1,7 @@
 import type { FilaListaOfertas } from "@job-radar/db";
+import { format } from "node:util";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ListaOfertas } from "./lista-ofertas";
 
 interface OpcionRadio {
@@ -50,6 +51,21 @@ function filaDePrueba(sobrescribe: Partial<FilaListaOfertas> = {}): FilaListaOfe
     ...sobrescribe,
   };
 }
+
+// React avisa una sola vez por modulo y proceso: el espia se instala antes del primer render del fichero
+// para capturar el aviso aunque lo dispare un test anterior.
+const avisosConsola: string[] = [];
+let espiaError: ReturnType<typeof vi.spyOn> | undefined;
+
+beforeAll(() => {
+  espiaError = vi.spyOn(console, "error").mockImplementation((...argumentos: unknown[]) => {
+    avisosConsola.push(format(...argumentos));
+  });
+});
+
+afterAll(() => {
+  espiaError?.mockRestore();
+});
 
 describe("ListaOfertas", () => {
   it("pinta la tabla accesible con th[scope=col], puntuacion destacada, estado y enlace al detalle", () => {
@@ -547,8 +563,23 @@ describe("ListaOfertas - zona, sueldo minimo y orden", () => {
     expect(entrada).toContain('name="sueldo"');
     expect(entrada).toContain('type="number"');
     expect(entrada).toContain('min="1"');
-    expect(entrada).toContain('inputmode="numeric"');
+    expect(entrada).toMatch(/\binputmode="numeric"/i);
     expect(entrada).toContain('value="40000"');
+  });
+
+  it("renderiza el campo de sueldo sin avisos de React sobre inputmode", () => {
+    renderToStaticMarkup(
+      <ListaOfertas
+        filas={[filaDePrueba()]}
+        total={1}
+        pagina={1}
+        porPagina={50}
+        q=""
+        sueldoMinimo={40000}
+      />,
+    );
+
+    expect(avisosConsola.filter((aviso) => /inputmode/i.test(aviso))).toEqual([]);
   });
 
   it("pinta el selector de orden con sus cuatro opciones y marca el orden actual", () => {
