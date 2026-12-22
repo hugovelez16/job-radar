@@ -1,4 +1,4 @@
-import { fetchJson } from "../http.js";
+import { ApagadoError, esperar, fetchJson } from "../http.js";
 import { USER_AGENT_DESCUBRIMIENTO } from "./himalayas.js";
 
 export type AtsSondeable = "greenhouse" | "lever" | "ashby";
@@ -14,9 +14,6 @@ export interface OpcionesSondeo {
   sleep?: (ms: number) => Promise<void>;
   esperaEntrePeticionesMs?: number;
 }
-
-const esperaReal = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
 
 function tieneJobs(json: unknown): boolean {
   return (
@@ -57,7 +54,7 @@ export async function sondearAts(
   slugs: readonly string[],
   opciones: OpcionesSondeo = {},
 ): Promise<AtsEncontrado | null> {
-  const sleep = opciones.sleep ?? esperaReal;
+  const sleep = opciones.sleep ?? esperar;
   const espera = opciones.esperaEntrePeticionesMs ?? 1000;
   let primera = true;
 
@@ -78,7 +75,10 @@ export async function sondearAts(
         if (sonda.valido(json)) {
           return { ats: sonda.ats, slug, urlEmpleo: sonda.urlEmpleo(codificado) };
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof ApagadoError) {
+          throw error;
+        }
         // Sin tablero en este ATS: se prueba el siguiente.
       }
     }

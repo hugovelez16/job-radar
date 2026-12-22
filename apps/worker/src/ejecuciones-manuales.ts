@@ -36,10 +36,13 @@ export interface DependenciasServicioEjecuciones {
   // null si la puntuacion no esta disponible (sin token de Claude).
   ejecutarPuntuarPendientes: (() => Promise<unknown>) | null;
   log: LoggerEjecuciones;
+  // Senal de apagado del worker: abortada, no se admiten ejecuciones.
+  senal?: AbortSignal;
 }
 
 const EN_CURSO: RespuestaEjecucion = { estado: 409, cuerpo: { resultado: "en_curso" } };
 const LANZADA: RespuestaEjecucion = { estado: 202, cuerpo: { resultado: "lanzada" } };
+const NO_DISPONIBLE: RespuestaEjecucion = { estado: 503, cuerpo: { resultado: "no_disponible" } };
 
 export function crearServicioEjecuciones(
   deps: DependenciasServicioEjecuciones,
@@ -52,6 +55,9 @@ export function crearServicioEjecuciones(
 
   return {
     async pasadaCompleta() {
+      if (deps.senal?.aborted) {
+        return NO_DISPONIBLE;
+      }
       const liberar = deps.candado.adquirir();
       if (liberar === null) {
         return EN_CURSO;
@@ -93,8 +99,8 @@ export function crearServicioEjecuciones(
 
     async puntuarPendientes() {
       const ejecutar = deps.ejecutarPuntuarPendientes;
-      if (ejecutar === null) {
-        return { estado: 503, cuerpo: { resultado: "no_disponible" } };
+      if (ejecutar === null || deps.senal?.aborted) {
+        return NO_DISPONIBLE;
       }
       const liberar = deps.candado.adquirir();
       if (liberar === null) {

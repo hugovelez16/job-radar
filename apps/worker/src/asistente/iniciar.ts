@@ -335,6 +335,8 @@ export interface OpcionesIniciarAsistente {
   sustituir?: SustitucionesAsistente;
   // Ejecuciones lanzadas a mano desde la web, servidas por el mismo servidor interno.
   ejecuciones?: ServicioEjecuciones;
+  // Senal de apagado del worker para las llamadas del chat.
+  senal?: AbortSignal;
 }
 
 // Recalculo real: consume el mismo tope diario que la puntuacion y puntua con su mismo puntuador.
@@ -410,6 +412,7 @@ async function iniciar(opciones: OpcionesIniciarAsistente): Promise<AsistenteIni
     }),
     entorno: env,
     ahora,
+    ...(opciones.senal ? { senal: opciones.senal } : {}),
     servidorHerramientas,
     registrarConsumo: (finalidad, consumo) => registrarConsumo(db, { finalidad, ...consumo }),
   });

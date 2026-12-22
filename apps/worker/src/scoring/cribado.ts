@@ -55,8 +55,18 @@ export interface ResultadoCribado {
   fallos: number;
 }
 
+export interface ControlCribado {
+  // Se usa si las opciones no traen su propia senal.
+  senal?: AbortSignal | undefined;
+  // Se espera tras cada lote valido, antes de lanzar el siguiente.
+  alRecibirLote?: (decisiones: Map<number, boolean>) => Promise<void>;
+}
+
 // Funcion que el worker inyecta en la pasada; los tests la sustituyen.
-export type FuncionCribar = (entradas: EntradaCribado[]) => Promise<ResultadoCribado>;
+export type FuncionCribar = (
+  entradas: EntradaCribado[],
+  control?: ControlCribado,
+) => Promise<ResultadoCribado>;
 
 export const ESQUEMA_CRIBADO_JSON = {
   type: "object",
@@ -172,11 +182,14 @@ function leerDecisiones(stdout: string, ids: Set<number>): Map<number, boolean> 
 
 // Nunca lanza. Un lote con fallo no deja decisiones y corta el resto: el fallo suele ser
 // de sesion o de credito y las ofertas siguen a la extraccion completa de todos modos.
+// Al abortar la senal no lanza mas lotes; el lote cancelado no cuenta como fallo.
 export async function cribarOfertas(
   entradas: EntradaCribado[],
   opciones: OpcionesPuntuacion,
   config: ConfigCribado,
+  control: ControlCribado = {},
 ): Promise<ResultadoCribado> {
+  const senal = opciones.senal ?? control.senal;
   const resultado: ResultadoCribado = { decisiones: new Map(), llamadas: 0, fallos: 0 };
   const entorno = opciones.entorno ?? entornoMinimo(process.env);
 
@@ -187,7 +200,7 @@ export async function cribarOfertas(
 
   for (let desde = 0; desde < entradas.length; desde += config.tamanoLote) {
     const lote = entradas.slice(desde, desde + config.tamanoLote);
-    if (!opciones.tope.consumir()) {
+    if (senal?.aborted || !opciones.tope.consumir()) {
       break;
     }
     resultado.llamadas += 1;
@@ -198,6 +211,7 @@ export async function cribarOfertas(
       construirPromptCribado(lote),
       entorno,
       opciones.config.timeoutMs,
+      senal,
     );
     // El lote gasto tokens aunque su salida no sirva o agote el tiempo: se cuentan antes de descartarlo.
     await contabilizarEjecucion(
@@ -211,12 +225,16 @@ export async function cribarOfertas(
         ? leerDecisiones(ejecucion.stdout, new Set(lote.map((entrada) => entrada.id)))
         : null;
     if (decisiones === null) {
+      if (senal?.aborted) {
+        break;
+      }
       resultado.fallos += 1;
       break;
     }
     for (const [id, relevante] of decisiones) {
       resultado.decisiones.set(id, relevante);
     }
+    await control.alRecibirLote?.(decisiones);
   }
   return resultado;
 }

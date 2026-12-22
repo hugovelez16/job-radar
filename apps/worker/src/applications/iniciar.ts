@@ -107,6 +107,8 @@ export async function iniciarCandidaturas(
     const entornoRedactor = puntuacion.opciones.entorno;
     const registrarConsumoRedactor = puntuacion.opciones.registrarConsumo;
 
+    const senalRedactor = puntuacion.opciones.senal;
+
     const acciones = crearGestorCandidaturas({
       cliente,
       chatId,
@@ -121,6 +123,7 @@ export async function iniciarCandidaturas(
           ...(registrarConsumoRedactor !== undefined
             ? { registrarConsumo: registrarConsumoRedactor }
             : {}),
+          ...(senalRedactor !== undefined ? { senal: senalRedactor } : {}),
         }),
       datos: {
         obtenerOfertaParaCandidatura: (ofertaId) => obtenerOfertaParaCandidatura(db, ofertaId),

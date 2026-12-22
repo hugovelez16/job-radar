@@ -17,6 +17,8 @@ export interface DependenciasEjecutorPuntuarPendientes {
   ahora: () => Date;
   sleep: (ms: number) => Promise<void>;
   log?: Logger;
+  // Senal de apagado del worker.
+  senal?: AbortSignal;
 }
 
 export function crearEjecutorPuntuarPendientes(
@@ -30,5 +32,6 @@ export function crearEjecutorPuntuarPendientes(
       ahora: deps.ahora,
       puntuacion: deps.puntuacion,
       ...(deps.log ? { log: deps.log } : {}),
+      ...(deps.senal ? { senal: deps.senal } : {}),
     });
 }

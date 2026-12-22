@@ -1,4 +1,4 @@
-import { fetchTexto, HttpError, RedError, type FetchTextoOptions } from "../http.js";
+import { esperar, fetchTexto, HttpError, RedError, type FetchTextoOptions } from "../http.js";
 import type { OfertaNormalizada } from "./types.js";
 import {
   BoardNoEncontradoError,
@@ -31,10 +31,6 @@ export interface TeamtailorOptions extends FetchTextoOptions {
 interface CampoXml {
   texto: string;
   cdata: boolean;
-}
-
-function esperaReal(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** Posicion de la apertura de <etiqueta> (con o sin atributos) dentro del bloque; -1 si no hay. */
@@ -231,7 +227,7 @@ export async function fetchTeamtailor(
     );
   }
   const { pausaMs = PAUSA_MS_POR_DEFECTO, maxOfertas = MAX_OFERTAS_POR_DEFECTO, maxBytes, ...resto } = opts;
-  const sleep = resto.sleep ?? esperaReal;
+  const sleep = resto.sleep ?? esperar;
   const base = `https://${slug}`;
 
   let robotsTxt = "";

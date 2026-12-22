@@ -44,7 +44,7 @@ export async function prepararPuntuacion(
     return {
       perfil,
       opciones,
-      cribar: (entradas) => cribarOfertas(entradas, opciones, configCribado),
+      cribar: (entradas, control) => cribarOfertas(entradas, opciones, configCribado, control),
     };
   } catch (error) {
     console.warn(`[WARNING] Puntuacion desactivada: ${describirError(error, secretosDeEntorno(env))}`);

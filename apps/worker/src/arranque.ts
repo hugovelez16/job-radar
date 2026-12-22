@@ -37,6 +37,7 @@ import {
   type EstadoIncidencia,
 } from "@job-radar/db";
 import { parse } from "yaml";
+import { crearApagado } from "./apagado.js";
 import { descubrirEmpresas } from "./discovery/descubrir.js";
 import { buscarEmpresasHimalayas } from "./discovery/himalayas.js";
 import { terminosDeBusqueda } from "./discovery/perfil-busqueda.js";
@@ -62,6 +63,7 @@ import { crearClienteTelegram } from "./bot/telegram.js";
 import { esPasadaDeManana } from "./bot/manana.js";
 import { iniciarAsistente } from "./asistente/iniciar.js";
 import { conectores } from "./conectores.js";
+import { registrarSenalApagado } from "./http.js";
 import { crearServicioEjecuciones } from "./ejecuciones-manuales.js";
 import { crearEjecutorPuntuarPendientes } from "./puntuar-pendientes.js";
 import { crearCandado, esPrimerArranque, lanzarPasadaConCupo } from "./pasada-a-demanda.js";
@@ -77,6 +79,11 @@ import {
 import { leerSemillas, sembrarEmpresas } from "./semillas.js";
 import { prepararPuntuacion } from "./preparar-puntuacion.js";
 import { cargarPerfil } from "./scoring/perfil.js";
+
+// Tope total del apagado, por debajo de los 10 s que Docker concede antes de SIGKILL.
+const LIMITE_APAGADO_MS = 9000;
+// Plazo para las paradas (escucha, asistente, correo, vigilancia) tras cerrar las ejecuciones.
+const ESPERA_PARADAS_MS = 7000;
 
 function esperar(ms: number): Promise<void> {
   return new Promise((resolver) => setTimeout(resolver, ms));
@@ -107,6 +114,7 @@ async function ejecutarDescubrimiento(
   env: NodeJS.ProcessEnv,
   configBot: ConfigBot | null,
   secretos: readonly string[],
+  senal: AbortSignal,
 ): Promise<void> {
   try {
     const ruta = env.JOB_RADAR_PERFIL ?? "config/perfil.yaml";
@@ -121,11 +129,15 @@ async function ejecutarDescubrimiento(
         listarNombresEmpresas: () => listarNombresEmpresas(db),
         insertarCandidata: (empresa) => insertarEmpresaCandidata(db, empresa),
       },
+      senal,
     });
-    if (configBot !== null) {
+    if (configBot !== null && !senal.aborted) {
       await enviarCandidatasDescubiertas(db, configBot, inicio, secretos);
     }
   } catch (error) {
+    if (senal.aborted) {
+      return;
+    }
     console.error(
       `[ERROR] Fallo en el descubrimiento de empresas: ${describirError(error, secretos)}`,
     );
@@ -281,7 +293,14 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     );
   }
   await sembrarDesdePerfil(db, env, configBot, secretos);
+  const apagado = crearApagado();
+  // Corta de raiz las peticiones a portales y sus esperas (conectores, busqueda y sondeo).
+  registrarSenalApagado(apagado.senal);
   const puntuacion = await prepararPuntuacion(env, db);
+  // La comparten cribado, extraccion, recalculo del asistente y redaccion de cartas.
+  if (puntuacion !== null) {
+    puntuacion.opciones.senal = apagado.senal;
+  }
   // Sin token solo se arregla reiniciando el worker, asi que no hay "recuperada" en este proceso.
   if (puntuacion === null && !env.CLAUDE_CODE_OAUTH_TOKEN) {
     void avisador.fallo("claude_sin_token", "Falta CLAUDE_CODE_OAUTH_TOKEN: las ofertas no se puntuan");
@@ -379,15 +398,22 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
   const candado = crearCandado();
   // Errores de pasada ya avisados con su causa concreta (evita el aviso doble del planificador).
   const erroresAvisados = new WeakSet<object>();
+  // Una pasada interrumpida por el apagado no envia avisos ni lanza nada mas.
   const pasada = async () => {
     try {
-      const resumen = await ejecutarPasada({
-        repositorio,
-        conectores,
-        sleep: esperar,
-        ahora: () => new Date(),
-        ...(puntuacion ? { puntuacion } : {}),
-      });
+      const resumen = await apagado.rastrear(
+        ejecutarPasada({
+          repositorio,
+          conectores,
+          sleep: esperar,
+          ahora: () => new Date(),
+          senal: apagado.senal,
+          ...(puntuacion ? { puntuacion } : {}),
+        }),
+      );
+      if (apagado.senal.aborted) {
+        return resumen;
+      }
       // Una pasada que llega a terminar prueba que la base de datos responde.
       await avisador.recuperada("bd_inaccesible");
       await avisarResultadoPasada(avisadorConContexto(avisador, contextoDeResumen(resumen)), resumen);
@@ -396,11 +422,13 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
       if (typeof error === "object" && error !== null) {
         erroresAvisados.add(error);
       }
-      void avisador.fallo(
-        causaDeErrorPasada(error),
-        "La pasada termino con una excepcion; consulta los registros del worker",
-        { error },
-      );
+      if (!apagado.senal.aborted) {
+        void avisador.fallo(
+          causaDeErrorPasada(error),
+          "La pasada termino con una excepcion; consulta los registros del worker",
+          { error },
+        );
+      }
       throw error;
     }
   };
@@ -424,8 +452,14 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
 
   // Cuerpo de la pasada completa (la del planificador sin el descubrimiento semanal).
   const ejecutarPasadaCompleta = async (): Promise<void> => {
+    if (apagado.senal.aborted) {
+      return;
+    }
     const inicio = new Date();
     await pasada();
+    if (apagado.senal.aborted) {
+      return;
+    }
     // Solo una pasada ejecutada de verdad (no omitida por el cupo) da por recuperado el planificador.
     void avisador.recuperada("scheduler");
     if (configBot && esPasadaDeManana(inicio, horas, ZONA_POR_DEFECTO)) {
@@ -433,23 +467,34 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     }
   };
 
+  const puntuarPendientes =
+    puntuacion === null
+      ? null
+      : crearEjecutorPuntuarPendientes({
+          repositorio: crearRepositorioPuntuarPendientes(db),
+          puntuacion,
+          ahora: () => new Date(),
+          sleep: esperar,
+          senal: apagado.senal,
+        });
+
   // Ejecuciones lanzadas a mano desde la web; comparten candado con el planificador.
   const ejecuciones = crearServicioEjecuciones({
     candado,
+    senal: apagado.senal,
     contarEjecucionesDesde: (desde) => contarEjecucionesDesde(db, desde),
     ahora: () => new Date(),
     maximoPasadas,
     zona: ZONA_POR_DEFECTO,
     ejecutarPasadaCompleta,
     ejecutarPuntuarPendientes:
-      puntuacion === null
+      puntuarPendientes === null
         ? null
-        : crearEjecutorPuntuarPendientes({
-            repositorio: crearRepositorioPuntuarPendientes(db),
-            puntuacion,
-            ahora: () => new Date(),
-            sleep: esperar,
-          }),
+        : async () => {
+            if (!apagado.senal.aborted) {
+              await apagado.rastrear(puntuarPendientes());
+            }
+          },
     log: {
       info: (mensaje) => console.log(mensaje),
       warn: (mensaje) => console.warn(mensaje),
@@ -468,6 +513,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
         tope: puntuacion.opciones.tope,
         puntuacion: puntuacion.opciones,
         ejecuciones,
+        senal: apagado.senal,
       });
     } else if (env.ASISTENTE_ACTIVO === "1") {
       console.warn(
@@ -488,8 +534,8 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
         conCupo(async () => {
           const inicio = new Date();
           await ejecutarPasadaCompleta();
-          if (esPasadaDeDescubrimiento(inicio, horas, ZONA_POR_DEFECTO)) {
-            await ejecutarDescubrimiento(db, env, configBot, secretos);
+          if (!apagado.senal.aborted && esPasadaDeDescubrimiento(inicio, horas, ZONA_POR_DEFECTO)) {
+            await ejecutarDescubrimiento(db, env, configBot, secretos, apagado.senal);
           }
         }).then(() => undefined),
       );
@@ -500,7 +546,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     onError: (error) => {
       console.error(`[ERROR] Fallo en la pasada programada: ${describirError(error, secretos)}`);
       // Si la pasada ya aviso con su causa concreta, no se duplica con el aviso del planificador.
-      if (!erroresAvisados.has(error as object)) {
+      if (!apagado.senal.aborted && !erroresAvisados.has(error as object)) {
         void avisador.fallo("scheduler", "Fallo en la pasada programada del planificador", {
           error,
         });
@@ -529,9 +575,12 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     void candado
       .enExclusiva(() =>
         conCupo(async () => {
+          if (apagado.senal.aborted) {
+            return;
+          }
           const inicio = new Date();
           await pasada();
-          if (configBot) {
+          if (configBot && !apagado.senal.aborted) {
             await enviarResumenDiario(resumenDe(configBot), inicio);
           }
         }).then(() => undefined),
@@ -555,20 +604,37 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
     }
     cerrando = true;
     console.log(`[INFO] Senal ${senal} recibida: deteniendo el worker`);
+    // Si algo se cuelga, el proceso sale igualmente antes del SIGKILL de Docker.
+    setTimeout(() => process.exit(), LIMITE_APAGADO_MS).unref();
     planificador.detener();
-    // La escucha y el asistente se detienen antes de cerrar el pool: usan la BD.
-    const parada = escucha === null ? Promise.resolve() : escucha.detener();
-    parada
-      .then(() =>
-        // Un fallo al detener el asistente no debe impedir el cierre del pool.
-        asistente?.detener().catch((error: unknown) => {
-          console.error(
-            `[ERROR] No se pudo detener el asistente: ${describirError(error, secretos)}`,
-          );
-        }),
-      )
-      .then(() => candidaturas?.cerrar())
-      .then(() => vigilancia?.detener())
+    // Cancela las pasadas en curso; si no cierran su ejecucion a tiempo, se cierra desde aqui.
+    const interrupcion = apagado.interrumpir(async () => {
+      try {
+        await cerrarEjecucionesHuerfanas(db, new Date());
+      } catch (error) {
+        console.error(
+          `[ERROR] No se pudieron cerrar las ejecuciones interrumpidas: ${describirError(error, secretos)}`,
+        );
+      }
+    });
+    // La escucha y el asistente se detienen antes de cerrar el pool: usan la BD. Van en paralelo
+    // para que el sondeo largo de Telegram no retrase al resto.
+    const paradas = Promise.all([
+      (escucha === null ? Promise.resolve() : escucha.detener()).then(() =>
+        candidaturas?.cerrar(),
+      ),
+      // Un fallo al detener el asistente no debe impedir el cierre del pool.
+      asistente?.detener().catch((error: unknown) => {
+        console.error(`[ERROR] No se pudo detener el asistente: ${describirError(error, secretos)}`);
+      }),
+      vigilancia?.detener(),
+    ]).catch((error: unknown) => {
+      console.error(`[ERROR] Fallo al detener el worker: ${describirError(error, secretos)}`);
+      process.exitCode = 1;
+    });
+    // Cerradas las ejecuciones, el resto de paradas tiene un plazo corto.
+    interrupcion
+      .then(() => Promise.race([paradas, esperar(ESPERA_PARADAS_MS)]))
       .then(() => pool.end())
       .catch((error: unknown) => {
         console.error(

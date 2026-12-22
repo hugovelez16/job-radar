@@ -1,9 +1,10 @@
-import type {
-  DatosExtraccion,
-  DesglosePuntuacion,
-  MetadatosExtraccion,
-  OfertaParaRecalculo,
-  ResultadoFalloExtraccion,
+import {
+  ERROR_EJECUCION_INTERRUMPIDA,
+  type DatosExtraccion,
+  type DesglosePuntuacion,
+  type MetadatosExtraccion,
+  type OfertaParaRecalculo,
+  type ResultadoFalloExtraccion,
 } from "@job-radar/db";
 import type { Ats, OfertaNormalizada } from "./connectors/types.js";
 import { puntuarLote, type OpcionesPuntuacion, type ResultadoPuntuacion } from "./scoring/claude.js";
@@ -71,6 +72,8 @@ export interface PendientePuntuar {
   ubicacion: string | null;
   sueldo: string | null;
   url: string;
+  // Ya supero el cribado previo: no se vuelve a cribar.
+  cribada?: boolean;
 }
 
 export interface RepositorioPasada {
@@ -102,6 +105,7 @@ export interface RepositorioPasada {
     puntuacion: PuntuacionAGuardar,
   ): Promise<{ creada: boolean }>;
   descartarPrevio(ofertaId: number, motivo: string): Promise<void>;
+  marcarCribadas(ofertaIds: number[]): Promise<void>;
   descartarPostExtraccion(ofertaId: number, motivo: string): Promise<void>;
   registrarFalloExtraccion(ofertaId: number): Promise<ResultadoFalloExtraccion>;
   marcarDesaparecidas(empresaId: number, visto: Date): Promise<number>;
@@ -158,6 +162,9 @@ export interface DependenciasPasada {
   puntuacion?: DependenciasPuntuacion;
   // Valores a ocultar en los errores impresos o persistidos. Por defecto, los del entorno del proceso.
   secretos?: readonly string[];
+  // Al abortar (apagado del worker) la pasada deja de consultar portales y de llamar a Claude,
+  // guarda lo que ya tiene y se cierra como interrumpida.
+  senal?: AbortSignal;
 }
 
 export interface ResumenPasada {
@@ -189,6 +196,38 @@ interface CandidataPuntuar {
   ofertaId: number;
   empresaId: number;
   oferta: OfertaNormalizada;
+  cribada?: boolean;
+}
+
+const INTERRUMPIDA = Symbol("interrumpida");
+
+// Espera la promesa salvo que se aborte la senal. Lo que haga despues la promesa se ignora.
+function hastaInterrumpir<T>(
+  promesa: Promise<T>,
+  senal: AbortSignal | undefined,
+): Promise<T | typeof INTERRUMPIDA> {
+  if (senal === undefined) {
+    return promesa;
+  }
+  return new Promise((resolver, rechazar) => {
+    const interrumpir = (): void => resolver(INTERRUMPIDA);
+    const retirar = (): void => senal.removeEventListener("abort", interrumpir);
+    promesa.then(
+      (valor) => {
+        retirar();
+        resolver(valor);
+      },
+      (error: unknown) => {
+        retirar();
+        rechazar(error);
+      },
+    );
+    if (senal.aborted) {
+      interrumpir();
+    } else {
+      senal.addEventListener("abort", interrumpir, { once: true });
+    }
+  });
 }
 
 const logPorDefecto: Logger = {
@@ -324,6 +363,8 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
   const diasCeroOfertas = deps.diasCeroOfertas ?? DIAS_CERO_OFERTAS_POR_DEFECTO;
   const diasPendientes = deps.diasPendientes ?? DIAS_PENDIENTES_POR_DEFECTO;
   const secretos = deps.secretos ?? secretosDeEntorno(process.env);
+  const { senal } = deps;
+  const interrumpida = (): boolean => senal?.aborted === true;
 
   const inicio = ahora();
   const ejecucionId = await repo.iniciarEjecucion(inicio);
@@ -399,6 +440,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
       ofertaId: fila.id,
       empresaId: fila.empresaId,
       oferta: pendienteAOferta(fila),
+      ...(fila.cribada ? { cribada: true } : {}),
     }));
   }
 
@@ -424,62 +466,84 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
 
   // Cribado previo por lotes (ofertas sin relacion con informatica). Devuelve las que siguen a la
   // extraccion completa. Un fallo del cribado o del descarte nunca quita una oferta de la lista.
+  // Las decisiones se guardan lote a lote para no repetirlas si la pasada se interrumpe.
   async function cribarPrevio(lista: CandidataPuntuar[]): Promise<CandidataPuntuar[]> {
     const cribar = deps.puntuacion?.cribar;
-    if (cribar === undefined || lista.length === 0) {
+    const porCribar = lista.filter((candidata) => candidata.cribada !== true);
+    if (cribar === undefined || porCribar.length === 0) {
       return lista;
     }
 
+    const porDecidir = new Set(porCribar.map((candidata) => candidata.ofertaId));
+    const descartadas = new Set<number>();
+
+    async function aplicar(decisiones: Map<number, boolean>): Promise<void> {
+      const relevantes: number[] = [];
+      for (const [id, relevante] of decisiones) {
+        if (!porDecidir.delete(id)) {
+          continue;
+        }
+        if (relevante) {
+          relevantes.push(id);
+          continue;
+        }
+        try {
+          await repo.descartarPrevio(id, MOTIVO_CRIBADO);
+          descartadas.add(id);
+          ofertasDescartadas++;
+          ofertasDescartadasPrevio++;
+        } catch (error) {
+          log.warn(`[WARNING] Oferta ${id} sin descartar por el cribado: ${mensajeErrorBd(error)}`);
+        }
+      }
+      if (relevantes.length === 0) {
+        return;
+      }
+      try {
+        await repo.marcarCribadas(relevantes);
+      } catch (error) {
+        log.warn(`[WARNING] Cribado previo sin anotar en ${relevantes.length} ofertas: ${mensajeErrorBd(error)}`);
+      }
+    }
+
+    const siguen = (): CandidataPuntuar[] =>
+      lista.filter((candidata) => !descartadas.has(candidata.ofertaId));
+
     const nombres = new Map(empresas.map((empresa) => [empresa.id, empresa.nombre]));
-    let veredictos: Map<number, boolean>;
     try {
       const resultado = await cribar(
-        lista.map((candidata) => ({
+        porCribar.map((candidata) => ({
           id: candidata.ofertaId,
           titulo: candidata.oferta.titulo,
           empresa: nombres.get(candidata.empresaId) ?? candidata.oferta.slug,
           ubicacion: candidata.oferta.ubicacion,
         })),
+        { senal, alRecibirLote: aplicar },
       );
-      veredictos = resultado.decisiones;
       if (resultado.fallos > 0) {
         log.warn(`[WARNING] Cribado previo con ${resultado.fallos} llamadas fallidas: las ofertas sin decidir siguen a la extraccion`);
       }
+      // Decisiones que no llegaron por lote.
+      await aplicar(resultado.decisiones);
     } catch (error) {
       log.warn(`[WARNING] Cribado previo sin ejecutar: ${error instanceof Error ? error.name : "error"}`);
-      return lista;
+      return siguen();
     }
 
-    const siguen: CandidataPuntuar[] = [];
-    let descartadas = 0;
-    for (const candidata of lista) {
-      if (veredictos.get(candidata.ofertaId) !== false) {
-        siguen.push(candidata);
-        continue;
-      }
-      try {
-        await repo.descartarPrevio(candidata.ofertaId, MOTIVO_CRIBADO);
-        ofertasDescartadas++;
-        ofertasDescartadasPrevio++;
-        descartadas++;
-      } catch (error) {
-        log.warn(`[WARNING] Oferta ${candidata.ofertaId} sin descartar por el cribado: ${mensajeErrorBd(error)}`);
-        siguen.push(candidata);
-      }
-    }
-    log.info(`[INFO] Cribado previo: ${lista.length} ofertas, ${descartadas} descartadas`);
-    return siguen;
+    log.info(`[INFO] Cribado previo: ${porCribar.length} ofertas, ${descartadas.size} descartadas`);
+    return siguen();
   }
 
   // Puntua las candidatas: reglas, una sola llamada al lote y guardado por oferta.
   async function puntuarCandidatas(): Promise<void> {
     const dependencias = deps.puntuacion;
-    if (dependencias === undefined) {
+    if (dependencias === undefined || interrumpida()) {
       ofertasSinPuntuar += candidatas.length;
       return;
     }
 
-    const { perfil, opciones } = dependencias;
+    const { perfil } = dependencias;
+    const opciones = senal ? { ...dependencias.opciones, senal } : dependencias.opciones;
     const funcionLote = dependencias.puntuarLote ?? puntuarLote;
 
     const pendientes = await cargarPendientes();
@@ -506,6 +570,10 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     }
 
     const aExtraer = await cribarPrevio(pasan);
+    if (interrumpida()) {
+      ofertasSinPuntuar += aExtraer.length;
+      return;
+    }
     if (aExtraer.length === 0) {
       return;
     }
@@ -520,6 +588,10 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
         opciones,
       );
     } catch (error) {
+      if (interrumpida()) {
+        ofertasSinPuntuar += repartidas.length;
+        return;
+      }
       for (const candidata of repartidas) {
         ofertasSinPuntuar++;
         claudeFallos++;
@@ -537,7 +609,9 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
       const resultado = resultados[indice];
       if (resultado === undefined) {
         ofertasSinPuntuar++;
-        log.warn(`[WARNING] Oferta ${candidata.ofertaId} sin resultado de puntuacion`);
+        if (!interrumpida()) {
+          log.warn(`[WARNING] Oferta ${candidata.ofertaId} sin resultado de puntuacion`);
+        }
         continue;
       }
 
@@ -636,8 +710,11 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
   log.info(`[INFO] Pasada ${ejecucionId} iniciada: ${empresas.length} empresas`);
 
   for (const [indice, empresa] of empresas.entries()) {
-    if (indice > 0) {
-      await sleep(pausaMs);
+    if (interrumpida()) {
+      break;
+    }
+    if (indice > 0 && (await hastaInterrumpir(sleep(pausaMs), senal)) === INTERRUMPIDA) {
+      break;
     }
 
     const { ats, atsSlug } = empresa;
@@ -650,7 +727,10 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
     let ofertas: OfertaNormalizada[];
     let omitidas = 0;
     try {
-      const salida = await conector(atsSlug);
+      const salida = await hastaInterrumpir(conector(atsSlug), senal);
+      if (salida === INTERRUMPIDA) {
+        break;
+      }
       if (Array.isArray(salida)) {
         ofertas = salida;
       } else {
@@ -681,6 +761,11 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
       continue;
     }
 
+    // Interrumpida: se conserva lo guardado, sin marcar desaparecidas ni avisar.
+    if (interrumpida()) {
+      break;
+    }
+
     if (omitidas > 0) {
       // Las ofertas omitidas existen en el portal pero no se pudieron leer: no marcarlas como desaparecidas.
       // Aviso, no fallo: no cambia el resultado de la pasada.
@@ -702,7 +787,11 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
 
   await puntuarCandidatas();
 
-  const resultado = calcularResultado(fallos, empresas.length);
+  if (interrumpida()) {
+    errores.push({ empresaId: 0, mensaje: ERROR_EJECUCION_INTERRUMPIDA });
+    log.warn(`[WARNING] Pasada ${ejecucionId} interrumpida por el apagado del worker`);
+  }
+  const resultado = interrumpida() ? "error" : calcularResultado(fallos, empresas.length);
   await repo.finalizarEjecucion(ejecucionId, ahora(), resultado, errores);
   log.info(
     `[INFO] Pasada ${ejecucionId} finalizada: ${resultado}, ${ofertasNuevas} nuevas, ${ofertasPuntuadas} puntuadas, ${ofertasRechazadas} rechazadas por el agente, ${ofertasExtraidas} extraidas, ${ofertasDescartadas} descartadas (${ofertasDescartadasPrevio} en el filtro previo), ${ofertasSinPuntuar} sin puntuar, ${ofertasFallidas} fallidas, ${ofertasDesaparecidas} desaparecidas`,

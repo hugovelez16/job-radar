@@ -1518,3 +1518,94 @@ describe("puntuarOferta, rechazo por experiencia o nivel", () => {
     expect(JSON.stringify(resultado)).not.toContain(eco);
   });
 });
+
+describe("ejecutar con senal de apagado", () => {
+  it("al abortar mata el proceso y resuelve enseguida como cancelada", async () => {
+    const { entorno } = entornoFalso("lento");
+    const apagado = new AbortController();
+    setTimeout(() => apagado.abort(), 100);
+    const inicio = Date.now();
+
+    const r = await ejecutar(RUTA_FALSO, [], "", entorno, 5000, apagado.signal);
+
+    expect(r).toEqual({
+      estado: "fallo",
+      detalle: "Cancelada por el apagado",
+      stdout: "",
+      sinProceso: false,
+    });
+    // El modo lento tarda 10 s: resolver antes de 3 s demuestra que el proceso se corto.
+    expect(Date.now() - inicio).toBeLessThan(3000);
+  });
+
+  it("con la senal ya abortada no lanza el proceso", async () => {
+    const { entorno, registro } = entornoFalso("ok");
+    const apagado = new AbortController();
+    apagado.abort();
+
+    const r = await ejecutar(RUTA_FALSO, [], "", entorno, 5000, apagado.signal);
+
+    expect(r).toMatchObject({ estado: "fallo", sinProceso: true, stdout: "" });
+    expect(existsSync(registro)).toBe(false);
+  });
+
+  it("con una senal que no se aborta la ejecucion termina con normalidad", async () => {
+    const { entorno } = entornoFalso("ok");
+    const apagado = new AbortController();
+
+    const r = await ejecutar(RUTA_FALSO, [], "", entorno, 5000, apagado.signal);
+
+    expect(r.estado).toBe("terminada");
+  });
+});
+
+describe("puntuarLote con senal de apagado", () => {
+  it("con la senal ya abortada no inicia ninguna llamada", async () => {
+    const { entorno, registro } = entornoFalso("ok");
+    const apagado = new AbortController();
+    apagado.abort();
+
+    const resultados = await puntuarLote(
+      [oferta(), oferta()],
+      perfilReal,
+      { ...opciones(entorno), senal: apagado.signal },
+    );
+
+    expect(resultados).toEqual([]);
+    expect(existsSync(registro)).toBe(false);
+  });
+
+  it("tras abortar no inicia mas llamadas y devuelve solo las completadas", async () => {
+    const { entorno } = entornoFalso("con_usage");
+    const apagado = new AbortController();
+    const resultados = await puntuarLote(
+      [oferta(), oferta(), oferta()],
+      perfilReal,
+      {
+        ...opciones(entorno),
+        senal: apagado.signal,
+        // Se aborta al registrar el consumo de la primera llamada, ya completada.
+        registrarConsumo: async () => {
+          apagado.abort();
+        },
+      },
+    );
+
+    expect(resultados).toHaveLength(1);
+    expect(resultados[0]).toMatchObject({ estado: "puntuada", puntuacion: 85 });
+  });
+
+  it("la llamada cancelada en curso no aparece en el array ni cuenta como fallida", async () => {
+    const { entorno } = entornoFalso("lento");
+    const apagado = new AbortController();
+    setTimeout(() => apagado.abort(), 100);
+
+    const resultados = await puntuarLote(
+      [oferta(), oferta()],
+      perfilReal,
+      { ...opciones(entorno), senal: apagado.signal },
+    );
+
+    expect(resultados).toEqual([]);
+  });
+});

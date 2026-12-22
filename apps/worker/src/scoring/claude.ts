@@ -73,7 +73,11 @@ export interface OpcionesPuntuacion {
   // Finalidad del consumo de puntuar. Por defecto "extraccion".
   finalidad?: FinalidadConsumo;
   registrarConsumo?: RegistrarConsumo;
+  // Al abortar (apagado del worker) se mata la llamada en curso y no se inician mas.
+  senal?: AbortSignal;
 }
+
+export const DETALLE_CANCELADA = "Cancelada por el apagado";
 
 const MAX_TURNOS = 3;
 const MAX_LLAMADAS_DIA_DEFECTO = 60;
@@ -336,8 +340,13 @@ export function ejecutar(
   entrada: string,
   entorno: NodeJS.ProcessEnv,
   timeoutMs: number,
+  senal?: AbortSignal,
 ): Promise<Ejecucion> {
   return new Promise<Ejecucion>((resolver) => {
+    if (senal?.aborted) {
+      resolver({ estado: "fallo", detalle: DETALLE_CANCELADA, stdout: "", sinProceso: true });
+      return;
+    }
     let hijo: ChildProcess;
     try {
       hijo = spawn(ejecutable, argumentos, {
@@ -363,13 +372,20 @@ export function ejecutar(
       }
       terminado = true;
       clearTimeout(temporizador);
+      senal?.removeEventListener("abort", cancelar);
       resolver(ejecucion);
+    };
+
+    const cancelar = (): void => {
+      hijo.kill("SIGKILL");
+      terminar({ estado: "fallo", detalle: DETALLE_CANCELADA, stdout, sinProceso: false });
     };
 
     const temporizador = setTimeout(() => {
       hijo.kill("SIGKILL");
       terminar({ estado: "timeout", stdout });
     }, timeoutMs);
+    senal?.addEventListener("abort", cancelar, { once: true });
 
     // EPIPE: el hijo cerro stdin antes de leer la oferta. El resultado lo
     // decide el codigo de salida o la salida, no este error.
@@ -504,6 +520,7 @@ export async function puntuarOferta(
     construirPromptOferta(oferta),
     entorno,
     config.timeoutMs,
+    opciones.senal,
   );
 
   // El consumo se cuenta antes de validar la salida o el estado: la llamada gasto tokens aunque
@@ -580,6 +597,7 @@ export async function puntuarOferta(
 }
 
 // Secuencial. Un fallo no corta el lote; al agotar el tope, el resto queda en tope_diario.
+// Al abortar la senal corta el lote y devuelve solo las completadas (un prefijo de `ofertas`).
 export async function puntuarLote(
   ofertas: OfertaNormalizada[],
   perfil: Perfil,
@@ -587,7 +605,14 @@ export async function puntuarLote(
 ): Promise<ResultadoPuntuacion[]> {
   const resultados: ResultadoPuntuacion[] = [];
   for (const oferta of ofertas) {
-    resultados.push(await puntuarOferta(oferta, perfil, opciones));
+    if (opciones.senal?.aborted) {
+      break;
+    }
+    const resultado = await puntuarOferta(oferta, perfil, opciones);
+    if (resultado.estado === "sin_puntuar" && resultado.detalle === DETALLE_CANCELADA) {
+      break;
+    }
+    resultados.push(resultado);
   }
   return resultados;
 }

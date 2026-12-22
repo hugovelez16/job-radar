@@ -1,4 +1,4 @@
-import { fetchJson, HttpError, RedError, type FetchJsonOptions } from "../http.js";
+import { esperar, fetchJson, HttpError, RedError, type FetchJsonOptions } from "../http.js";
 import type { OfertaNormalizada } from "./types.js";
 import { ubicacionConModalidad } from "./modalidad.js";
 import {
@@ -38,10 +38,6 @@ export interface ResultadoSmartRecruiters {
 interface PostingListado {
   id: string;
   titulo: string;
-}
-
-function esperaReal(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function cadena(valor: unknown): string | undefined {
@@ -157,7 +153,7 @@ export async function fetchSmartRecruitersConOmitidas(
   opts: SmartRecruitersOptions = {},
 ): Promise<ResultadoSmartRecruiters> {
   const { pausaMs = PAUSA_MS_POR_DEFECTO, maxOfertas = MAX_OFERTAS_POR_DEFECTO, ...resto } = opts;
-  const sleep = resto.sleep ?? esperaReal;
+  const sleep = resto.sleep ?? esperar;
   const fetchOpts: FetchJsonOptions = { ...resto, sleep };
   const base = construirBase(slug);
 

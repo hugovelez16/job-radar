@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Ejecucion } from "../scoring/claude.js";
+import { DETALLE_CANCELADA, type Ejecucion } from "../scoring/claude.js";
 import { leerConsumoCli, type ConsumoLlamada } from "../scoring/consumo.js";
 import {
   HERRAMIENTAS_ASISTENTE,
@@ -101,8 +101,15 @@ export function ejecutarCli(opciones: {
   entorno: NodeJS.ProcessEnv;
   cwd: string;
   timeoutMs: number;
+  // Senal de apagado del worker: no lanza el proceso y mata el que este en curso.
+  senal?: AbortSignal;
 }): Promise<EjecucionCli> {
   return new Promise<EjecucionCli>((resolver) => {
+    const { senal } = opciones;
+    if (senal?.aborted) {
+      resolver({ estado: "fallo", detalle: DETALLE_CANCELADA, stdout: "", sinProceso: true });
+      return;
+    }
     let hijo: ChildProcess;
     try {
       hijo = spawn(opciones.ejecutable, opciones.argumentos, {
@@ -128,13 +135,20 @@ export function ejecutarCli(opciones: {
       }
       terminado = true;
       clearTimeout(temporizador);
+      senal?.removeEventListener("abort", cancelar);
       resolver(ejecucion);
+    };
+
+    const cancelar = (): void => {
+      hijo.kill("SIGKILL");
+      terminar({ estado: "fallo", detalle: DETALLE_CANCELADA, stdout, sinProceso: false });
     };
 
     const temporizador = setTimeout(() => {
       hijo.kill("SIGKILL");
       terminar({ estado: "timeout", stdout });
     }, opciones.timeoutMs);
+    senal?.addEventListener("abort", cancelar, { once: true });
 
     // EPIPE: el hijo cerro stdin antes de leer. El resultado lo decide la salida.
     hijo.stdin?.on("error", () => undefined);

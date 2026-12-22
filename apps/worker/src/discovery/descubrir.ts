@@ -31,6 +31,8 @@ export interface DependenciasDescubrimiento {
   logger?: Logger;
   // Valores a ocultar en los errores impresos. Por defecto, los del entorno del proceso.
   secretos?: readonly string[];
+  // Al abortar (apagado del worker) no se busca, sondea ni inserta nada mas.
+  senal?: AbortSignal;
 }
 
 export interface ResumenDescubrimiento {
@@ -61,6 +63,11 @@ export async function descubrirEmpresas(
     omitidas: 0,
     errores: 0,
   };
+
+  const interrumpido = (): boolean => deps.senal?.aborted === true;
+  if (interrumpido()) {
+    return resumen;
+  }
 
   if (deps.terminos.length === 0) {
     logger.warn("Descubrimiento sin terminos de busqueda: no se hace nada");
@@ -96,8 +103,15 @@ export async function descubrirEmpresas(
   }
 
   for (const empresa of procesar) {
+    if (interrumpido()) {
+      break;
+    }
     try {
       const ats = await deps.sondear(slugsCandidatos(empresa.nombre, empresa.slugFuente));
+      // Un sondeo cortado no prueba que la empresa carezca de ATS: no se inserta.
+      if (interrumpido()) {
+        break;
+      }
       const candidata: CandidataNueva = ats
         ? { nombre: empresa.nombre, ats: ats.ats, atsSlug: ats.slug, urlEmpleo: ats.urlEmpleo }
         : { nombre: empresa.nombre, ats: null, atsSlug: null, urlEmpleo: empresa.urlFuente };
@@ -110,6 +124,9 @@ export async function descubrirEmpresas(
         resumen.omitidas++;
       }
     } catch (error) {
+      if (interrumpido()) {
+        break;
+      }
       logger.error(
         `No se pudo procesar la empresa "${empresa.nombre}": ${describirError(error, secretos)}`,
       );
