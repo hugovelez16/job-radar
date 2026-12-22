@@ -127,6 +127,19 @@ export function mensajeCambioEstado(
   return { texto: `Incidencia ${incidencia.id}: ${textos[cambio.a]}`, entidades: [] };
 }
 
+/** Aviso unico de reaparicion: solo id, componente, apariciones y como ver el detalle. */
+export function mensajeReaparicion(
+  incidencia: Incidencia,
+  secretos: readonly string[],
+): MensajeTelegram {
+  const constructor = crearConstructor(secretos);
+  constructor.plantilla(`Incidencia ${incidencia.id}: reaparece despues de estar resuelta.`);
+  constructor.agente("Componente:", incidencia.componente, MAX_NOMBRE);
+  constructor.plantilla(`Apariciones: ${incidencia.apariciones}`);
+  constructor.plantilla(`Detalle: /incidencia ${incidencia.id}`);
+  return constructor.mensaje();
+}
+
 export function mensajeEscalada(
   incidencia: Incidencia,
   secretos: readonly string[],

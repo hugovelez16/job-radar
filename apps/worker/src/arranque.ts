@@ -31,6 +31,9 @@ import {
   registrarIncidencia,
   restaurarInforme,
   resumirConsumoDesde,
+  transicionarIncidencia,
+  TransicionIncidenciaInvalidaError,
+  type EstadoIncidencia,
 } from "@job-radar/db";
 import { parse } from "yaml";
 import { descubrirEmpresas } from "./discovery/descubrir.js";
@@ -120,6 +123,28 @@ async function ejecutarDescubrimiento(
     console.error(
       `[ERROR] Fallo en el descubrimiento de empresas: ${describirError(error, secretos)}`,
     );
+  }
+}
+
+// Cierre de una incidencia por el propietario (`/incidencia <id> resuelta`). El evento `aviso`
+// es deliberado: no genera aviso de cambio de estado. Devuelve false si cambio de estado antes.
+async function cerrarIncidenciaPropietario(
+  db: ReturnType<typeof createDb>["db"],
+  datos: { id: number; estado: EstadoIncidencia },
+): Promise<boolean> {
+  try {
+    await transicionarIncidencia(db, {
+      id: datos.id,
+      a: "resuelta",
+      de: datos.estado,
+      evento: { tipo: "aviso", texto: "cierre del propietario" },
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof TransicionIncidenciaInvalidaError) {
+      return false;
+    }
+    throw error;
   }
 }
 
@@ -280,6 +305,7 @@ export async function arrancar(env: NodeJS.ProcessEnv = process.env): Promise<vo
           guardarAjuste: (clave, valor) => guardarAjuste(db, clave, valor),
           contarPorEstado: () => contarIncidenciasPorEstado(db),
           resumirConsumoDesde: (desde) => resumirConsumoDesde(db, desde),
+          cerrarIncidencia: (datos) => cerrarIncidenciaPropietario(db, datos),
         });
   let vigilancia: ReturnType<typeof iniciarVigilancia> | null = null;
   if (telegramIncidencias !== null) {
