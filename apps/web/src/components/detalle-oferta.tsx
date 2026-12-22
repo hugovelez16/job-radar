@@ -181,9 +181,11 @@ function Cita({ ficha, clave }: { ficha: FichaExtraccion; clave: ClaveEvidencia 
 function ListaRequisitos({
   ficha,
   items,
+  conCita,
 }: {
   ficha: FichaExtraccion;
   items: string[];
+  conCita: boolean;
 }) {
   return (
     <>
@@ -196,7 +198,7 @@ function ListaRequisitos({
       ) : (
         SIN_INDICAR
       )}
-      <Cita ficha={ficha} clave="requisitos" />
+      {conCita ? <Cita ficha={ficha} clave="requisitos" /> : null}
     </>
   );
 }
@@ -211,6 +213,9 @@ function SeccionFicha({ ficha }: { ficha: FichaExtraccion }) {
     ? (ETIQUETAS_CONTRATO.get(ficha.contrato) ?? ficha.contrato)
     : null;
   const fechaExtraccion = ficha.extraidaEn ? ficha.extraidaEn.toISOString().slice(0, 10) : null;
+  // La cita de requisitos se pinta una sola vez: en obligatorios, o en deseables si no hay obligatorios.
+  const hayObligatorios = ficha.requisitosObligatorios.length > 0;
+  const hayDeseables = ficha.requisitosDeseables.length > 0;
 
   return (
     <section className={styles.tarjeta} aria-labelledby="ficha-titulo">
@@ -274,16 +279,24 @@ function SeccionFicha({ ficha }: { ficha: FichaExtraccion }) {
             <Cita ficha={ficha} clave="idiomas" />
           </dd>
         </div>
-        <div className={styles.dato}>
+        <div className={`${styles.dato} ${styles.datoAncho}`}>
           <dt>Requisitos obligatorios</dt>
           <dd>
-            <ListaRequisitos ficha={ficha} items={ficha.requisitosObligatorios} />
+            <ListaRequisitos
+              ficha={ficha}
+              items={ficha.requisitosObligatorios}
+              conCita={hayObligatorios}
+            />
           </dd>
         </div>
-        <div className={styles.dato}>
+        <div className={`${styles.dato} ${styles.datoAncho}`}>
           <dt>Requisitos deseables</dt>
           <dd>
-            <ListaRequisitos ficha={ficha} items={ficha.requisitosDeseables} />
+            <ListaRequisitos
+              ficha={ficha}
+              items={ficha.requisitosDeseables}
+              conCita={!hayObligatorios && hayDeseables}
+            />
           </dd>
         </div>
       </dl>

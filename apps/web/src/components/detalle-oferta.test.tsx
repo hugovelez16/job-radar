@@ -5,8 +5,12 @@ import type {
   FichaExtraccion,
 } from "@job-radar/db";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DetalleOferta } from "./detalle-oferta";
+import estilos from "./detalle-oferta.module.css";
 
 // Desglose de ejemplo: los pesos suman 100 y el total cuadra con puntos menos penalizaciones.
 const DESGLOSE_PRUEBA: DesglosePuntuacion = {
@@ -529,6 +533,25 @@ function itemsFicha(seccion: HTMLElement, etiqueta: string): string[] {
   return Array.from(dd?.querySelectorAll("li") ?? []).map((li) => li.textContent ?? "");
 }
 
+// Fila (div que contiene el dt y el dd) de la etiqueta indicada.
+function filaFicha(seccion: HTMLElement, etiqueta: string): HTMLElement {
+  const dt = Array.from(seccion.querySelectorAll("dt")).find(
+    (elemento) => elemento.textContent === etiqueta,
+  );
+  const fila = dt?.parentElement;
+  if (!fila) {
+    throw new Error(`Fila "${etiqueta}" ausente`);
+  }
+  return fila;
+}
+
+// Numero de citas de requisitos dentro de la fila indicada.
+function citasDeRequisitos(seccion: HTMLElement, etiqueta: string): number {
+  return filaFicha(seccion, etiqueta).querySelectorAll(
+    'blockquote[data-evidencia="requisitos"]',
+  ).length;
+}
+
 describe("DetalleOferta - ficha estructurada", () => {
   it("con ficha muestra la seccion 'Ficha estructurada' enlazada con aria-labelledby", () => {
     const seccion = seccionFicha(
@@ -689,12 +712,82 @@ describe("DetalleOferta - ficha estructurada", () => {
     expect(citas[0]?.textContent).toBe(cita);
   });
 
-  it("la cita de requisitos aparece en las dos listas de requisitos", () => {
+  it("con obligatorios y deseables la cita de requisitos se muestra una sola vez, dentro de obligatorios", () => {
+    const seccion = seccionDeFicha(
+      fichaDePrueba({ requisitosObligatorios: ["Node.js"], requisitosDeseables: ["Kubernetes"] }),
+    );
+
+    expect(seccion.querySelectorAll('blockquote[data-evidencia="requisitos"]')).toHaveLength(1);
+    expect(citasDeRequisitos(seccion, "Requisitos obligatorios")).toBe(1);
+    expect(citasDeRequisitos(seccion, "Requisitos deseables")).toBe(0);
+  });
+
+  it("con solo requisitos deseables la cita se muestra una sola vez, dentro de deseables", () => {
+    const seccion = seccionDeFicha(
+      fichaDePrueba({ requisitosObligatorios: [], requisitosDeseables: ["Kubernetes"] }),
+    );
+
+    expect(seccion.querySelectorAll('blockquote[data-evidencia="requisitos"]')).toHaveLength(1);
+    expect(citasDeRequisitos(seccion, "Requisitos obligatorios")).toBe(0);
+    expect(citasDeRequisitos(seccion, "Requisitos deseables")).toBe(1);
+  });
+
+  it("con solo requisitos obligatorios la cita se muestra una sola vez, dentro de obligatorios", () => {
+    const seccion = seccionDeFicha(
+      fichaDePrueba({ requisitosObligatorios: ["Node.js"], requisitosDeseables: [] }),
+    );
+
+    expect(seccion.querySelectorAll('blockquote[data-evidencia="requisitos"]')).toHaveLength(1);
+    expect(citasDeRequisitos(seccion, "Requisitos obligatorios")).toBe(1);
+    expect(citasDeRequisitos(seccion, "Requisitos deseables")).toBe(0);
+  });
+
+  it("sin requisitos obligatorios ni deseables no muestra la cita aunque haya evidencia", () => {
+    const seccion = seccionDeFicha(
+      fichaDePrueba({
+        requisitosObligatorios: [],
+        requisitosDeseables: [],
+        evidencias: { requisitos: "Node.js imprescindible" },
+      }),
+    );
+
+    expect(seccion.querySelectorAll('blockquote[data-evidencia="requisitos"]')).toHaveLength(0);
+  });
+
+  it("el orden de las filas de la ficha no cambia", () => {
     const seccion = seccionDeFicha(fichaDePrueba());
 
-    expect(
-      seccion.querySelectorAll('blockquote[data-evidencia="requisitos"]').length,
-    ).toBeGreaterThanOrEqual(2);
+    expect(etiquetasDt(seccion)).toEqual([
+      "Zona",
+      "Ubicacion normalizada",
+      "Modalidad",
+      "Sueldo",
+      "Experiencia",
+      "Contrato",
+      "Idiomas",
+      "Requisitos obligatorios",
+      "Requisitos deseables",
+    ]);
+  });
+
+  it("solo las filas de requisitos llevan la clase de ancho completo datoAncho", () => {
+    const seccion = seccionDeFicha(fichaDePrueba());
+    const filasRequisitos = ["Requisitos obligatorios", "Requisitos deseables"];
+
+    // En vitest los CSS modules no se procesan: se comprueba la regla en el fichero fuente.
+    const css = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "detalle-oferta.module.css"),
+      "utf8",
+    );
+    expect(css).toMatch(/\.datoAncho\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
+    const claseAncho = estilos.datoAncho ?? "";
+    expect(claseAncho).not.toBe("");
+    for (const etiqueta of filasRequisitos) {
+      expect(filaFicha(seccion, etiqueta).classList.contains(claseAncho), etiqueta).toBe(true);
+    }
+    for (const etiqueta of etiquetasDt(seccion).filter((e) => !filasRequisitos.includes(e))) {
+      expect(filaFicha(seccion, etiqueta).classList.contains(claseAncho), etiqueta).toBe(false);
+    }
   });
 
   it("sin evidencias no pinta ningun blockquote y con una sola evidencia pinta solo esa", () => {
