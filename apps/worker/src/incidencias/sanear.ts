@@ -17,7 +17,18 @@ const VARIABLES_SECRETAS = [
   "INCIDENCIAS_API_TOKEN",
 ];
 const PREFIJO_VARIABLES_WORKER = "JOB_RADAR_";
-const LONGITUD_MINIMA_VARIABLE_WORKER = 4;
+// Por debajo de esta longitud un secreto aparece por casualidad en textos corrientes.
+const LONGITUD_MINIMA_SECRETO = 4;
+// Variables JOB_RADAR_* sensibles: su valor se oculta aunque sea corto.
+const VARIABLES_WORKER_SIN_MINIMO = [
+  "JOB_RADAR_SMTP_HOST",
+  "JOB_RADAR_SMTP_USER",
+  "JOB_RADAR_SMTP_PASS",
+  "JOB_RADAR_SMTP_PASSWORD",
+  "JOB_RADAR_SMTP_FROM",
+  "JOB_RADAR_CV_PATH",
+  "JOB_RADAR_CV_TEXTO_PATH",
+];
 
 // Sin limite de palabra delante: el token puede ir pegado a "bot" en una URL sin esquema.
 const TOKEN_TELEGRAM = /(?<!\d)\d{6,}:[A-Za-z0-9_-]{30,}/g;
@@ -55,6 +66,10 @@ function fragmentosBase64(secreto: string): string[] {
 
 // Formas en que un secreto puede aparecer en un texto.
 function variantesDe(secreto: string): string[] {
+  // Un secreto de menos de LONGITUD_MINIMA_SECRETO solo se oculta en su forma literal.
+  if (secreto.length < LONGITUD_MINIMA_SECRETO) {
+    return [secreto];
+  }
   const hex = Buffer.from(secreto).toString("hex");
   const url = encodeURIComponent(secreto.replace(INVISIBLES, ""));
   return [
@@ -90,8 +105,9 @@ function contrasenaDeUrl(url: string | undefined): string[] {
   }
 }
 
-// Valores de las variables sensibles del entorno. Se omiten los vacios y, en las JOB_RADAR_*,
-// los de menos de 4 caracteres (demasiado cortos para sustituirlos sin ruido).
+// Valores de las variables sensibles del entorno. Se omiten los vacios. En las JOB_RADAR_* se
+// omiten tambien los de solo espacios y, salvo las sensibles sin minimo, los de menos de 4
+// caracteres (sin recortar). Se incluyen el valor tal cual y su forma recortada.
 export function secretosDeEntorno(entorno: EntornoLeible): string[] {
   const valores = new Set<string>();
   const anadir = (valor: string | undefined): void => {
@@ -104,13 +120,18 @@ export function secretosDeEntorno(entorno: EntornoLeible): string[] {
     anadir(entorno[nombre]);
   }
   for (const [nombre, valor] of Object.entries(entorno)) {
-    if (
-      nombre.startsWith(PREFIJO_VARIABLES_WORKER) &&
-      valor !== undefined &&
-      valor.length >= LONGITUD_MINIMA_VARIABLE_WORKER
-    ) {
-      anadir(valor);
+    if (!nombre.startsWith(PREFIJO_VARIABLES_WORKER) || valor === undefined) {
+      continue;
     }
+    const recortado = valor.trim();
+    if (recortado === "") {
+      continue;
+    }
+    if (!VARIABLES_WORKER_SIN_MINIMO.includes(nombre) && recortado.length < LONGITUD_MINIMA_SECRETO) {
+      continue;
+    }
+    anadir(valor);
+    anadir(recortado);
   }
   for (const contrasena of contrasenaDeUrl(entorno.DATABASE_URL)) {
     anadir(contrasena);
@@ -119,6 +140,7 @@ export function secretosDeEntorno(entorno: EntornoLeible): string[] {
 }
 
 // Sustituye las formas de cada secreto por "***", la mas larga primero para no dejar restos.
+// Los secretos de menos de 4 caracteres solo se sustituyen en su forma literal (ver variantesDe).
 function ocultarSecretos(texto: string, secretos: readonly string[]): string {
   const formas = new Set(
     secretos
