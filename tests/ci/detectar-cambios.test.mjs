@@ -99,6 +99,25 @@ describe('deploy (regla 2)', () => {
   });
 });
 
+describe('scripts del repo (scripts/**)', () => {
+  const casos = ['scripts/incidencias/x.mjs', 'scripts/otro.mjs'];
+  for (const fichero of casos) {
+    it(`${fichero} activa hooks y conserva raiz, deriva hooks_job y QA completo con builds`, async () => {
+      const { clasificar, derivar } = await cargar();
+      assert.deepEqual(clasificar([fichero]), clas('hooks', 'raiz'));
+      assert.deepEqual(derivar(clasificar([fichero])), der('hooks_job', ...QA_COMPLETO, ...BUILDS));
+    });
+  }
+
+  it('salidas de scripts/incidencias/x.mjs dan hooks, hooks_job y raiz a \'true\'', async () => {
+    const { salidas } = await cargar();
+    const out = salidas(['scripts/incidencias/x.mjs'], { todo: false });
+    assert.equal(out.hooks, 'true');
+    assert.equal(out.hooks_job, 'true');
+    assert.equal(out.raiz, 'true');
+  });
+});
+
 describe('ficheros por workspace (regla 3)', () => {
   it('apps/web/src/a.ts activa web y deriva qa_web y build_web solo', async () => {
     const { clasificar, derivar } = await cargar();

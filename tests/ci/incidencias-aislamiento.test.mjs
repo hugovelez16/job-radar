@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { argsSandboxArreglo } from '../../scripts/incidencias/sandbox.mjs';
 import { copiarArbolSeguro, sembrarHome } from '../../scripts/incidencias/io.mjs';
+import { motivoSaltoBwrap } from './incidencias-namespaces.mjs';
 
 const ENTORNO_GIT = {
   PATH: '/usr/bin:/bin',
@@ -24,11 +25,6 @@ const MINIMO = { PATH: '/usr/bin', HOME: '/home/agent', LANG: 'C.UTF-8' };
 
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { env: ENTORNO_GIT, encoding: 'utf8' });
 
-function bwrapDisponible() {
-  const r = spawnSync('bwrap', ['--version'], { encoding: 'utf8', env: MINIMO });
-  return !r.error && r.status === 0;
-}
-
 // Estado observable del repositorio del host: configuracion, HEAD y worktrees registrados.
 function estadoHost(host) {
   const worktrees = join(host, '.git', 'worktrees');
@@ -40,7 +36,8 @@ function estadoHost(host) {
 }
 
 test('fallo A: el arreglo no ve ni modifica el repositorio del host (renombrar worktrees y fsmonitor)', async (t) => {
-  if (!bwrapDisponible()) return t.skip('bwrap no disponible');
+  const motivo = motivoSaltoBwrap();
+  if (motivo) return t.skip(motivo);
   const d = mkdtempSync(join(tmpdir(), 'inc-aislamiento-'));
   try {
     const host = join(d, 'host');

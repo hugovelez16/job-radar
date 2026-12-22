@@ -54,13 +54,16 @@ El script se ejecuta desde el checkout del propietario (en `main`), no desde el 
 
 `lanzar-arreglo.mjs <numero> <rama>` (rama `fix/<n>-incidencia-<id>[-k]`), lanzado por Orca en la terminal del worktree:
 
-1. Crea `<baseDir>/arreglos/<n>-<aleatorio>/` con permisos 0700.
-2. Clona `https://github.com/hugovelez16/job-radar.git` en `repo/` con el git del host, sin configuracion global, y hace `checkout -b <rama> origin/main`. No se usa `--reference`, `--shared` ni nada del clon dedicado.
+0. Al arrancar, antes de las comprobaciones (TIOCSTI, token, binarios), borra los restos de ejecuciones anteriores en `<baseDir>/arreglos/`: las entradas `<n>-<pid>-<aleatorio>` cuyo pid ya no existe y las de formato antiguo `<n>-<aleatorio>`. Antes de borrar cada una mata (`SIGKILL`) los procesos cuya linea de ordenes contiene su ruta. Si una no se puede borrar, avisa con `[WARNING]` y sigue con las demas. Lo que no encaja con ningun formato no se toca.
+1. Crea `<baseDir>/arreglos/<n>-<pid>-<aleatorio>/` con permisos 0700 (`<pid>` es el del script; `<aleatorio>` son 6 caracteres de mkdtemp).
+2. Clona `https://github.com/hugovelez16/job-radar.git` en `repo/` con el git del host, sin configuracion global, y hace `checkout -b <rama> origin/main`. Despues fija `core.hooksPath` a `.githooks` en el clon. No se usa `--reference`, `--shared` ni nada del clon dedicado.
 3. Crea `home/` con una copia solo de `<baseDir>/home-arreglo/gh/` y `.gitconfig` (sin seguir enlaces simbolicos) y un `.claude.json` con el onboarding hecho y `repo/` como directorio de confianza.
 4. Lanza `pasta` y dentro `bwrap`. El sandbox solo monta `repo/` (lectura y escritura) y `home/` como HOME. No ve el repositorio del host, el clon dedicado, el worktree de Orca ni `<baseDir>`.
-5. Al terminar borra `<baseDir>/arreglos/<n>-<aleatorio>/` completo con `rm`, sin ejecutar git dentro.
+5. Al terminar borra `<baseDir>/arreglos/<n>-<pid>-<aleatorio>/` completo con `rm`, sin ejecutar git dentro. Antes de borrar, tambien en la salida normal o con error, mata los procesos que aun usen el directorio (`SIGTERM` y, a los 5 s, `SIGKILL`) y devuelve el permiso de escritura a los directorios que lo hayan perdido, sin seguir enlaces simbolicos. Si 5 s despues del `SIGKILL` quedara algun proceso, borra igualmente.
 
-Red: `pasta` sin puertos reenviados y sin pasarela hacia el host. Desde dentro no se alcanza el loopback del host ni su IP; GitHub y el registro de npm si responden. DNS: se usa `/run/systemd/resolve/resolv.conf`, no el stub `127.0.0.53`.
+Senales: `SIGHUP`, `SIGTERM` y `SIGINT` abortan la preparacion o el arreglo. Terminar `pasta` no termina `bwrap`, asi que el script senala a todos los descendientes del proceso que lanzo y a los procesos cuya linea de ordenes contiene el directorio desechable (`SIGTERM` y, a los 5 s, `SIGKILL`); despues borra el directorio y termina con codigo 128 + numero de la senal. Una segunda senal no interrumpe el borrado. Con `SIGKILL` al script no hay limpieza: el directorio queda, y el sandbox puede seguir en marcha, hasta el siguiente arranque (paso 0).
+
+Red: `pasta` sin puertos reenviados y sin pasarela hacia el host. Solo se cortan el loopback del host y la IP de la interfaz que copia `pasta`. El arreglo SI llega a Internet y a la LAN (otros equipos, servicios de la red local y el router), y pueden ser accesibles los servicios del host que escuchen en otras direcciones suyas (`docker0`, VPN, una segunda interfaz). GitHub y el registro de npm responden. DNS: se usa `/run/systemd/resolve/resolv.conf`, no el stub `127.0.0.53`.
 
 Desviacion de la spec: `pasta` lleva `-f` (primer plano). Sin el, se pone en segundo plano y devuelve antes de que acabe el arreglo.
 
