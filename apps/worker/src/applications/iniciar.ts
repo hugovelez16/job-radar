@@ -6,6 +6,7 @@ import { open } from "node:fs/promises";
 import {
   actualizarCuerpoBorrador,
   actualizarEstadoOferta,
+  consumirVersionBorrador,
   crearRepositorioEnvios,
   descartarBorrador,
   fijarMensajeBorrador,
@@ -15,6 +16,7 @@ import {
   obtenerBorrador,
   obtenerBorradorEsperandoEdicion,
   obtenerOfertaParaCandidatura,
+  renovarVersionBorrador,
   type Db,
 } from "@job-radar/db";
 import { stringify } from "yaml";
@@ -139,6 +141,9 @@ export async function iniciarCandidaturas(
         marcarBorradorEnviado: (ofertaId) => marcarBorradorEnviado(db, ofertaId),
         actualizarEstadoOferta: (ofertaId, estado) =>
           actualizarEstadoOferta(db, ofertaId, estado),
+        consumirVersionBorrador: (ofertaId, version) =>
+          consumirVersionBorrador(db, ofertaId, version),
+        renovarVersionBorrador: (ofertaId) => renovarVersionBorrador(db, ofertaId),
       },
     });
     console.log("[INFO] Envio de candidaturas por correo activado");

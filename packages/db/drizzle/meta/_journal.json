@@ -92,6 +92,13 @@
       "when": 1797886300267,
       "tag": "0012_consumo_redaccion",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797948587670,
+      "tag": "0013_version_borrador",
+      "breakpoints": true
     }
   ]
 }

@@ -91,6 +91,25 @@ describe("datosBotonCandidatura", () => {
 
     expect(Buffer.byteLength(datos, "utf8")).toBeLessThanOrEqual(64);
   });
+
+  it("enviar con version codifica la version tras el codigo s", () => {
+    expect(datosBotonCandidatura(7, "enviar", 3)).toBe("cand:7:s:3");
+  });
+
+  it("enviar sin version conserva el formato anterior cand:<id>:s", () => {
+    expect(datosBotonCandidatura(7, "enviar")).toBe("cand:7:s");
+  });
+
+  it("el dato de enviar con la version mas alta posible cabe en 64 bytes", () => {
+    const datos = datosBotonCandidatura(Number.MAX_SAFE_INTEGER, "enviar", Number.MAX_SAFE_INTEGER);
+
+    expect(Buffer.byteLength(datos, "utf8")).toBeLessThanOrEqual(64);
+    expect(parsearCallbackCandidatura(datos)).toEqual({
+      ofertaId: Number.MAX_SAFE_INTEGER,
+      accion: "enviar",
+      version: Number.MAX_SAFE_INTEGER,
+    });
+  });
 });
 
 describe("parsearCallbackCandidatura", () => {
@@ -100,9 +119,53 @@ describe("parsearCallbackCandidatura", () => {
     "cand:1:e",
     "cand:1:d",
     "cand:9007199254740991:s",
+    "cand:1:s:1",
+    "cand:1:s:42",
+    "cand:9007199254740991:s:9007199254740991",
   ])("acepta %s", (datos) => {
     expect(parsearCallbackCandidatura(datos)).not.toBeNull();
   });
+
+  it.each([
+    "cand:1:s:0",
+    "cand:1:s:01",
+    "cand:1:s:",
+    "cand:1:s:abc",
+    "cand:1:s:-1",
+    "cand:1:s:1.5",
+    "cand:1:s:1:2",
+    "cand:1:s:9007199254740993",
+    "cand:1:p:2",
+    "cand:1:e:2",
+    "cand:1:d:2",
+  ])("rechaza el dato con version invalida %s", (datos) => {
+    expect(parsearCallbackCandidatura(datos)).toBeNull();
+  });
+
+  it("cand:<id>:s sin version no trae propiedad version", () => {
+    const resultado = parsearCallbackCandidatura("cand:1:s");
+
+    expect(resultado).toEqual({ ofertaId: 1, accion: "enviar" });
+    expect(resultado).not.toHaveProperty("version");
+  });
+
+  it("cand:<id>:s:<n> devuelve la version como entero", () => {
+    expect(parsearCallbackCandidatura("cand:5:s:3")).toEqual({
+      ofertaId: 5,
+      accion: "enviar",
+      version: 3,
+    });
+  });
+
+  it.each(["preparar", "enviar", "editar", "descartar"] as const)(
+    "el resultado con version para %s se puede volver a parsear",
+    (accion) => {
+      const datos = accion === "enviar" ? datosBotonCandidatura(12, accion, 4) : datosBotonCandidatura(12, accion);
+      const esperado = accion === "enviar" ? { ofertaId: 12, accion, version: 4 } : { ofertaId: 12, accion };
+
+      expect(parsearCallbackCandidatura(datos)).toEqual(esperado);
+    },
+  );
 
   it.each([
     undefined,
@@ -152,7 +215,6 @@ describe("procesarActualizacion: familia cand", () => {
   });
 
   it.each([
-    ["cand:5:s", "enviar", "Enviado"],
     ["cand:5:e", "editar", "Escribe el nuevo cuerpo"],
     ["cand:5:d", "descartar", "Borrador descartado"],
   ] as const)("%s llama a %s y responde con su texto", async (datos, metodo, texto) => {
@@ -165,6 +227,27 @@ describe("procesarActualizacion: familia cand", () => {
     expect(resultado).toBe("actualizada");
   });
 
+  it("cand:5:s:3 llama a enviar con la oferta y la version 3", async () => {
+    const { deps, cliente, candidaturas } = depsFalsas();
+
+    const resultado = await procesarActualizacion(callback("cand:5:s:3"), deps);
+
+    expect(candidaturas.enviar).toHaveBeenCalledWith(5, 3);
+    expect(cliente.responderCallback).toHaveBeenCalledWith(ID_CALLBACK, "Enviado");
+    expect(resultado).toBe("actualizada");
+  });
+
+  it("cand:5:s sin version llama a enviar con version 0, que nunca coincide", async () => {
+    const { deps, cliente, candidaturas } = depsFalsas();
+
+    const resultado = await procesarActualizacion(callback("cand:5:s"), deps);
+
+    expect(candidaturas.enviar).toHaveBeenCalledTimes(1);
+    expect(candidaturas.enviar).toHaveBeenCalledWith(5, 0);
+    expect(cliente.responderCallback).toHaveBeenCalledWith(ID_CALLBACK, "Enviado");
+    expect(resultado).toBe("actualizada");
+  });
+
   it("no toca los estados de oferta ni de empresa", async () => {
     const { deps, actualizarEstado, actualizarEmpresa } = depsFalsas();
 
@@ -174,7 +257,15 @@ describe("procesarActualizacion: familia cand", () => {
     expect(actualizarEmpresa).not.toHaveBeenCalled();
   });
 
-  it.each(["cand:5:x", "cand:0:s", "cand:abc:s", `cand:${"1".repeat(60)}:s`])(
+  it.each([
+    "cand:5:x",
+    "cand:0:s",
+    "cand:abc:s",
+    `cand:${"1".repeat(60)}:s`,
+    "cand:5:s:0",
+    "cand:5:s:abc",
+    "cand:5:s:9007199254740993",
+  ])(
     "datos invalidos %s: responde 'Accion no valida' sin llamar al gestor",
     async (datos) => {
       const { deps, cliente, candidaturas } = depsFalsas();

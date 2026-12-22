@@ -19,6 +19,7 @@ Una pasada interrumpida no envia avisos de resultado, resumen diario ni lanza el
 - Al arrancar, el worker vacia primero la cola de Telegram. Todo "Enviar" en cola se rechaza con un aviso y no se envia nada; el resto de pulsaciones y mensajes se procesa como siempre. Vale tambien para las pulsaciones hechas con el worker parado.
 - Tras el aviso, comprobar la carpeta de enviados de la cuenta de correo antes de volver a pulsar "Enviar", porque un envio cortado a mitad pudo salir.
 - Un envio cortado no se repite solo. El borrador sigue pendiente y la reserva del envio queda en `pendiente` con su hora de reserva. Esa reserva se considera huerfana a los 30 minutos (`RESERVA_CADUCA_MINUTOS` en `packages/db/src/queries/envios.ts`): hasta entonces un nuevo "Enviar" no reenvia, y despues puede reservarse de nuevo.
+- Cada "Enviar" vale para un solo intento. Tras un fallo, una edicion o un envio cortado, el worker rechaza el boton anterior y reemite el borrador con botones nuevos; solo el ultimo "Enviar" puede enviar.
 
 ## Que queda guardado
 

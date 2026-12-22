@@ -98,7 +98,7 @@ describe("iniciarEscucha con mensajes de texto", () => {
   it("un boton cand: del chat autorizado llega al gestor", async () => {
     const { candidaturas } = await ejecutarLote([callback(1, "cand:5:s")]);
 
-    expect(candidaturas.enviar).toHaveBeenCalledWith(5);
+    expect(candidaturas.enviar).toHaveBeenCalledWith(5, 0);
   });
 
   it("procesa en orden un lote mixto de boton y texto", async () => {
