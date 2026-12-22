@@ -6,6 +6,9 @@
 //   preparar como al enviar. El modelo no lo recibe ni lo devuelve.
 // - Enviar exige el boton del propietario; el tope diario, la pausa minima y los duplicados
 //   los aplica el servicio de correo.
+// - Cada boton Enviar lleva la version del borrador. Cada intento de envio consume la version
+//   (un solo UPDATE): un boton de un intento anterior no envia nada. Tras un fallo, una
+//   edicion o un envio cortado el borrador se reemite con botones nuevos.
 // - El texto mostrado al chat ante un fallo de envio es fijo por tipo de error: nunca se
 //   reenvia el mensaje de la excepcion, que podria arrastrar datos de configuracion.
 
@@ -46,6 +49,8 @@ export interface DatosCandidaturas {
   descartarBorrador(ofertaId: number): Promise<boolean>;
   marcarBorradorEnviado(ofertaId: number): Promise<boolean>;
   actualizarEstadoOferta(ofertaId: number, estado: EstadoAccion): Promise<boolean>;
+  consumirVersionBorrador(ofertaId: number, version: number): Promise<Borrador | null>;
+  renovarVersionBorrador(ofertaId: number): Promise<Borrador | null>;
 }
 
 export interface DepsGestorCandidaturas {
@@ -89,11 +94,14 @@ function formatearBorrador(borrador: Borrador): string {
   ].join("\n");
 }
 
-function botonesBorrador(ofertaId: number): BotonTelegram[] {
+function botonesBorrador(borrador: Borrador): BotonTelegram[] {
   return [
-    { texto: "Enviar", datos: datosBotonCandidatura(ofertaId, "enviar") },
-    { texto: "Editar", datos: datosBotonCandidatura(ofertaId, "editar") },
-    { texto: "Descartar", datos: datosBotonCandidatura(ofertaId, "descartar") },
+    {
+      texto: "Enviar",
+      datos: datosBotonCandidatura(borrador.ofertaId, "enviar", borrador.version),
+    },
+    { texto: "Editar", datos: datosBotonCandidatura(borrador.ofertaId, "editar") },
+    { texto: "Descartar", datos: datosBotonCandidatura(borrador.ofertaId, "descartar") },
   ];
 }
 
@@ -113,7 +121,7 @@ function textoFalloEnvio(error: unknown, destinatario: string): string {
   if (error instanceof ErrorValidacionCorreo) {
     return "No se envio: el borrador no cumple las reglas de validacion del correo. El borrador sigue pendiente.";
   }
-  return "No se envio por un fallo inesperado. El borrador sigue pendiente.";
+  return "No se envio por un fallo inesperado. El borrador sigue pendiente. Comprueba la carpeta de enviados antes de volver a pulsar Enviar.";
 }
 
 export function crearGestorCandidaturas(deps: DepsGestorCandidaturas): AccionesCandidatura {
@@ -147,6 +155,27 @@ export function crearGestorCandidaturas(deps: DepsGestorCandidaturas): AccionesC
     } catch (error) {
       registrarFallo("no se pudo enviar el mensaje a Telegram", error);
       return undefined;
+    }
+  };
+
+  // Sube la version del borrador (invalida los Enviar emitidos) y lo vuelve a mostrar con
+  // botones nuevos. No lanza: un fallo aqui no cambia el resultado del flujo que lo llama.
+  const reemitir = async (ofertaId: number): Promise<void> => {
+    try {
+      const renovado = await datos.renovarVersionBorrador(ofertaId);
+      if (renovado === null) {
+        return;
+      }
+      // Primero el mensaje nuevo: si Telegram falla, el anterior conserva sus botones.
+      const mensajeAnterior = renovado.mensajeId;
+      const mensajeId = await avisar(formatearBorrador(renovado), botonesBorrador(renovado));
+      if (mensajeId === undefined) {
+        return;
+      }
+      await quitarBotonesSeguro(mensajeAnterior);
+      await datos.fijarMensajeBorrador(ofertaId, mensajeId);
+    } catch (error) {
+      registrarFallo("no se pudo reemitir el borrador", error);
     }
   };
 
@@ -200,7 +229,7 @@ export function crearGestorCandidaturas(deps: DepsGestorCandidaturas): AccionesC
       const mensajeId = await cliente.enviarMensaje(
         chatId,
         formatearBorrador(borrador),
-        botonesBorrador(ofertaId),
+        botonesBorrador(borrador),
       );
       if (mensajeId !== undefined) {
         await datos.fijarMensajeBorrador(ofertaId, mensajeId);
@@ -214,7 +243,7 @@ export function crearGestorCandidaturas(deps: DepsGestorCandidaturas): AccionesC
     }
   }
 
-  async function enviar(ofertaId: number): Promise<string> {
+  async function enviar(ofertaId: number, version: number): Promise<string> {
     if (enviando.has(ofertaId)) {
       return "Envio en curso";
     }
@@ -223,15 +252,27 @@ export function crearGestorCandidaturas(deps: DepsGestorCandidaturas): AccionesC
       // Instante de la pulsacion: es la aprobacion del propietario.
       const aprobadoEn = ahora();
 
-      const borrador = await datos.obtenerBorrador(ofertaId);
-      if (borrador === null) {
+      const existente = await datos.obtenerBorrador(ofertaId);
+      if (existente === null) {
         return "No hay borrador para esta oferta";
       }
-      if (borrador.estado !== "pendiente") {
+      if (existente.estado !== "pendiente") {
         return "El borrador ya no esta pendiente";
       }
 
-      // Se vuelve a extraer el correo de la oferta: debe coincidir con el del borrador.
+      // Cada intento consume la version del boton antes de cualquier comprobacion posterior:
+      // un fallo despues deja el boton consumido. La fila devuelta es la vigente: su cuerpo,
+      // su asunto y su destinatario son los que se envian.
+      const borrador = await datos.consumirVersionBorrador(ofertaId, version);
+      if (borrador === null) {
+        await avisar(
+          "No se envio: ese boton es de un intento anterior del borrador. Comprueba la carpeta de enviados antes de volver a pulsar Enviar. Despues revisa el borrador en el mensaje nuevo.",
+        );
+        await reemitir(ofertaId);
+        return "No se envio: boton de un intento anterior";
+      }
+
+      // Se vuelve a extraer el correo de la oferta: debe coincidir con el de la fila consumida.
       const oferta = await datos.obtenerOfertaParaCandidatura(ofertaId);
       const correo = oferta === null ? null : extraerCorreoContacto(oferta.texto);
       if (correo === null || correo !== borrador.destinatario) {
@@ -262,6 +303,7 @@ export function crearGestorCandidaturas(deps: DepsGestorCandidaturas): AccionesC
         }
         const texto = textoFalloEnvio(error, correo);
         await avisar(texto);
+        await reemitir(ofertaId);
         return texto;
       }
 
@@ -355,7 +397,7 @@ export function crearGestorCandidaturas(deps: DepsGestorCandidaturas): AccionesC
       const mensajeId = await cliente.enviarMensaje(
         chatId,
         formatearBorrador(actualizado),
-        botonesBorrador(pendiente.ofertaId),
+        botonesBorrador(actualizado),
       );
       if (mensajeId !== undefined) {
         await datos.fijarMensajeBorrador(pendiente.ofertaId, mensajeId);

@@ -660,8 +660,27 @@ describe("vaciado de la cola al arrancar", () => {
     await escucha.detener();
 
     expect(candidaturas.enviar).toHaveBeenCalledTimes(1);
-    expect(candidaturas.enviar).toHaveBeenCalledWith(5);
+    expect(candidaturas.enviar).toHaveBeenCalledWith(5, 0);
     expect(cliente.enviarMensaje).not.toHaveBeenCalled();
+  });
+
+  it("un Enviar con version encolado al arrancar se rechaza con aviso y no se envia", async () => {
+    const cola: ActualizacionTelegram[] = [];
+    const servidor = servidorTelegramFalso(cola);
+    const candidaturas = accionesFalsas();
+    cola.push(callbackValido(7, "cand:5:s:3"));
+    const { cliente, escucha } = escucharServidor(servidor, candidaturas);
+
+    await vi.waitFor(() =>
+      expect(cliente.responderCallback).toHaveBeenCalledTimes(1),
+    );
+    await esperarVaciado(cliente);
+    await escucha.detener();
+
+    expect(candidaturas.enviar).not.toHaveBeenCalled();
+    expect(vi.mocked(cliente.responderCallback).mock.calls.map(([id]) => id)).toEqual(["cb-7"]);
+    esperarAvisoNoEnviado(cliente, 1);
+    expect(servidor.confirmado()).toBe(8);
   });
 
   it("un backlog en varios lotes se sondea con timeout 0 hasta el lote vacio y despues con 30", async () => {
@@ -712,7 +731,7 @@ describe("vaciado de la cola al arrancar", () => {
       [9, 30],
     ]);
     expect(onError).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(candidaturas.enviar).mock.calls).toEqual([[7]]);
+    expect(vi.mocked(candidaturas.enviar).mock.calls).toEqual([[7, 0]]);
     esperarAvisoNoEnviado(cliente, 2);
   });
 

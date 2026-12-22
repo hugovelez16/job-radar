@@ -4,6 +4,8 @@
 //   - Ofertas: "est:<ofertaId>:<i|a|d>" (estado de la oferta).
 //   - Empresas: "emp:<empresaId>:<a|d>" (aprobar o descartar una empresa candidata).
 //   - Candidaturas: "cand:<ofertaId>:<p|s|e|d>" (preparar, enviar, editar o descartar).
+//     Enviar lleva ademas la version del borrador: "cand:<ofertaId>:s:<version>". Solo esa
+//     accion admite sufijo; "cand:<ofertaId>:s" (sin version) se acepta y la version es 0.
 // Ademas, un mensaje de texto del chat autorizado se pasa al gestor de candidaturas, que
 // decide si hay una edicion pendiente. Antes se separan los comandos de incidencias, que
 // exigen tambien que el remitente sea el propietario.
@@ -22,7 +24,7 @@ const MAX_BYTES_DATOS = 64;
 const MAX_TEXTO_RESPUESTA = 200;
 const FORMATO_DATOS = /^est:([1-9][0-9]*):([iad])$/;
 const FORMATO_DATOS_EMPRESA = /^emp:([1-9][0-9]*):([ad])$/;
-const FORMATO_DATOS_CANDIDATURA = /^cand:([1-9][0-9]*):([psed])$/;
+const FORMATO_DATOS_CANDIDATURA = /^cand:([1-9][0-9]*):([psed])(?::([1-9][0-9]*))?$/;
 const PREFIJO_EMPRESA = "emp:";
 const PREFIJO_CANDIDATURA = "cand:";
 
@@ -47,7 +49,7 @@ const ACCION_POR_CODIGO_CANDIDATURA: Record<"p" | "s" | "e" | "d", AccionCandida
 // del callback. Las implementa el gestor de applications/candidaturas.ts.
 export interface AccionesCandidatura {
   preparar(ofertaId: number, mensajeIdOrigen?: number): Promise<string>;
-  enviar(ofertaId: number): Promise<string>;
+  enviar(ofertaId: number, version: number): Promise<string>;
   editar(ofertaId: number): Promise<string>;
   descartar(ofertaId: number): Promise<string>;
   recibirTexto(texto: string): Promise<ResultadoTextoCandidatura>;
@@ -56,6 +58,8 @@ export interface AccionesCandidatura {
 export interface DatosCallbackCandidatura {
   ofertaId: number;
   accion: AccionCandidatura;
+  // Solo en Enviar con sufijo de version. Ausente en el formato sin version.
+  version?: number;
 }
 
 export type AccionEmpresa = "aprobar" | "descartar";
@@ -135,13 +139,26 @@ export function datosBotonEmpresa(empresaId: number, accion: AccionEmpresa): str
   return `emp:${empresaId}:${CODIGO_POR_ACCION_EMPRESA[accion]}`;
 }
 
-export function datosBotonCandidatura(ofertaId: number, accion: AccionCandidatura): string {
-  return `cand:${ofertaId}:${CODIGO_POR_ACCION_CANDIDATURA[accion]}`;
+/**
+ * Codifica un boton de candidatura. La version solo se anade a Enviar; para el resto de
+ * acciones se ignora.
+ */
+export function datosBotonCandidatura(
+  ofertaId: number,
+  accion: AccionCandidatura,
+  version?: number,
+): string {
+  const base = `cand:${ofertaId}:${CODIGO_POR_ACCION_CANDIDATURA[accion]}`;
+  if (accion === "enviar" && version !== undefined) {
+    return `${base}:${version}`;
+  }
+  return base;
 }
 
 /**
  * Interpreta el callback_data de un boton de candidatura. Mismas reglas que parsearCallback:
- * null ante formato invalido, id no entero positivo seguro o mas de 64 bytes.
+ * null ante formato invalido, id no entero positivo seguro o mas de 64 bytes. Ademas, la
+ * version (solo en Enviar) debe ser un entero positivo seguro sin ceros a la izquierda.
  */
 export function parsearCallbackCandidatura(
   datos: string | undefined,
@@ -158,7 +175,15 @@ export function parsearCallbackCandidatura(
     return null;
   }
   const codigo = coincidencia[2] as "p" | "s" | "e" | "d";
-  return { ofertaId, accion: ACCION_POR_CODIGO_CANDIDATURA[codigo] };
+  const sufijo = coincidencia[3];
+  if (sufijo === undefined) {
+    return { ofertaId, accion: ACCION_POR_CODIGO_CANDIDATURA[codigo] };
+  }
+  const version = Number(sufijo);
+  if (codigo !== "s" || !Number.isSafeInteger(version)) {
+    return null;
+  }
+  return { ofertaId, accion: ACCION_POR_CODIGO_CANDIDATURA[codigo], version };
 }
 
 /**
@@ -249,7 +274,7 @@ async function procesarCandidatura(
       texto = await gestor.preparar(candidatura.ofertaId, mensajeId);
       break;
     case "enviar":
-      texto = await gestor.enviar(candidatura.ofertaId);
+      texto = await gestor.enviar(candidatura.ofertaId, candidatura.version ?? 0);
       break;
     case "editar":
       texto = await gestor.editar(candidatura.ofertaId);
