@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 import { z } from "zod";
+import { describirError } from "../incidencias/paquete.js";
+import { secretosDeEntorno } from "../incidencias/sanear.js";
 import { PerfilInvalidoError } from "../scoring/perfil.js";
 
 export interface LimitesCandidaturas {
@@ -36,7 +38,7 @@ export function cargarLimitesCandidaturas(ruta = "config/perfil.yaml"): LimitesC
   try {
     datos = parse(readFileSync(ruta, "utf8"));
   } catch (error) {
-    const motivo = error instanceof Error ? error.message : String(error);
+    const motivo = describirError(error, secretosDeEntorno(process.env));
     throw new PerfilInvalidoError(`YAML no valido: ${motivo}`);
   }
   return leerLimitesCandidaturas(datos);

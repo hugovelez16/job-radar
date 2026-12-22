@@ -12,7 +12,7 @@ import type { Perfil } from "./scoring/perfil.js";
 import { repartirPorEmpresa } from "./scoring/reparto.js";
 import { MOTIVO_CRIBADO, type FuncionCribar } from "./scoring/cribado.js";
 import { evaluarFiltroPrevio } from "./scoring/reglas.js";
-import { describirError } from "./incidencias/paquete.js";
+import { describirError, sanearDetalle } from "./incidencias/paquete.js";
 import { secretosDeEntorno } from "./incidencias/sanear.js";
 
 const PAUSA_POR_DEFECTO_MS = 5000;
@@ -620,7 +620,7 @@ export async function ejecutarPasada(deps: DependenciasPasada): Promise<ResumenP
         continue;
       }
       claudeFallos++;
-      const mensaje = `[WARNING] Oferta ${candidata.ofertaId} sin extraer (${resultado.razon}): ${resultado.detalle}`;
+      const mensaje = `[WARNING] Oferta ${candidata.ofertaId} sin extraer (${resultado.razon}): ${sanearDetalle(resultado.detalle, secretos)}`;
       errores.push({ empresaId: candidata.empresaId, mensaje });
       log.warn(mensaje);
       await registrarIntentoFallido(candidata);
