@@ -71,6 +71,13 @@ function clasificarFichero(ruta) {
     return f;
   }
 
+  // (4b) Scripts del repo: hooks y raiz, porque el agente de incidencias los ejecuta en la maquina de desarrollo.
+  if (coincide(ruta, 'scripts/**')) {
+    f.hooks = true;
+    f.raiz = true;
+    return f;
+  }
+
   // (5) Documentacion.
   if (
     coincide(ruta, '*.md') ||
